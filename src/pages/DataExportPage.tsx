@@ -36,6 +36,7 @@ const DataExport = () => {
     isRecentSearchShown,
     fontSize,
     searchRange,
+    reduceMotion,
   } = useContext(AppContext);
 
   const exportUrl = useMemo<string>(
@@ -64,6 +65,7 @@ const DataExport = () => {
               isRecentSearchShown,
               fontSize,
               searchRange,
+              reduceMotion,
             },
             null,
             0
@@ -92,6 +94,7 @@ const DataExport = () => {
       isRecentSearchShown,
       fontSize,
       searchRange,
+      reduceMotion,
     ]
   );
   const [isCopied, setIsCopied] = useState<boolean>(false);

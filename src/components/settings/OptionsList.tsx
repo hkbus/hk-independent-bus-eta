@@ -32,6 +32,8 @@ import {
   PushPin as PinIcon,
   Update as UpdateIcon,
   UpdateDisabled as UpdateDisabledIcon,
+  Animation as AnimationIcon,
+  MotionPhotosOff as MotionPhotosOffIcon,
   FormatSize as FormatSizeIcon,
   LooksOneRounded as LooksOneRoundedIcon,
 } from "@mui/icons-material";
@@ -72,6 +74,8 @@ const OptionsList = ({ goToManage, goToAppearance }: OptionsListProps) => {
     toggleAnnotateScheduled,
     isRecentSearchShown,
     toggleIsRecentSearchShown,
+    reduceMotion,
+    toggleReduceMotion,
   } = useContext(AppContext);
   const { t } = useTranslation();
 
@@ -262,6 +266,22 @@ const OptionsList = ({ goToManage, goToAppearance }: OptionsListProps) => {
         <ListItemText
           primary={t("搜尋記錄")}
           secondary={t(isRecentSearchShown ? "開啟" : "關閉")}
+        />
+      </ListItemButton>
+      <ListItemButton
+        onClick={() => {
+          vibrate(vibrateDuration);
+          toggleReduceMotion();
+        }}
+      >
+        <ListItemAvatar>
+          <Avatar>
+            {reduceMotion ? <MotionPhotosOffIcon /> : <AnimationIcon />}
+          </Avatar>
+        </ListItemAvatar>
+        <ListItemText
+          primary={t("動畫效果")}
+          secondary={t(reduceMotion ? "關閉" : "開啟")}
         />
       </ListItemButton>
       <ListItemButton

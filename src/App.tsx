@@ -43,7 +43,7 @@ const DataImportPage = React.lazy(() => import("./pages/DataImportPage"));
 const DataExportPage = React.lazy(() => import("./pages/DataExportPage"));
 
 const App = () => {
-  const { analytics, colorMode, fontSize, themeId, customTheme } =
+  const { analytics, colorMode, fontSize, themeId, customTheme, reduceMotion } =
     useContext(AppContext);
   const language = useLanguage();
 
@@ -58,10 +58,11 @@ const App = () => {
         colorMode,
         fontSize,
         themeColors,
-        themeId === DEFAULT_THEME_ID
+        themeId === DEFAULT_THEME_ID,
+        reduceMotion
       )
     );
-  }, [colorMode, fontSize, themeColors, themeId]);
+  }, [colorMode, fontSize, themeColors, themeId, reduceMotion]);
 
   useEffect(() => {
     // keep the browser / PWA chrome in sync with a non-classic background

@@ -216,9 +216,24 @@ export const getThemeTokens = (
   mode: PaletteMode,
   fontSize: number,
   colors: ThemeColors,
-  isClassic: boolean
+  isClassic: boolean,
+  reduceMotion: boolean
 ): ThemeOptions =>
   ({
+    ...(reduceMotion && {
+      transitions: {
+        // MUI transition components (Collapse, Fade, Slide...) read these durations
+        duration: {
+          shortest: 0,
+          shorter: 0,
+          short: 0,
+          standard: 0,
+          complex: 0,
+          enteringScreen: 0,
+          leavingScreen: 0,
+        },
+      },
+    }),
     typography: {
       fontFamily: "'Chiron Hei HK WS'",
       h6: {
@@ -278,6 +293,20 @@ export const getThemeTokens = (
       },
     },
     components: {
+      ...(reduceMotion && {
+        MuiButtonBase: { defaultProps: { disableRipple: true } },
+        MuiCssBaseline: {
+          styleOverrides: {
+            "*, *::before, *::after": {
+              animationDuration: "0s !important",
+              animationDelay: "0s !important",
+              transitionDuration: "0s !important",
+              transitionDelay: "0s !important",
+              scrollBehavior: "auto !important",
+            },
+          },
+        },
+      }),
       MuiSnackbar: {
         styleOverrides: {
           root: ({
