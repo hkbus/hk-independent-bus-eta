@@ -16,16 +16,160 @@ export type SearchPhase = "direct" | "transfer" | null;
 
 const RECENT_LOCATIONS_STORAGE_KEY = "routeSearchRecentLocations";
 const PREFERENCES_STORAGE_KEY = "routeSearchPreferences";
+const SESSION_STORAGE_KEY = "routeSearchSession";
 const MAX_RECENT_LOCATIONS = 10;
 
 const VALID_SORT_BY = new Set<SearchSortBy>(["best", "transfers", "walk"]);
 const VALID_WALK_CAPS = new Set<WalkCap>([300, 500, 800]);
+const VALID_LEAVE_MODES = new Set(["now", "leave", "arrive", "last"]);
 
 interface StoredSearchPreferences {
   sortBy: SearchSortBy;
   walkCap: WalkCap;
   enabledModes: Record<SearchModeFilter, boolean>;
 }
+
+const isValidAddress = (item: unknown): item is Address => {
+  if (!item || typeof item !== "object") return false;
+  const addr = item as Partial<Address>;
+  return (
+    typeof addr.label === "string" &&
+    addr.label.trim().length > 0 &&
+    Boolean(addr.location) &&
+    typeof addr.location?.lat === "number" &&
+    typeof addr.location?.lng === "number" &&
+    Number.isFinite(addr.location.lat) &&
+    Number.isFinite(addr.location.lng)
+  );
+};
+
+const isValidLeaveTime = (item: unknown): item is LeaveTime => {
+  if (!item || typeof item !== "object") return false;
+  const lt = item as Partial<LeaveTime>;
+  return (
+    typeof lt.mode === "string" &&
+    VALID_LEAVE_MODES.has(lt.mode) &&
+    typeof lt.date === "string" &&
+    typeof lt.time === "string"
+  );
+};
+
+type StoredSearchSession = Pick<
+  SearchContextState,
+  | "locations"
+  | "leaveTime"
+  | "status"
+  | "phase"
+  | "results"
+  | "selectedId"
+  | "view"
+  | "stopOverrides"
+>;
+
+const loadSession = (): Partial<StoredSearchSession> => {
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+
+    const start = isValidAddress(parsed.locations?.start)
+      ? {
+          label: parsed.locations.start.label,
+          location: {
+            lat: parsed.locations.start.location.lat,
+            lng: parsed.locations.start.location.lng,
+          },
+          ...(parsed.locations.start.isCurrentLocation
+            ? { isCurrentLocation: true }
+            : {}),
+        }
+      : null;
+    const end = isValidAddress(parsed.locations?.end)
+      ? {
+          label: parsed.locations.end.label,
+          location: {
+            lat: parsed.locations.end.location.lat,
+            lng: parsed.locations.end.location.lng,
+          },
+        }
+      : null;
+
+    const results: SearchItinerary[] = Array.isArray(parsed.results)
+      ? parsed.results.filter(
+          (r: unknown): r is SearchItinerary =>
+            Boolean(r) &&
+            typeof r === "object" &&
+            typeof (r as SearchItinerary).id === "string" &&
+            Array.isArray((r as SearchItinerary).legs)
+        )
+      : [];
+
+    const selectedId =
+      typeof parsed.selectedId === "string" &&
+      results.some((r) => r.id === parsed.selectedId)
+        ? parsed.selectedId
+        : (results[0]?.id ?? null);
+
+    const view: "list" | "detail" =
+      parsed.view === "detail" && selectedId ? "detail" : "list";
+
+    const stopOverrides: Record<string, number> = {};
+    if (parsed.stopOverrides && typeof parsed.stopOverrides === "object") {
+      Object.entries(parsed.stopOverrides).forEach(([k, v]) => {
+        if (typeof v === "number" && Number.isFinite(v)) {
+          stopOverrides[k] = v;
+        }
+      });
+    }
+
+    const leaveTime: LeaveTime = isValidLeaveTime(parsed.leaveTime)
+      ? parsed.leaveTime
+      : getDefaultLeaveTime();
+
+    const status: SearchStatus = !end
+      ? "idle"
+      : results.length > 0
+        ? "done"
+        : "searching";
+
+    return {
+      locations: { start, end },
+      leaveTime,
+      status,
+      phase: status === "searching" ? "direct" : null,
+      results,
+      selectedId,
+      view,
+      stopOverrides,
+    };
+  } catch {
+    return {};
+  }
+};
+
+const saveSession = (session: StoredSearchSession) => {
+  try {
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // If results exceed storage quota, keep query inputs so reload can re-run
+    try {
+      localStorage.setItem(
+        SESSION_STORAGE_KEY,
+        JSON.stringify({
+          ...session,
+          results: [],
+          selectedId: null,
+          view: "list",
+          status: session.locations.end ? "searching" : "idle",
+          phase: session.locations.end ? "direct" : null,
+        })
+      );
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }
+};
 
 const loadPreferences = (): StoredSearchPreferences => {
   try {
@@ -93,17 +237,7 @@ const loadRecentLocations = (): Address[] => {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter(
-        (item): item is Address =>
-          Boolean(item) &&
-          typeof item.label === "string" &&
-          item.label.trim().length > 0 &&
-          Boolean(item.location) &&
-          typeof item.location.lat === "number" &&
-          typeof item.location.lng === "number" &&
-          Number.isFinite(item.location.lat) &&
-          Number.isFinite(item.location.lng)
-      )
+      .filter(isValidAddress)
       .map((item) => ({
         label: item.label,
         location: { lat: item.location.lat, lng: item.location.lng },
@@ -156,6 +290,7 @@ export const SearchContextProvider = ({
   const [state, setState] = useState<SearchContextState>(() => ({
     ...DEFAULT_STATE,
     ...loadPreferences(),
+    ...loadSession(),
   }));
   const [recentLocations, setRecentLocations] = useState<Address[]>(() =>
     loadRecentLocations()
@@ -168,6 +303,31 @@ export const SearchContextProvider = ({
       enabledModes: state.enabledModes,
     });
   }, [state.sortBy, state.walkCap, state.enabledModes]);
+
+  useEffect(() => {
+    // Avoid thrashing localStorage on every incremental worker chunk; persist
+    // once idle/done (or save inputs immediately if starting a search).
+    if (state.status === "searching" && state.results.length > 0) return;
+    saveSession({
+      locations: state.locations,
+      leaveTime: state.leaveTime,
+      status: state.status,
+      phase: state.phase,
+      results: state.results,
+      selectedId: state.selectedId,
+      view: state.view,
+      stopOverrides: state.stopOverrides,
+    });
+  }, [
+    state.locations,
+    state.leaveTime,
+    state.status,
+    state.phase,
+    state.results,
+    state.selectedId,
+    state.view,
+    state.stopOverrides,
+  ]);
 
   const addRecentLocation = useCallback((addr: Address) => {
     if (!addr || addr.isCurrentLocation || !addr.label.trim()) return;

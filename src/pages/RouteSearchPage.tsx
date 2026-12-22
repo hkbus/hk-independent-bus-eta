@@ -92,7 +92,9 @@ const RouteSearch = () => {
     setState,
   } = useContext(SearchContext);
 
-  const [sheetSnap, setSheetSnap] = useState<SheetSnap>("minimized");
+  const [sheetSnap, setSheetSnap] = useState<SheetSnap>(() =>
+    locations.end ? "default" : "minimized"
+  );
   const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
   const [stageHeight, setStageHeight] = useState(0);
 
