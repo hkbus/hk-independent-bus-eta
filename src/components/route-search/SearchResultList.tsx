@@ -95,15 +95,6 @@ const SearchResultList = ({
     return `${formatClockTime(depart)} – ${formatClockTime(arrive)}`;
   }, [isActive, baseTimestamp, nextWaitMin, itinerary.estTotalMin, t]);
 
-  const totalWalkMin = useMemo(
-    () =>
-      itinerary.legs.reduce(
-        (sum, leg) => (leg.type === "walk" ? sum + leg.estMin : sum),
-        0
-      ),
-    [itinerary.legs]
-  );
-
   const fareText = formatFare(itinerary.totalFare);
   const transferLabel =
     itinerary.transfers === 0
@@ -159,8 +150,6 @@ const SearchResultList = ({
       <Box sx={bottomLineSx}>
         <Typography component="span" sx={fromSx}>
           {fromStopName}
-          {fromStopName ? " · " : ""}
-          {t("步行")} {totalWalkMin} {t("分鐘")}
         </Typography>
         {fareText && (
           <Typography component="span" sx={fareSx}>
