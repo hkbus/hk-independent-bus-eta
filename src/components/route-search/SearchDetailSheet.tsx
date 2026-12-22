@@ -154,11 +154,23 @@ const SearchDetailSheet = ({
     };
   }, [itinerary]);
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (leaveTimeMode !== "now") return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, [leaveTimeMode]);
+
   // Build cumulative clock schedule aligned to the earliest catchable live ETA
   // (>= arrival time at each stop). Never fabricate wait time when none match,
   // and flag legs where all live ETAs leave before the rider arrives.
   const legTimes = useMemo(() => {
-    let cursor = baseTimestamp ?? Date.now();
+    let cursor =
+      leaveTimeMode === "now"
+        ? Math.max(baseTimestamp ?? nowMs, nowMs)
+        : (baseTimestamp ?? nowMs);
     let tIdx = 0;
     return itinerary.legs.map((leg) => {
       const rawStartMs = cursor;
@@ -214,7 +226,15 @@ const SearchDetailSheet = ({
         end: formatClockTime(end),
       };
     });
-  }, [itinerary.legs, legOptions, baseTimestamp, routedWalks, legEtaLists]);
+  }, [
+    itinerary.legs,
+    legOptions,
+    leaveTimeMode,
+    baseTimestamp,
+    nowMs,
+    routedWalks,
+    legEtaLists,
+  ]);
 
   const fareText = formatFare(itinerary.totalFare);
   const firstTime = legTimes[0]?.start ?? "";
@@ -381,7 +401,8 @@ const SearchDetailSheet = ({
                         >
                           <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
                           <span>
-                            {t("趕不上轉乘")} — {t("最後即時預報")}{" "}
+                            {isFirst ? t("趕不上尾班車") : t("趕不上轉乘")} —{" "}
+                            {t("最後即時預報")}{" "}
                             {formatClockTime(
                               new Date(legTimes[idx + 1].lastMissedEtaMs!)
                             )}

@@ -260,6 +260,7 @@ const resources = {
         "No current ETA — may be out of schedule",
       候車約: "Wait",
       趕不上轉乘: "May miss connection",
+      趕不上尾班車: "Can't catch before arrival",
       最後即時預報: "last ETA",
       早於到達時間: "before arrival",
     },

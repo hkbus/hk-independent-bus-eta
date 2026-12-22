@@ -161,13 +161,25 @@ const RouteSearch = () => {
   const [missedItineraryIds, setMissedItineraryIds] = useState<Set<string>>(
     () => new Set()
   );
+  const [missedFirstLegIds, setMissedFirstLegIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const handleMissedConnectionChange = useCallback(
-    (itineraryId: string, missed: boolean) => {
+    (itineraryId: string, missed: boolean, isFirstLeg: boolean = false) => {
       setMissedItineraryIds((prev) => {
         if (missed && prev.has(itineraryId)) return prev;
         if (!missed && !prev.has(itineraryId)) return prev;
         const next = new Set(prev);
         if (missed) next.add(itineraryId);
+        else next.delete(itineraryId);
+        return next;
+      });
+      const firstMissed = missed && isFirstLeg;
+      setMissedFirstLegIds((prev) => {
+        if (firstMissed && prev.has(itineraryId)) return prev;
+        if (!firstMissed && !prev.has(itineraryId)) return prev;
+        const next = new Set(prev);
+        if (firstMissed) next.add(itineraryId);
         else next.delete(itineraryId);
         return next;
       });
@@ -215,6 +227,7 @@ const RouteSearch = () => {
       setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
       setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
       setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
+      setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
     }
   }, [isFutureDeparture]);
 
@@ -252,6 +265,7 @@ const RouteSearch = () => {
     setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
+    setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
     setSheetSnap((prev) => (prev === "minimized" ? "default" : prev));
     if (typeof window.Worker === "undefined") {
       setState((prev) => ({ ...prev, status: "done", phase: null }));
@@ -381,7 +395,12 @@ const RouteSearch = () => {
     };
 
     return results
-      .filter((it) => matchesModes(it) && checkAllLegsActive(it))
+      .filter(
+        (it) =>
+          matchesModes(it) &&
+          checkAllLegsActive(it) &&
+          (isFutureDeparture || !missedFirstLegIds.has(it.id))
+      )
       .sort(sortFn);
   }, [
     results,
@@ -393,6 +412,7 @@ const RouteSearch = () => {
     getItineraryDepartMs,
     isFutureDeparture,
     unavailableRouteKeys,
+    missedFirstLegIds,
     stopOverrides,
   ]);
 

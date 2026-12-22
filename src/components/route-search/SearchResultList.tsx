@@ -46,7 +46,11 @@ interface SearchResultRowProps {
   stopOverrides: Record<string, number>;
   onUnavailableRoute?: (routeKey: string) => void;
   onEtaAvailabilityChange?: (routeKey: string, hasEta: boolean) => void;
-  onMissedConnectionChange?: (itineraryId: string, missed: boolean) => void;
+  onMissedConnectionChange?: (
+    itineraryId: string,
+    missed: boolean,
+    isFirstLeg?: boolean
+  ) => void;
 }
 
 interface EtaCheckItem {
@@ -317,7 +321,9 @@ const SearchResultList = ({
   const missedConnection = useMemo(() => {
     void walkCacheVersion;
     if (!canFetchEta) return null;
-    let cursor = baseTimestamp ?? nowMs;
+    let cursor = isNowMode
+      ? Math.max(baseTimestamp ?? nowMs, nowMs)
+      : (baseTimestamp ?? nowMs);
     let tIdx = 0;
     for (const leg of itinerary.legs) {
       if (leg.type === "walk") {
@@ -335,6 +341,7 @@ const SearchResultList = ({
       const catchableMs = allLiveMs.filter((ms) => ms >= cursor);
       if (allLoaded && allLiveMs.length > 0 && catchableMs.length === 0) {
         return {
+          legIdx: tIdx - 1,
           labels: legChecks.map((b) => b.label),
           lastEtaMs: Math.max(...allLiveMs),
         };
@@ -347,6 +354,7 @@ const SearchResultList = ({
   }, [
     walkCacheVersion,
     canFetchEta,
+    isNowMode,
     baseTimestamp,
     nowMs,
     itinerary.legs,
@@ -355,7 +363,11 @@ const SearchResultList = ({
   ]);
 
   useEffect(() => {
-    onMissedConnectionChange?.(itinerary.id, Boolean(missedConnection));
+    onMissedConnectionChange?.(
+      itinerary.id,
+      Boolean(missedConnection),
+      missedConnection?.legIdx === 0
+    );
   }, [onMissedConnectionChange, itinerary.id, missedConnection]);
 
   const fromStopName = useMemo(() => {
@@ -581,8 +593,10 @@ const SearchResultList = ({
                 theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
             }}
           >
-            {t("趕不上轉乘")} ({missedConnection.labels.join("/")} ·{" "}
-            {t("最後即時預報")}{" "}
+            {missedConnection.legIdx === 0
+              ? t("趕不上尾班車")
+              : t("趕不上轉乘")}{" "}
+            ({missedConnection.labels.join("/")} · {t("最後即時預報")}{" "}
             {formatClockTime(new Date(missedConnection.lastEtaMs))})
           </Typography>
         </Box>
