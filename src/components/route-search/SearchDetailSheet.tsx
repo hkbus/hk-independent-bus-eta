@@ -46,7 +46,10 @@ import {
   isSameNightWindow,
   shouldUseExactEtaFormat,
 } from "./types";
-import { getMtrJourneyPlannerUrl } from "./mtrStationIds";
+import {
+  getMtrJourneyPlannerUrl,
+  preloadMtrStationIds,
+} from "./mtrStationIds";
 import {
   WalkRouteResult,
   fetchWalkRoute,
@@ -118,7 +121,13 @@ const SearchDetailSheet = ({
 
   useEffect(() => {
     setLegEtaLists({});
-  }, [itinerary.id]);
+    const hasMtr = itinerary.legs.some(
+      (l) => l.type === "transit" && l.co === "mtr"
+    );
+    if (hasMtr) {
+      void preloadMtrStationIds();
+    }
+  }, [itinerary.id, itinerary.legs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -187,6 +196,7 @@ const SearchDetailSheet = ({
         const start = new Date(cursor);
         const dur =
           routedWalks[getWalkCacheKey(leg.from, leg.to)]?.durationMin ??
+          getCachedWalkRoute(leg.from, leg.to)?.durationMin ??
           leg.estMin;
         cursor += dur * 60000;
         const end = new Date(cursor);

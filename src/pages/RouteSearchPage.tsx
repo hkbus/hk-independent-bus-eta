@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   Box,
@@ -48,6 +49,11 @@ import RouteBadgeChain from "../components/route-search/RouteBadgeChain";
 import DraggableSheet, {
   SheetSnap,
 } from "../components/route-search/DraggableSheet";
+import {
+  getCachedWalkRoute,
+  getWalkCacheVersion,
+  subscribeWalkCache,
+} from "../components/route-search/walkRouter";
 import {
   DEFAULT_ENABLED_MODES,
   LeaveTime,
@@ -281,12 +287,30 @@ const RouteSearch = () => {
     }
   }, [status, locations.end]);
 
+  const walkCacheVersion = useSyncExternalStore(
+    subscribeWalkCache,
+    getWalkCacheVersion
+  );
+
+  const getItineraryWalkAdjustedTotalMin = useCallback(
+    (it: SearchItinerary) => {
+      void walkCacheVersion;
+      const delta = it.legs.reduce((sum, leg) => {
+        if (leg.type !== "walk") return sum;
+        const routed = getCachedWalkRoute(leg.from, leg.to);
+        return sum + (routed ? routed.durationMin - leg.estMin : 0);
+      }, 0);
+      return Math.max(1, it.estTotalMin + delta);
+    },
+    [walkCacheVersion]
+  );
+
   const getItineraryDepartMs = useCallback(
     (it: SearchItinerary) =>
       leaveTime.mode === "arrive"
-        ? leaveDate.getTime() - it.estTotalMin * 60000
+        ? leaveDate.getTime() - getItineraryWalkAdjustedTotalMin(it) * 60000
         : leaveDate.getTime(),
-    [leaveTime.mode, leaveDate]
+    [leaveTime.mode, leaveDate, getItineraryWalkAdjustedTotalMin]
   );
 
   const lastSearchedAtRef = useRef<number>(
@@ -393,7 +417,8 @@ const RouteSearch = () => {
       let hasTransit = false;
       for (const leg of it.legs) {
         if (leg.type === "walk") {
-          elapsedMin += leg.estMin;
+          const routed = getCachedWalkRoute(leg.from, leg.to);
+          elapsedMin += routed ? routed.durationMin : leg.estMin;
           continue;
         }
         hasTransit = true;
@@ -843,19 +868,18 @@ const RouteSearch = () => {
           ? formatFare(Math.min(...groupFares))
           : `${formatFare(Math.min(...groupFares))}–${formatFare(Math.max(...groupFares))}`;
     const detailDepartMs = getItineraryDepartMs(selectedItinerary);
+    const adjustedTotalMin =
+      getItineraryWalkAdjustedTotalMin(selectedItinerary);
     const matchedSchedule =
       detailSchedule && detailSchedule.itineraryId === selectedItinerary.id
         ? detailSchedule
         : null;
     const arriveTime =
       matchedSchedule?.end ??
-      formatClockTime(
-        new Date(detailDepartMs + selectedItinerary.estTotalMin * 60000)
-      );
+      formatClockTime(new Date(detailDepartMs + adjustedTotalMin * 60000));
     const departTime =
       matchedSchedule?.start ?? formatClockTime(new Date(detailDepartMs));
-    const displayTotalMin =
-      matchedSchedule?.totalMin ?? selectedItinerary.estTotalMin;
+    const displayTotalMin = matchedSchedule?.totalMin ?? adjustedTotalMin;
 
     const handleBackToList = () => {
       setSheetSnap("default");
