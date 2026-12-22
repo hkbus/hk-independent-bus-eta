@@ -228,6 +228,7 @@ const isStopMapLinked = (a: string, b: string, stopMap: StopMap): boolean => {
 };
 
 interface LegEndpointMeta {
+  mode: SearchModeFilter;
   boardId: string;
   alightId: string;
   boardLoc: Location | null;
@@ -253,6 +254,7 @@ const getLegEndpoints = (
     stopList[stops[Math.max(leg.on, leg.off - 1)]]?.location ?? boardLoc;
 
   return {
+    mode: getModeCategory(leg.co),
     boardId,
     alightId,
     boardLoc,
@@ -322,7 +324,7 @@ export const getItineraryStopSignature = (
     const stops = route ? getRouteStopsForCompany(route.stops, leg.co) : [];
     const onStopId = stops[leg.on] ?? `${leg.routeId}:${leg.on}`;
     const offStopId = stops[leg.off] ?? `${leg.routeId}:${leg.off}`;
-    parts.push(`${onStopId}->${offStopId}`);
+    parts.push(`${getModeCategory(leg.co)}:${onStopId}->${offStopId}`);
   }
   return parts.join("|");
 };
@@ -349,6 +351,7 @@ export const groupItineraries = (
       if (entry.endpoints.length !== endpoints.length) return false;
       return endpoints.every((ep, idx) => {
         const ref = entry.endpoints[idx];
+        if (ref.mode !== ep.mode) return false;
         return (
           areStopsSameSide(
             ref.boardId,

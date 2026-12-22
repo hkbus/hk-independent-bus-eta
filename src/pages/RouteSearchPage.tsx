@@ -751,7 +751,7 @@ const RouteSearch = () => {
           </Box>
         ) : (
           <>
-            {groupedResults.map((group, idx) => (
+            {groupedResults.map((group) => (
               <SearchResultList
                 key={group.key}
                 itinerary={group.primary}
@@ -761,8 +761,7 @@ const RouteSearch = () => {
                   (it) => it.id === selectedItinerary?.id
                 )}
                 isActive={true}
-                // Lazily fetch live ETAs only for the top 8 visible active cards
-                fetchLiveEta={idx < 8}
+                fetchLiveEta={true}
                 baseTimestamp={getItineraryDepartMs(group.primary)}
                 isFutureDeparture={isFutureDeparture}
                 onSelect={handleSelectItinerary}

@@ -18,9 +18,15 @@ import AppContext from "../../../context/AppContext";
 import DbContext from "../../../context/DbContext";
 import useLanguage from "../../../hooks/useTranslation";
 import { useRoutePath } from "../../../hooks/useRoutePath";
-import { flattenRouteGeoJson } from "../../../routeAlignment";
+import {
+  type AlignmentPosition,
+  buildRouteAlignment,
+  flattenRouteGeoJson,
+  snapStopSequenceToAlignment,
+} from "../../../routeAlignment";
 import { checkPosition, getLineColor } from "../../../utils";
 import BaseMap from "./BaseMap";
+import { ROUTE_ARROW_ID, makeRouteArrow } from "./RouteMap";
 import SelfCircle from "./SelfCircle";
 import CompassControl, {
   requestMotionOrientationPermission,
@@ -191,6 +197,26 @@ const MapEffects = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitKey, m, mapReady]);
 
+  // Register the direction-arrow image via `styleimagemissing` so it survives
+  // light/dark restyles (matching RouteMap) with no icon fetch.
+  useEffect(() => {
+    const map = m.getRawMap();
+    if (!map) return;
+    const ensure = (id?: string) => {
+      if (id && id !== ROUTE_ARROW_ID) return;
+      if (!map.style) return;
+      if (!map.hasImage(ROUTE_ARROW_ID)) {
+        map.addImage(ROUTE_ARROW_ID, makeRouteArrow(), { pixelRatio: 2 });
+      }
+    };
+    const onMissing = (e: { id: string }) => ensure(e.id);
+    map.on("styleimagemissing", onMissing);
+    ensure();
+    return () => {
+      map.off("styleimagemissing", onMissing);
+    };
+  }, [m, mapReady]);
+
   return null;
 };
 
@@ -218,167 +244,99 @@ const DestinationPin = ({ end }: { end: GeoLocation | null }) => {
   );
 };
 
-// Reject waypoint slices if any ridden stop sits > ~80 m from the road centerline
-// (catches mismatched bounds, special detours, or wrong-direction circular shapes).
-const MAX_STOP_SNAP_DEG_SQ = 0.00072 * 0.00072;
+// Reject waypoint slices only when any ridden stop sits > 120 m off the
+// aligned road centerline (catches mismatched bounds or special detours).
+const MAX_STOP_OFFSET_METRES = 120;
 
-interface SegmentMatch {
-  segIdx: number;
-  t: number; // 0..1 along segment [segIdx, segIdx + 1]
-  point: [number, number]; // [lng, lat]
-  distSq: number;
+interface SnappedLegResult {
+  coordinates: [number, number][];
+  stopCoords: Map<number, GeoLocation>;
+  onEndpoint: GeoLocation;
+  offEndpoint: GeoLocation;
 }
 
-const projectPointToSegment = (
-  a: GeoLocation,
-  b: GeoLocation,
-  p: GeoLocation,
-  cosLat: number
-): { t: number; point: [number, number]; distSq: number } => {
-  const ax = a.lng * cosLat;
-  const ay = a.lat;
-  const bx = b.lng * cosLat;
-  const by = b.lat;
-  const px = p.lng * cosLat;
-  const py = p.lat;
-  const dx = bx - ax;
-  const dy = by - ay;
-  const lenSq = dx * dx + dy * dy;
-  const t =
-    lenSq > 0
-      ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq))
-      : 0;
-  const projX = ax + t * dx;
-  const projY = ay + t * dy;
-  const ex = px - projX;
-  const ey = py - projY;
-  return {
-    t,
-    point: [a.lng + t * (b.lng - a.lng), a.lat + t * (b.lat - a.lat)],
-    distSq: ex * ex + ey * ey,
-  };
-};
-
-const snapStopsForward = (
+const alignLegOnPath = (
   path: GeoLocation[],
-  stops: GeoLocation[]
-): { matches: SegmentMatch[]; avgDistSq: number } => {
-  const cosLat = Math.cos((path[0].lat * Math.PI) / 180);
-  const segCount = Math.max(0, path.length - 1);
-  const matches: SegmentMatch[] = [];
-  let minSeg = 0;
-  let minT = 0;
-  let totalDistSq = 0;
+  validStops: Array<{ seq: number; loc: GeoLocation }>,
+  onSeq: number,
+  offSeq: number
+): SnappedLegResult | null => {
+  if (path.length < 2 || validStops.length < 2) return null;
+  const alignment = buildRouteAlignment(path);
+  const snapped = snapStopSequenceToAlignment(
+    alignment,
+    validStops.map((s) => s.loc)
+  );
+  if (snapped.length !== validStops.length) return null;
 
-  for (let s = 0; s < stops.length; s++) {
-    const stop = stops[s];
-    let best: SegmentMatch = {
-      segIdx: minSeg,
-      t: minT,
-      point: [path[minSeg].lng, path[minSeg].lat],
-      distSq: Infinity,
-    };
-    for (let i = minSeg; i < segCount; i++) {
-      const proj = projectPointToSegment(path[i], path[i + 1], stop, cosLat);
-      if (i === minSeg && proj.t < minT) continue;
-      if (proj.distSq < best.distSq) {
-        best = { segIdx: i, t: proj.t, point: proj.point, distSq: proj.distSq };
-      }
+  const bySeq = new Map<number, AlignmentPosition>();
+  validStops.forEach((s, i) => {
+    bySeq.set(s.seq, snapped[i]);
+  });
+
+  const start = bySeq.get(onSeq);
+  const end = bySeq.get(offSeq);
+  if (!start || !end || end.distanceMetres <= start.distanceMetres) {
+    return null;
+  }
+
+  for (const s of validStops) {
+    if (s.seq < onSeq || s.seq > offSeq) continue;
+    const pos = bySeq.get(s.seq);
+    if (!pos || pos.offsetMetres > MAX_STOP_OFFSET_METRES) return null;
+  }
+
+  const coordinates: [number, number][] = [[start.lng, start.lat]];
+  for (let i = 0; i < alignment.points.length; i++) {
+    const d = alignment.cumulativeMetres[i];
+    if (d > start.distanceMetres && d < end.distanceMetres) {
+      coordinates.push([alignment.points[i].lng, alignment.points[i].lat]);
     }
-    matches.push(best);
-    totalDistSq += best.distSq;
-    minSeg = best.segIdx;
-    minT = best.t;
   }
+  coordinates.push([end.lng, end.lat]);
+
+  const stopCoords = new Map<number, GeoLocation>();
+  bySeq.forEach((pos, seq) => {
+    stopCoords.set(seq, { lat: pos.lat, lng: pos.lng });
+  });
 
   return {
-    matches,
-    avgDistSq: stops.length > 0 ? totalDistSq / stops.length : Infinity,
+    coordinates,
+    stopCoords,
+    onEndpoint: { lat: start.lat, lng: start.lng },
+    offEndpoint: { lat: end.lat, lng: end.lng },
   };
 };
 
-const isMatchValidForRange = (
-  matches: SegmentMatch[],
-  onPos: number,
-  offPos: number
-): boolean => {
-  const start = matches[onPos];
-  const end = matches[offPos];
-  if (
-    end.segIdx < start.segIdx ||
-    (end.segIdx === start.segIdx && end.t <= start.t)
-  ) {
-    return false;
-  }
-  for (let i = onPos; i <= offPos; i++) {
-    if (matches[i].distSq > MAX_STOP_SNAP_DEG_SQ) return false;
-  }
-  return true;
-};
-
-const buildSlicedCoords = (
-  path: GeoLocation[],
-  matches: SegmentMatch[],
-  guideLocs: GeoLocation[],
-  onPos: number,
-  offPos: number
-): [number, number][] => {
-  const start = matches[onPos];
-  const end = matches[offPos];
-  const coords: [number, number][] = [
-    [guideLocs[onPos].lng, guideLocs[onPos].lat],
-    start.point,
-  ];
-  for (let i = start.segIdx + 1; i <= end.segIdx; i++) {
-    coords.push([path[i].lng, path[i].lat]);
-  }
-  coords.push(end.point);
-  coords.push([guideLocs[offPos].lng, guideLocs[offPos].lat]);
-  return coords;
-};
-
-const slicePathForLeg = (
+const snapLegToRoutePath = (
   path: GeoLocation[],
   allStopLocs: Array<GeoLocation | null>,
   onSeq: number,
   offSeq: number
-): [number, number][] | null => {
+): SnappedLegResult | null => {
   if (path.length < 2) return null;
-  const guidePairs: Array<{ seq: number; loc: GeoLocation }> = [];
-  for (let seq = 0; seq <= offSeq && seq < allStopLocs.length; seq++) {
+  const validStops: Array<{ seq: number; loc: GeoLocation }> = [];
+  for (let seq = 0; seq < allStopLocs.length; seq++) {
     const loc = allStopLocs[seq];
-    if (loc) guidePairs.push({ seq, loc });
+    if (loc) validStops.push({ seq, loc });
   }
-  const onPos = guidePairs.findIndex((p) => p.seq >= onSeq);
-  const offPos = guidePairs.length - 1;
-  if (onPos < 0 || offPos <= onPos) return null;
-
-  const guideLocs = guidePairs.map((p) => p.loc);
-  const forward = snapStopsForward(path, guideLocs);
-  if (isMatchValidForRange(forward.matches, onPos, offPos)) {
-    return buildSlicedCoords(path, forward.matches, guideLocs, onPos, offPos);
-  }
-
-  const revPath = [...path].reverse();
-  const reversed = snapStopsForward(revPath, guideLocs);
-  if (isMatchValidForRange(reversed.matches, onPos, offPos)) {
-    return buildSlicedCoords(
-      revPath,
-      reversed.matches,
-      guideLocs,
-      onPos,
-      offPos
-    );
-  }
-
-  return null;
+  return (
+    alignLegOnPath(path, validStops, onSeq, offSeq) ??
+    alignLegOnPath([...path].reverse(), validStops, onSeq, offSeq)
+  );
 };
+
+interface SnappedEndpoints {
+  on: GeoLocation;
+  off: GeoLocation;
+}
 
 interface TransitLegLayerProps {
   leg: SearchTransitLeg;
   lv: number;
   overrideOffset: number;
   onStopClick: (legKey: string, offset: number) => void;
+  onEndpointsChange: (legKey: string, endpoints: SnappedEndpoints | null) => void;
 }
 
 const TransitLegLayer = ({
@@ -386,6 +344,7 @@ const TransitLegLayer = ({
   lv,
   overrideOffset,
   onStopClick,
+  onEndpointsChange,
 }: TransitLegLayerProps) => {
   const {
     db: { routeList, stopList },
@@ -431,15 +390,21 @@ const TransitLegLayer = ({
     getLineColor(companies, leg.route)
   );
 
-  const lineFeature = useMemo<Feature<LineString>>(() => {
-    const sliced = slicePathForLeg(
-      flattenedPath,
-      allStopLocs,
-      activeOnSeq,
-      leg.off
+  const snapped = useMemo(
+    () => snapLegToRoutePath(flattenedPath, allStopLocs, activeOnSeq, leg.off),
+    [flattenedPath, allStopLocs, activeOnSeq, leg.off]
+  );
+
+  useEffect(() => {
+    onEndpointsChange(
+      leg.key,
+      snapped ? { on: snapped.onEndpoint, off: snapped.offEndpoint } : null
     );
+  }, [leg.key, snapped, onEndpointsChange]);
+
+  const lineFeature = useMemo<Feature<LineString>>(() => {
     const coordinates =
-      sliced ??
+      snapped?.coordinates ??
       allStops
         .slice(activeOnSeq, leg.off + 1)
         .map((sid) => stopList[sid]?.location)
@@ -453,25 +418,49 @@ const TransitLegLayer = ({
         coordinates,
       },
     };
-  }, [flattenedPath, allStopLocs, activeOnSeq, leg.off, allStops, stopList]);
+  }, [snapped, activeOnSeq, leg.off, allStops, stopList]);
 
   // Stable IDs per leg slot prevent maplibre layer/source teardown crashes
   const sourceId = `search-transit-line-${lv}`;
+  const borderLayerId = `search-transit-line-border-${lv}`;
   const layerId = `search-transit-line-layer-${lv}`;
+  const arrowLayerId = `search-transit-line-arrows-${lv}`;
   const innerBg = colorMode === "dark" ? "#141414" : "#ffffff";
 
   return (
     <>
       <Source id={sourceId} type="geojson" data={lineFeature}>
         <Layer
+          id={borderLayerId}
+          type="line"
+          paint={{
+            "line-color": "#000000",
+            "line-width": 6,
+            "line-opacity": 0.65,
+          }}
+          layout={{ "line-cap": "round", "line-join": "round" }}
+        />
+        <Layer
           id={layerId}
           type="line"
           paint={{
             "line-color": lineColor,
-            "line-width": 4.5,
-            "line-opacity": 0.92,
+            "line-width": 4,
+            "line-opacity": 0.96,
           }}
           layout={{ "line-cap": "round", "line-join": "round" }}
+        />
+        <Layer
+          id={arrowLayerId}
+          type="symbol"
+          layout={{
+            "symbol-placement": "line",
+            "symbol-spacing": 70,
+            "icon-image": ROUTE_ARROW_ID,
+            "icon-rotation-alignment": "map",
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          }}
         />
       </Source>
       {visibleStops.map((stopId, idx) => {
@@ -481,6 +470,8 @@ const TransitLegLayer = ({
         const isBoarding = absSeq === activeOnSeq;
         const isAlighting = absSeq === leg.off;
         const isPassed = absSeq < activeOnSeq;
+        const markerLoc =
+          (isPassed ? null : snapped?.stopCoords.get(absSeq)) ?? stop.location;
 
         // Show prominent dots for boarding/alighting; compact clickable dots in between
         const size = isBoarding || isAlighting ? 14 : 9;
@@ -491,8 +482,8 @@ const TransitLegLayer = ({
         return (
           <Marker
             key={`${leg.key}-${stopId}-${idx}`}
-            longitude={stop.location.lng}
-            latitude={stop.location.lat}
+            longitude={markerLoc.lng}
+            latitude={markerLoc.lat}
             anchor="center"
           >
             <Box
@@ -529,6 +520,7 @@ interface WalkLinesProps {
   start: GeoLocation | null;
   end: GeoLocation | null;
   stopOverrides: Record<string, number>;
+  snappedEndpoints: Record<string, SnappedEndpoints>;
 }
 
 const WalkLines = ({
@@ -536,6 +528,7 @@ const WalkLines = ({
   start,
   end,
   stopOverrides,
+  snappedEndpoints,
 }: WalkLinesProps) => {
   const {
     db: { routeList, stopList },
@@ -554,8 +547,11 @@ const WalkLines = ({
 
     const getLegLoc = (
       leg: SearchTransitLeg,
-      seq: number
+      seq: number,
+      kind: "on" | "off"
     ): GeoLocation | null => {
+      const snapped = snappedEndpoints[leg.key]?.[kind];
+      if (snapped) return snapped;
       const route = routeList[leg.routeId];
       if (!route) return null;
       const stops = getRouteStopsForCompany(route.stops, leg.co);
@@ -573,7 +569,7 @@ const WalkLines = ({
       first.off - 1,
       Math.max(first.on, first.on + (stopOverrides[first.key] ?? 0))
     );
-    pushSeg(start, getLegLoc(first, firstOn));
+    pushSeg(start, getLegLoc(first, firstOn, "on"));
 
     for (let i = 0; i < transitLegs.length - 1; i++) {
       const cur = transitLegs[i];
@@ -582,14 +578,22 @@ const WalkLines = ({
         next.off - 1,
         Math.max(next.on, next.on + (stopOverrides[next.key] ?? 0))
       );
-      pushSeg(getLegLoc(cur, cur.off), getLegLoc(next, nextOn));
+      pushSeg(getLegLoc(cur, cur.off, "off"), getLegLoc(next, nextOn, "on"));
     }
 
     const last = transitLegs[transitLegs.length - 1];
-    pushSeg(getLegLoc(last, last.off), end);
+    pushSeg(getLegLoc(last, last.off, "off"), end);
 
     return list;
-  }, [itinerary, start, end, stopOverrides, routeList, stopList]);
+  }, [
+    itinerary,
+    start,
+    end,
+    stopOverrides,
+    snappedEndpoints,
+    routeList,
+    stopList,
+  ]);
 
   useEffect(() => {
     if (segments.length === 0) return;
@@ -696,6 +700,34 @@ const SearchMap = ({
   } | null>(null);
   const [isFollow, setIsFollow] = useState(false);
   const [mapReady, setMapReady] = useState(0);
+  const [snappedEndpoints, setSnappedEndpoints] = useState<
+    Record<string, SnappedEndpoints>
+  >({});
+
+  const handleEndpointsChange = useCallback(
+    (legKey: string, endpoints: SnappedEndpoints | null) => {
+      setSnappedEndpoints((prev) => {
+        const cur = prev[legKey];
+        if (!endpoints) {
+          if (!cur) return prev;
+          const next = { ...prev };
+          delete next[legKey];
+          return next;
+        }
+        if (
+          cur &&
+          cur.on.lat === endpoints.on.lat &&
+          cur.on.lng === endpoints.on.lng &&
+          cur.off.lat === endpoints.off.lat &&
+          cur.off.lng === endpoints.off.lng
+        ) {
+          return prev;
+        }
+        return { ...prev, [legKey]: endpoints };
+      });
+    },
+    []
+  );
 
   const transitLegs = useMemo(
     () =>
@@ -780,6 +812,7 @@ const SearchMap = ({
           start={safeStart}
           end={end}
           stopOverrides={stopOverrides}
+          snappedEndpoints={snappedEndpoints}
         />
         {transitLegs
           .filter((leg) => Boolean(routeList[leg.routeId]))
@@ -790,6 +823,7 @@ const SearchMap = ({
               leg={leg}
               overrideOffset={stopOverrides[leg.key] ?? 0}
               onStopClick={onStopClick}
+              onEndpointsChange={handleEndpointsChange}
             />
           ))}
         <OriginDot

@@ -371,6 +371,18 @@ const SearchDetailSheet = ({
                                   >
                                     {altLeg.route}
                                   </Box>
+                                  {altLeg.fare !== null && (
+                                    <Typography
+                                      component="span"
+                                      sx={{
+                                        ...metaSx,
+                                        fontWeight: 500,
+                                        fontVariantNumeric: "tabular-nums",
+                                      }}
+                                    >
+                                      {formatFare(altLeg.fare)}
+                                    </Typography>
+                                  )}
                                   <LegLiveEtas
                                     routeId={altLeg.routeId}
                                     seq={altOnSeq}
