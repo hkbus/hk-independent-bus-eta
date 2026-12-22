@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, SxProps, Theme } from "@mui/material";
 import {
@@ -18,6 +18,11 @@ import {
   getBadgeTextColor,
   getReadableLineColor,
 } from "./types";
+import {
+  getCachedWalkRoute,
+  getWalkCacheVersion,
+  subscribeWalkCache,
+} from "./walkRouter";
 
 interface RouteBadgeChainProps {
   legs: SearchLeg[];
@@ -42,11 +47,14 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
     db: { routeList },
   } = useContext(DbContext);
   const { t } = useTranslation();
+  // Re-read cached routed walking durations when SearchDetailSheet/SearchMap finish fetching
+  useSyncExternalStore(subscribeWalkCache, getWalkCacheVersion);
 
   // Show transit legs plus walk legs before first stop, at transfers, and after last stop
   const visible = legs.filter((leg) => {
     if (leg.type === "transit") return true;
-    return leg.distanceMeters >= 30;
+    const routed = getCachedWalkRoute(leg.from, leg.to);
+    return (routed ? routed.distanceMeters : leg.distanceMeters) >= 30;
   });
 
   let transitIdx = 0;
@@ -55,12 +63,14 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
     <Box sx={chainSx}>
       {visible.map((leg, idx) => {
         if (leg.type === "walk") {
+          const routed = getCachedWalkRoute(leg.from, leg.to);
+          const walkMin = routed ? routed.durationMin : leg.estMin;
           return (
             <Box key={`w-${idx}`} sx={stepSx}>
               {idx > 0 && <ChevronRightIcon sx={chevSx} />}
               <Box sx={walkBadgeSx}>
                 <WalkIcon sx={{ fontSize: 15 }} />
-                <span>{leg.estMin}</span>
+                <span>{walkMin}</span>
               </Box>
             </Box>
           );

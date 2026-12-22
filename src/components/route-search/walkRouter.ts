@@ -12,6 +12,17 @@ const MAX_CACHE_ENTRIES = 120;
 
 const walkCache = new Map<string, WalkRouteResult>();
 const inFlight = new Map<string, Promise<WalkRouteResult | null>>();
+const listeners = new Set<() => void>();
+let cacheVersion = 0;
+
+export const getWalkCacheVersion = (): number => cacheVersion;
+
+export const subscribeWalkCache = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
 
 const getRouterBase = (): string => {
   const custom = import.meta.env.VITE_WALK_ROUTER_URL as string | undefined;
@@ -44,6 +55,8 @@ const remember = (key: string, result: WalkRouteResult) => {
     if (oldest) walkCache.delete(oldest);
   }
   walkCache.set(key, result);
+  cacheVersion++;
+  listeners.forEach((fn) => fn());
 };
 
 /**
