@@ -852,9 +852,7 @@ const LegLiveEtas = ({
       {(() => {
         const useExact =
           isTransfer || shouldUseExactEtaFormat(leaveTimeMode, departMs, nowMs);
-        const firstCatchableIdx = validMs.findIndex(
-          (e) => e.etaMs >= departMs
-        );
+        const firstCatchableIdx = validMs.findIndex((e) => e.etaMs >= departMs);
         return validMs.map((e, idx) => {
           const clock = formatClockTime(new Date(e.etaMs));
           const text = useExact
