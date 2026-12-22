@@ -25,10 +25,7 @@ import AppContext from "../../context/AppContext";
 import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
 import { useEtas } from "../../hooks/useEtas";
-import {
-  estimateStopOffsetMin,
-  getScheduledDepartures,
-} from "../../timetable";
+import { estimateStopOffsetMin, getScheduledDepartures } from "../../timetable";
 import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
@@ -1009,9 +1006,7 @@ const LegLiveEtas = ({
         serviceDayMap,
         3,
         stopOffsetMin
-      ).map(
-        (ms) => `${isTerminus ? "" : "~"}${formatClockTime(new Date(ms))}`
-      ),
+      ).map((ms) => `${isTerminus ? "" : "~"}${formatClockTime(new Date(ms))}`),
     [freq, departMs, holidays, serviceDayMap, isTerminus, stopOffsetMin]
   );
 

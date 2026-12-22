@@ -14,10 +14,7 @@ import { useEtas } from "../../hooks/useEtas";
 import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
-import {
-  estimateStopOffsetMin,
-  getScheduledDepartures,
-} from "../../timetable";
+import { estimateStopOffsetMin, getScheduledDepartures } from "../../timetable";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
   getCachedWalkRoute,

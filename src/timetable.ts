@@ -216,7 +216,9 @@ export const getScheduledDepartures = (
           continue;
         }
         // Fast-forward to the first departure that reaches this stop >= boardMs
-        const minOriginRel = Math.floor((originFloorMs - dayStartEpochMs) / 60000);
+        const minOriginRel = Math.floor(
+          (originFloorMs - dayStartEpochMs) / 60000
+        );
         const firstIdx =
           minOriginRel > startMin
             ? Math.ceil((minOriginRel - startMin) / stepMin)
