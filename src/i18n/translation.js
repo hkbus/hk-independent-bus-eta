@@ -267,6 +267,8 @@ const resources = {
       最後即時預報: "last ETA",
       早於到達時間: "before arrival",
       "查看港鐵尾班車 / 行程指南": "MTR last train / Trip Planner",
+      正在載入路線及即時預報: "Loading routes and live ETAs…",
+      正在載入路線: "Loading route…",
     },
   },
   zh: {

@@ -10,6 +10,7 @@ import {
   Box,
   Button,
   ButtonBase,
+  CircularProgress,
   IconButton,
   LinearProgress,
   Link,
@@ -53,6 +54,7 @@ import {
   SearchItinerary,
   SearchModeFilter,
   SearchSortBy,
+  SearchTransitLeg,
   WalkCap,
   formatClockTime,
   formatFare,
@@ -60,6 +62,7 @@ import {
   getLeaveDate,
   getModeCategory,
   groupItineraries,
+  isNearEnoughForLiveEta,
   isSameNightWindow,
 } from "../components/route-search/types";
 
@@ -169,6 +172,19 @@ const RouteSearch = () => {
   const [missedFirstLegIds, setMissedFirstLegIds] = useState<Set<string>>(
     () => new Set()
   );
+  const [settledEtaKeys, setSettledEtaKeys] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [etaGateOpen, setEtaGateOpen] = useState(false);
+  const [etaWaitTimedOut, setEtaWaitTimedOut] = useState(false);
+  const handleEtaSettled = useCallback((routeKey: string) => {
+    setSettledEtaKeys((prev) => {
+      if (prev.has(routeKey)) return prev;
+      const next = new Set(prev);
+      next.add(routeKey);
+      return next;
+    });
+  }, []);
   const handleMissedConnectionChange = useCallback(
     (itineraryId: string, missed: boolean, isFirstLeg: boolean = false) => {
       setMissedItineraryIds((prev) => {
@@ -232,7 +248,18 @@ const RouteSearch = () => {
     setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
     setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
+    setSettledEtaKeys((prev) => (prev.size === 0 ? prev : new Set()));
+    setEtaGateOpen(false);
+    setEtaWaitTimedOut(false);
   }, [isLiveDepartWindow, leaveTime]);
+
+  useEffect(() => {
+    if (status === "searching" || !locations.end) {
+      setSettledEtaKeys((prev) => (prev.size === 0 ? prev : new Set()));
+      setEtaGateOpen(false);
+      setEtaWaitTimedOut(false);
+    }
+  }, [status, locations.end]);
 
   const getItineraryDepartMs = useCallback(
     (it: SearchItinerary) =>
@@ -472,6 +499,60 @@ const RouteSearch = () => {
     missedItineraryIds,
     stopOverrides,
   ]);
+
+  const expectedEtaKeys = useMemo(() => {
+    if (!isOnline || status !== "done") return [] as string[];
+    const set = new Set<string>();
+    groupedResults.forEach((g) => {
+      const departMs = getItineraryDepartMs(g.primary);
+      if (!isNearEnoughForLiveEta(leaveTime.mode, departMs)) return;
+      const transitLegs = g.primary.legs.filter(
+        (l): l is SearchTransitLeg => l.type === "transit"
+      );
+      transitLegs.forEach((leg, tIdx) => {
+        const alts = g.legOptions[tIdx];
+        const cands = alts && alts.length > 0 ? alts : [leg];
+        cands.forEach((c) => {
+          const seq = Math.min(
+            c.off - 1,
+            Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
+          );
+          set.add(`${c.routeId.toUpperCase()}/${seq}`);
+        });
+      });
+    });
+    return Array.from(set);
+  }, [
+    isOnline,
+    status,
+    groupedResults,
+    getItineraryDepartMs,
+    leaveTime.mode,
+    stopOverrides,
+  ]);
+
+  const allEtasSettled =
+    expectedEtaKeys.length === 0 ||
+    expectedEtaKeys.every((k) => settledEtaKeys.has(k));
+
+  useEffect(() => {
+    if (!locations.end || status !== "done" || etaGateOpen) return;
+    if (allEtasSettled) {
+      // Allow a brief tick so exclusion/missed-connection state updates flush cleanly
+      const timer = window.setTimeout(() => setEtaGateOpen(true), 120);
+      return () => window.clearTimeout(timer);
+    }
+    const timeout = window.setTimeout(() => {
+      setEtaWaitTimedOut(true);
+      setEtaGateOpen(true);
+    }, 4500);
+    return () => window.clearTimeout(timeout);
+  }, [locations.end, status, etaGateOpen, allEtasSettled]);
+
+  const resultsReady =
+    !locations.end || (status === "done" && (etaGateOpen || etaWaitTimedOut));
+  const etasStillLoadingAfterReveal =
+    resultsReady && status === "done" && !allEtasSettled;
 
   const selectedItinerary = useMemo(
     () =>
@@ -914,10 +995,10 @@ const RouteSearch = () => {
 
   const listBody = (
     <>
-      {isSearching && (
+      {(isSearching || etasStillLoadingAfterReveal) && (
         <Box sx={{ flexShrink: 0 }}>
           <LinearProgress sx={{ height: 2 }} />
-          {results.length > 0 && (
+          {isSearching && results.length > 0 && (
             <Typography sx={progressHintSx}>{t("正在搜尋轉乘路線")}</Typography>
           )}
         </Box>
@@ -933,98 +1014,124 @@ const RouteSearch = () => {
       <Box sx={scrollAreaSx}>
         {!locations.end ? (
           <RouteSearchDetails />
-        ) : isSearching &&
-          results.length === 0 ? null : activeResults.length === 0 ? (
-          <Box sx={emptySx}>
-            <Typography sx={{ fontSize: "0.95rem", fontWeight: 600 }}>
-              {t("找不到符合條件的路線")}
-            </Typography>
-            <Typography sx={{ fontSize: "0.8rem", color: "text.secondary" }}>
-              {t("可以放寬步行距離，或改用外部地圖。")}
-            </Typography>
-            <Box
-              sx={{
-                display: "flex",
-                flexWrap: "wrap",
-                justifyContent: "center",
-                gap: 1,
-                pt: 0.5,
-              }}
-            >
-              {!allModesOn && (
-                <ButtonBase
-                  onClick={() =>
-                    setState((prev) => ({
-                      ...prev,
-                      enabledModes: { ...DEFAULT_ENABLED_MODES },
-                    }))
-                  }
-                  sx={relaxBtnSx}
-                >
-                  {t("交通工具")}：{t("all")}
-                </ButtonBase>
-              )}
-              {walkCap < 800 && (
-                <ButtonBase
-                  onClick={() => handleWalkCapChange(800)}
-                  sx={relaxBtnSx}
-                >
-                  {t("步行上限 800m")}
-                </ButtonBase>
-              )}
-            </Box>
-            <Box
-              sx={{
-                display: "flex",
-                justifyContent: "center",
-                gap: 2,
-                pt: 0.5,
-              }}
-            >
-              <Link
-                component="button"
-                type="button"
-                underline="none"
-                onClick={() => openUrl(googleFallbackUrl)}
-                sx={externalLinkSx}
-              >
-                Google Maps
-                <OpenInNewIcon sx={{ fontSize: 13 }} />
-              </Link>
-              <Link
-                component="button"
-                type="button"
-                underline="none"
-                onClick={() => openUrl(appleFallbackUrl)}
-                sx={externalLinkSx}
-              >
-                Apple Maps
-                <OpenInNewIcon sx={{ fontSize: 13 }} />
-              </Link>
-            </Box>
-          </Box>
         ) : (
           <>
-            {groupedResults.map((group) => (
-              <SearchResultList
-                key={group.key}
-                itinerary={group.primary}
-                group={group.items}
-                legOptions={group.legOptions}
-                selected={group.items.some(
-                  (it) => it.id === selectedItinerary?.id
-                )}
-                isActive={true}
-                fetchLiveEta={true}
-                baseTimestamp={getItineraryDepartMs(group.primary)}
-                leaveTimeMode={leaveTime.mode}
-                onSelect={handleSelectItinerary}
-                stopOverrides={stopOverrides}
-                onUnavailableRoute={handleUnavailableRoute}
-                onEtaAvailabilityChange={handleEtaAvailabilityChange}
-                onMissedConnectionChange={handleMissedConnectionChange}
-              />
-            ))}
+            {!resultsReady && (
+              <Box
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 1.5,
+                  py: 6,
+                  px: 2,
+                  color: "text.secondary",
+                }}
+              >
+                <CircularProgress size={26} />
+                <Typography sx={{ fontSize: "0.85rem" }}>
+                  {t("正在載入路線及即時預報")}
+                </Typography>
+              </Box>
+            )}
+            {status === "done" && activeResults.length === 0 && resultsReady ? (
+              <Box sx={emptySx}>
+                <Typography sx={{ fontSize: "0.95rem", fontWeight: 600 }}>
+                  {t("找不到符合條件的路線")}
+                </Typography>
+                <Typography sx={{ fontSize: "0.8rem", color: "text.secondary" }}>
+                  {t("可以放寬步行距離，或改用外部地圖。")}
+                </Typography>
+                <Box
+                  sx={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    justifyContent: "center",
+                    gap: 1,
+                    pt: 0.5,
+                  }}
+                >
+                  {!allModesOn && (
+                    <ButtonBase
+                      onClick={() =>
+                        setState((prev) => ({
+                          ...prev,
+                          enabledModes: { ...DEFAULT_ENABLED_MODES },
+                        }))
+                      }
+                      sx={relaxBtnSx}
+                    >
+                      {t("交通工具")}：{t("all")}
+                    </ButtonBase>
+                  )}
+                  {walkCap < 800 && (
+                    <ButtonBase
+                      onClick={() => handleWalkCapChange(800)}
+                      sx={relaxBtnSx}
+                    >
+                      {t("步行上限 800m")}
+                    </ButtonBase>
+                  )}
+                </Box>
+                <Box
+                  sx={{
+                    display: "flex",
+                    justifyContent: "center",
+                    gap: 2,
+                    pt: 0.5,
+                  }}
+                >
+                  <Link
+                    component="button"
+                    type="button"
+                    underline="none"
+                    onClick={() => openUrl(googleFallbackUrl)}
+                    sx={externalLinkSx}
+                  >
+                    Google Maps
+                    <OpenInNewIcon sx={{ fontSize: 13 }} />
+                  </Link>
+                  <Link
+                    component="button"
+                    type="button"
+                    underline="none"
+                    onClick={() => openUrl(appleFallbackUrl)}
+                    sx={externalLinkSx}
+                  >
+                    Apple Maps
+                    <OpenInNewIcon sx={{ fontSize: 13 }} />
+                  </Link>
+                </Box>
+              </Box>
+            ) : (
+              status === "done" &&
+              groupedResults.length > 0 && (
+                <Box sx={resultsReady ? undefined : { display: "none" }}>
+                  {groupedResults.map((group) => (
+                    <SearchResultList
+                      key={group.key}
+                      itinerary={group.primary}
+                      group={group.items}
+                      legOptions={group.legOptions}
+                      selected={group.items.some(
+                        (it) => it.id === selectedItinerary?.id
+                      )}
+                      isActive={true}
+                      fetchLiveEta={true}
+                      baseTimestamp={getItineraryDepartMs(group.primary)}
+                      leaveTimeMode={leaveTime.mode}
+                      onSelect={handleSelectItinerary}
+                      stopOverrides={stopOverrides}
+                      onUnavailableRoute={handleUnavailableRoute}
+                      onEtaAvailabilityChange={handleEtaAvailabilityChange}
+                      onEtaSettled={handleEtaSettled}
+                      onMissedConnectionChange={handleMissedConnectionChange}
+                    />
+                  ))}
+                </Box>
+              )
+            )}
           </>
         )}
       </Box>
@@ -1076,7 +1183,9 @@ const RouteSearch = () => {
         <Box ref={setStageEl} sx={stageSx}>
           <Box sx={fullMapSx}>
             <SearchMap
-              itinerary={locations.end ? selectedItinerary : null}
+              itinerary={
+                locations.end && resultsReady ? selectedItinerary : null
+              }
               start={startLocation}
               end={locations.end ? locations.end.location : null}
               stopOverrides={stopOverrides}

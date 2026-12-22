@@ -9,7 +9,7 @@ import {
 import { Marker, Source, Layer } from "react-map-gl/maplibre";
 import type { Feature, FeatureCollection, LineString } from "geojson";
 import { useTranslation } from "react-i18next";
-import { Box, type SxProps, type Theme } from "@mui/material";
+import { Box, CircularProgress, type SxProps, type Theme } from "@mui/material";
 import { SwapHoriz as SwapHorizIcon } from "@mui/icons-material";
 import type {
   Company,
@@ -376,11 +376,13 @@ interface TransitLegLayerProps {
   overrideOffset: number;
   isTransferAlight?: boolean;
   isTransferBoard?: boolean;
+  visible: boolean;
   onStopClick: (legKey: string, offset: number) => void;
   onEndpointsChange: (
     legKey: string,
     endpoints: SnappedEndpoints | null
   ) => void;
+  onReadyChange: (legKey: string, ready: boolean) => void;
 }
 
 const TransitLegLayer = ({
@@ -389,8 +391,10 @@ const TransitLegLayer = ({
   overrideOffset,
   isTransferAlight = false,
   isTransferBoard = false,
+  visible,
   onStopClick,
   onEndpointsChange,
+  onReadyChange,
 }: TransitLegLayerProps) => {
   const {
     db: { routeList, stopList },
@@ -414,6 +418,19 @@ const TransitLegLayer = ({
     [allStops, stopList]
   );
   const routePath = useRoutePath(leg.routeId, allStopEntries);
+  const [loadedRouteId, setLoadedRouteId] = useState<string | null>(null);
+  useEffect(() => {
+    if (routePath === null) {
+      setLoadedRouteId((cur) => (cur === leg.routeId ? null : cur));
+    } else {
+      setLoadedRouteId(leg.routeId);
+    }
+  }, [routePath, leg.routeId]);
+
+  useEffect(() => {
+    onReadyChange(leg.key, routePath !== null && loadedRouteId === leg.routeId);
+  }, [leg.key, leg.routeId, routePath, loadedRouteId, onReadyChange]);
+
   const flattenedPath = useMemo(
     () => flattenRouteGeoJson(routePath),
     [routePath]
@@ -472,6 +489,7 @@ const TransitLegLayer = ({
   const layerId = `search-transit-line-layer-${lv}`;
   const arrowLayerId = `search-transit-line-arrows-${lv}`;
   const innerBg = colorMode === "dark" ? "#141414" : "#ffffff";
+  const layerVis = visible ? "visible" : "none";
 
   return (
     <>
@@ -484,7 +502,11 @@ const TransitLegLayer = ({
             "line-width": 6,
             "line-opacity": 0.65,
           }}
-          layout={{ "line-cap": "round", "line-join": "round" }}
+          layout={{
+            "line-cap": "round",
+            "line-join": "round",
+            visibility: layerVis,
+          }}
         />
         <Layer
           id={layerId}
@@ -494,7 +516,11 @@ const TransitLegLayer = ({
             "line-width": 4,
             "line-opacity": 0.96,
           }}
-          layout={{ "line-cap": "round", "line-join": "round" }}
+          layout={{
+            "line-cap": "round",
+            "line-join": "round",
+            visibility: layerVis,
+          }}
         />
         <Layer
           id={arrowLayerId}
@@ -506,10 +532,12 @@ const TransitLegLayer = ({
             "icon-rotation-alignment": "map",
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
+            visibility: layerVis,
           }}
         />
       </Source>
-      {visibleStops.map((stopId, idx) => {
+      {visible &&
+        visibleStops.map((stopId, idx) => {
         const stop = stopList[stopId];
         if (!stop?.location) return null;
         const absSeq = leg.on + idx;
@@ -571,6 +599,8 @@ interface WalkLinesProps {
   end: GeoLocation | null;
   stopOverrides: Record<string, number>;
   snappedEndpoints: Record<string, SnappedEndpoints>;
+  visible: boolean;
+  onReadyChange: (ready: boolean) => void;
 }
 
 const WalkLines = ({
@@ -579,6 +609,8 @@ const WalkLines = ({
   end,
   stopOverrides,
   snappedEndpoints,
+  visible,
+  onReadyChange,
 }: WalkLinesProps) => {
   const {
     db: { routeList, stopList },
@@ -587,6 +619,7 @@ const WalkLines = ({
   const [routedCoords, setRoutedCoords] = useState<
     Record<string, [number, number][]>
   >({});
+  const [settledKeys, setSettledKeys] = useState<Set<string>>(() => new Set());
 
   const segments = useMemo(() => {
     if (!start || !end || !itinerary) return [];
@@ -646,15 +679,20 @@ const WalkLines = ({
   ]);
 
   useEffect(() => {
-    if (segments.length === 0) return;
+    if (segments.length === 0) {
+      onReadyChange(true);
+      return;
+    }
     let cancelled = false;
     const immediate: Record<string, [number, number][]> = {};
+    const cachedKeys: string[] = [];
     const toFetch: typeof segments = [];
 
     segments.forEach((seg) => {
       const cached = getCachedWalkRoute(seg.from, seg.to);
       if (cached) {
         immediate[seg.key] = cached.coordinates;
+        cachedKeys.push(seg.key);
       } else {
         toFetch.push(seg);
       }
@@ -663,23 +701,48 @@ const WalkLines = ({
     if (Object.keys(immediate).length > 0) {
       setRoutedCoords((prev) => ({ ...prev, ...immediate }));
     }
-    if (toFetch.length === 0) return;
+    if (cachedKeys.length > 0) {
+      setSettledKeys((prev) => {
+        if (cachedKeys.every((k) => prev.has(k))) return prev;
+        const next = new Set(prev);
+        cachedKeys.forEach((k) => next.add(k));
+        return next;
+      });
+    }
+    if (toFetch.length === 0) {
+      onReadyChange(true);
+      return;
+    }
 
     toFetch.forEach((seg) => {
       fetchWalkRoute(seg.from, seg.to, true).then((res) => {
-        if (cancelled || !res) return;
-        setRoutedCoords((prev) =>
-          prev[seg.key] === res.coordinates
-            ? prev
-            : { ...prev, [seg.key]: res.coordinates }
-        );
+        if (cancelled) return;
+        if (res) {
+          setRoutedCoords((prev) =>
+            prev[seg.key] === res.coordinates
+              ? prev
+              : { ...prev, [seg.key]: res.coordinates }
+          );
+        }
+        setSettledKeys((prev) => {
+          if (prev.has(seg.key)) return prev;
+          const next = new Set(prev);
+          next.add(seg.key);
+          return next;
+        });
       });
     });
 
     return () => {
       cancelled = true;
     };
-  }, [segments]);
+  }, [segments, onReadyChange]);
+
+  useEffect(() => {
+    const ready =
+      segments.length === 0 || segments.every((s) => settledKeys.has(s.key));
+    onReadyChange(ready);
+  }, [segments, settledKeys, onReadyChange]);
 
   const data = useMemo<FeatureCollection | null>(() => {
     if (segments.length === 0) return null;
@@ -709,7 +772,11 @@ const WalkLines = ({
           "line-width": 3,
           "line-dasharray": [1.5, 2],
         }}
-        layout={{ "line-cap": "round", "line-join": "round" }}
+        layout={{
+          "line-cap": "round",
+          "line-join": "round",
+          visibility: visible ? "visible" : "none",
+        }}
       />
     </Source>
   );
@@ -890,6 +957,8 @@ interface SearchMapProps {
   bottomInset?: number;
 }
 
+const MAP_ROUTE_TIMEOUT_MS = 4500;
+
 const SearchMap = ({
   itinerary,
   start,
@@ -906,7 +975,9 @@ const SearchMap = ({
     geoPermission,
     updateGeoPermission,
     setCompassPermission,
+    colorMode,
   } = useContext(AppContext);
+  const { t } = useTranslation();
 
   const [flyState, setFlyState] = useState<{
     loc: GeoLocation;
@@ -918,6 +989,34 @@ const SearchMap = ({
   const [snappedEndpoints, setSnappedEndpoints] = useState<
     Record<string, SnappedEndpoints>
   >({});
+  const [transitReadyByLeg, setTransitReadyByLeg] = useState<
+    Record<string, boolean>
+  >({});
+  const [walkReady, setWalkReady] = useState(false);
+  const [routeRevealTimedOut, setRouteRevealTimedOut] = useState(false);
+
+  const itineraryId = itinerary?.id ?? null;
+
+  useEffect(() => {
+    setTransitReadyByLeg({});
+    setWalkReady(false);
+    setRouteRevealTimedOut(false);
+    if (!itineraryId) return;
+    const timer = window.setTimeout(
+      () => setRouteRevealTimedOut(true),
+      MAP_ROUTE_TIMEOUT_MS
+    );
+    return () => window.clearTimeout(timer);
+  }, [itineraryId]);
+
+  const handleTransitReadyChange = useCallback(
+    (legKey: string, ready: boolean) => {
+      setTransitReadyByLeg((prev) =>
+        prev[legKey] === ready ? prev : { ...prev, [legKey]: ready }
+      );
+    },
+    []
+  );
 
   const handleEndpointsChange = useCallback(
     (legKey: string, endpoints: SnappedEndpoints | null) => {
@@ -953,6 +1052,17 @@ const SearchMap = ({
         : [],
     [itinerary]
   );
+
+  const activeTransitLegs = useMemo(
+    () => transitLegs.filter((leg) => Boolean(routeList[leg.routeId])),
+    [transitLegs, routeList]
+  );
+
+  const allTransitReady =
+    activeTransitLegs.length === 0 ||
+    activeTransitLegs.every((leg) => Boolean(transitReadyByLeg[leg.key]));
+  const mapRouteReady =
+    !itinerary || (allTransitReady && walkReady) || routeRevealTimedOut;
 
   const safeStart = checkPosition(start);
 
@@ -1028,26 +1138,30 @@ const SearchMap = ({
           end={end}
           stopOverrides={stopOverrides}
           snappedEndpoints={snappedEndpoints}
+          visible={mapRouteReady}
+          onReadyChange={setWalkReady}
         />
-        {transitLegs
-          .filter((leg) => Boolean(routeList[leg.routeId]))
-          .map((leg, idx, arr) => (
-            <TransitLegLayer
-              key={`slot-${idx}`}
-              lv={idx}
-              leg={leg}
-              overrideOffset={stopOverrides[leg.key] ?? 0}
-              isTransferBoard={idx > 0}
-              isTransferAlight={idx < arr.length - 1}
-              onStopClick={onStopClick}
-              onEndpointsChange={handleEndpointsChange}
-            />
-          ))}
-        <TransferMarkers
-          transitLegs={transitLegs}
-          stopOverrides={stopOverrides}
-          snappedEndpoints={snappedEndpoints}
-        />
+        {activeTransitLegs.map((leg, idx, arr) => (
+          <TransitLegLayer
+            key={`slot-${idx}`}
+            lv={idx}
+            leg={leg}
+            overrideOffset={stopOverrides[leg.key] ?? 0}
+            isTransferBoard={idx > 0}
+            isTransferAlight={idx < arr.length - 1}
+            visible={mapRouteReady}
+            onStopClick={onStopClick}
+            onEndpointsChange={handleEndpointsChange}
+            onReadyChange={handleTransitReadyChange}
+          />
+        ))}
+        {mapRouteReady && (
+          <TransferMarkers
+            transitLegs={transitLegs}
+            stopOverrides={stopOverrides}
+            snappedEndpoints={snappedEndpoints}
+          />
+        )}
         <OriginDot
           start={end ? safeStart : null}
           isCurrentLocation={(() => {
@@ -1103,6 +1217,36 @@ const SearchMap = ({
           }}
         />
       </BaseMap>
+      {itinerary && !mapRouteReady && (
+        <Box
+          sx={{
+            position: "absolute",
+            top: 12,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 8,
+            pointerEvents: "none",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 1,
+            px: 1.5,
+            py: 0.75,
+            borderRadius: "999px",
+            backgroundColor:
+              colorMode === "dark"
+                ? "rgba(28,28,28,0.92)"
+                : "rgba(255,255,255,0.94)",
+            color: colorMode === "dark" ? "#f9fafb" : "#111827",
+            boxShadow: "0 2px 10px rgba(0,0,0,0.2)",
+            fontSize: "0.78rem",
+            fontWeight: 600,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <CircularProgress size={14} thickness={5} />
+          <span>{t("正在載入路線")}</span>
+        </Box>
+      )}
     </Box>
   );
 };

@@ -49,6 +49,7 @@ interface SearchResultRowProps {
   stopOverrides: Record<string, number>;
   onUnavailableRoute?: (routeKey: string) => void;
   onEtaAvailabilityChange?: (routeKey: string, hasEta: boolean) => void;
+  onEtaSettled?: (routeKey: string) => void;
   onMissedConnectionChange?: (
     itineraryId: string,
     missed: boolean,
@@ -83,6 +84,7 @@ const BusEtaProbe = ({
   onResult,
   onUnavailable,
   onAvailabilityChange,
+  onSettled,
 }: {
   routeKey: string;
   disabled: boolean;
@@ -92,6 +94,7 @@ const BusEtaProbe = ({
   onResult: (key: string, result: EtaCheckResult) => void;
   onUnavailable?: (key: string) => void;
   onAvailabilityChange?: (key: string, hasEta: boolean) => void;
+  onSettled?: (key: string) => void;
 }) => {
   const etas = useEtas(routeKey, disabled);
   const language = useLanguage();
@@ -148,6 +151,7 @@ const BusEtaProbe = ({
       hasRemark,
       remarkText,
     });
+    onSettled?.(routeKey);
   }, [
     routeKey,
     disabled,
@@ -160,6 +164,7 @@ const BusEtaProbe = ({
     onResult,
     onUnavailable,
     onAvailabilityChange,
+    onSettled,
   ]);
 
   return null;
@@ -178,6 +183,7 @@ const SearchResultList = ({
   stopOverrides,
   onUnavailableRoute,
   onEtaAvailabilityChange,
+  onEtaSettled,
   onMissedConnectionChange,
 }: SearchResultRowProps) => {
   const {
@@ -499,6 +505,7 @@ const SearchResultList = ({
             onResult={handleEtaResult}
             onUnavailable={onUnavailableRoute}
             onAvailabilityChange={onEtaAvailabilityChange}
+            onSettled={onEtaSettled}
           />
         ))}
       <Box sx={topLineSx}>
