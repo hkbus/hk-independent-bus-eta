@@ -423,11 +423,6 @@ const RouteSearch = () => {
       setState((prev) => ({
         ...prev,
         leaveTime: next,
-        status: prev.locations.end ? "searching" : "idle",
-        phase: prev.locations.end ? "direct" : null,
-        results: [],
-        selectedId: null,
-        stopOverrides: {},
       }));
     },
     [vibrateDuration, setState]
