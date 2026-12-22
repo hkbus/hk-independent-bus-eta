@@ -1,7 +1,14 @@
 import { useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
-import { Box, ButtonBase, Link, SxProps, Theme, Typography } from "@mui/material";
+import {
+  Box,
+  ButtonBase,
+  Link,
+  SxProps,
+  Theme,
+  Typography,
+} from "@mui/material";
 import { grey } from "@mui/material/colors";
 import {
   DirectionsWalk as WalkIcon,
@@ -116,7 +123,8 @@ const SearchDetailSheet = ({
               >
                 <WalkIcon sx={{ fontSize: 15 }} />
                 <span>
-                  {t("步行約")} {leg.estMin} {t("分鐘")}（{leg.distanceMeters}m）
+                  {t("步行約")} {leg.estMin} {t("分鐘")}（{leg.distanceMeters}
+                  m）
                   {leg.warn ? ` · ${t("直線距離較長")}` : ""}
                 </span>
               </Box>
@@ -202,7 +210,11 @@ const SearchDetailSheet = ({
               <Box sx={stepRowSx}>
                 <Typography
                   component="span"
-                  sx={{ ...timeGutterSx, fontWeight: 600, color: "text.primary" }}
+                  sx={{
+                    ...timeGutterSx,
+                    fontWeight: 600,
+                    color: "text.primary",
+                  }}
                 >
                   {times.start}
                 </Typography>
@@ -223,8 +235,22 @@ const SearchDetailSheet = ({
                     </Link>
                   </Box>
 
-                  <Box sx={{ mt: 0.75, display: "flex", flexDirection: "column", gap: 0.4 }}>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                  <Box
+                    sx={{
+                      mt: 0.75,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 0.4,
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 1,
+                        flexWrap: "wrap",
+                      }}
+                    >
                       <Box
                         component="span"
                         sx={{
@@ -235,7 +261,10 @@ const SearchDetailSheet = ({
                       >
                         {leg.route}
                       </Box>
-                      <Typography component="span" sx={{ fontSize: "0.8rem", fontWeight: 500 }}>
+                      <Typography
+                        component="span"
+                        sx={{ fontSize: "0.8rem", fontWeight: 500 }}
+                      >
                         {t("往")} {route.dest[language]}
                       </Typography>
                     </Box>
@@ -295,7 +324,9 @@ const SearchDetailSheet = ({
                   <Box sx={transitDotSx(lineColor)} />
                   <Box sx={dottedLineSx} />
                 </Box>
-                <Typography sx={{ ...stopTitleSx, pb: 1.5 }}>{offName}</Typography>
+                <Typography sx={{ ...stopTitleSx, pb: 1.5 }}>
+                  {offName}
+                </Typography>
               </Box>
             </Box>
           );
@@ -359,7 +390,10 @@ const LegLiveEtas = ({ routeId, seq }: { routeId: string; seq: number }) => {
   }
 
   return (
-    <Typography component="div" sx={{ fontSize: "0.78rem", fontVariantNumeric: "tabular-nums" }}>
+    <Typography
+      component="div"
+      sx={{ fontSize: "0.78rem", fontVariantNumeric: "tabular-nums" }}
+    >
       <Box component="span" sx={{ color: "text.secondary" }}>
         {t("即時預報")}：
       </Box>
@@ -367,8 +401,7 @@ const LegLiveEtas = ({ routeId, seq }: { routeId: string; seq: number }) => {
         const diff = Math.round(
           (new Date(e.eta).getTime() - Date.now()) / 60000
         );
-        const text =
-          diff < 1 ? t("即將抵達") : `${diff} ${t("分鐘")}`;
+        const text = diff < 1 ? t("即將抵達") : `${diff} ${t("分鐘")}`;
         return (
           <Box component="span" key={`${e.co}-${e.eta}-${idx}`}>
             {idx > 0 && (
@@ -381,7 +414,9 @@ const LegLiveEtas = ({ routeId, seq }: { routeId: string; seq: number }) => {
               sx={{
                 fontWeight: idx === 0 ? 700 : 400,
                 color: (theme) =>
-                  idx === 0 ? theme.palette.warning.main : theme.palette.text.primary,
+                  idx === 0
+                    ? theme.palette.warning.main
+                    : theme.palette.text.primary,
                 opacity: idx === 0 ? 1 : 0.85,
               }}
             >

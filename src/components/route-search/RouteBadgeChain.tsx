@@ -20,13 +20,7 @@ interface RouteBadgeChainProps {
 const isFerry = (co: Company) =>
   co === "sunferry" || co === "hkkf" || co === "fortuneferry";
 
-export const ModeIcon = ({
-  co,
-  sx,
-}: {
-  co: Company;
-  sx?: SxProps<Theme>;
-}) => {
+export const ModeIcon = ({ co, sx }: { co: Company; sx?: SxProps<Theme> }) => {
   if (co === "mtr") return <SubwayIcon sx={sx} />;
   if (co === "lightRail") return <TramIcon sx={sx} />;
   if (isFerry(co)) return <FerryIcon sx={sx} />;

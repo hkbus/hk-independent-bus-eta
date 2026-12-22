@@ -105,7 +105,9 @@ const RouteSearch = () => {
     expRatio: number
   ) => {
     if (snap === "minimized") return minPx;
-    const h = stageHeight || (typeof window !== "undefined" ? window.innerHeight * 0.7 : 500);
+    const h =
+      stageHeight ||
+      (typeof window !== "undefined" ? window.innerHeight * 0.7 : 500);
     return Math.round(h * (snap === "expanded" ? expRatio : defRatio));
   };
 
@@ -241,8 +243,7 @@ const RouteSearch = () => {
 
     const matchesModes = (it: SearchItinerary): boolean =>
       it.legs.every(
-        (leg) =>
-          leg.type !== "transit" || enabledModes[getModeCategory(leg.co)]
+        (leg) => leg.type !== "transit" || enabledModes[getModeCategory(leg.co)]
       );
 
     const sortFn = (a: SearchItinerary, b: SearchItinerary) => {
@@ -619,9 +620,7 @@ const RouteSearch = () => {
         <Box sx={{ flexShrink: 0 }}>
           <LinearProgress sx={{ height: 2 }} />
           {results.length > 0 && (
-            <Typography sx={progressHintSx}>
-              {t("正在搜尋轉乘路線")}
-            </Typography>
+            <Typography sx={progressHintSx}>{t("正在搜尋轉乘路線")}</Typography>
           )}
         </Box>
       )}
@@ -634,97 +633,97 @@ const RouteSearch = () => {
       )}
 
       <Box sx={scrollAreaSx}>
-          {!locations.end ? (
-            <RouteSearchDetails />
-          ) : isSearching && results.length === 0 ? null : activeResults.length ===
-              0 ? (
-            <Box sx={emptySx}>
-              <Typography sx={{ fontSize: "0.95rem", fontWeight: 600 }}>
-                {t("找不到符合條件的路線")}
-              </Typography>
-              <Typography sx={{ fontSize: "0.8rem", color: "text.secondary" }}>
-                {t("可以放寬步行距離，或改用外部地圖。")}
-              </Typography>
-              <Box
-                sx={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  justifyContent: "center",
-                  gap: 1,
-                  pt: 0.5,
-                }}
-              >
-                {!allModesOn && (
-                  <ButtonBase
-                    onClick={() =>
-                      setState((prev) => ({
-                        ...prev,
-                        enabledModes: { ...DEFAULT_ENABLED_MODES },
-                      }))
-                    }
-                    sx={relaxBtnSx}
-                  >
-                    {t("交通工具")}：{t("all")}
-                  </ButtonBase>
-                )}
-                {walkCap < 800 && (
-                  <ButtonBase
-                    onClick={() => handleWalkCapChange(800)}
-                    sx={relaxBtnSx}
-                  >
-                    {t("步行上限 800m")}
-                  </ButtonBase>
-                )}
-              </Box>
-              <Box
-                sx={{
-                  display: "flex",
-                  justifyContent: "center",
-                  gap: 2,
-                  pt: 0.5,
-                }}
-              >
-                <Link
-                  component="button"
-                  type="button"
-                  underline="none"
-                  onClick={() => openUrl(googleFallbackUrl)}
-                  sx={externalLinkSx}
+        {!locations.end ? (
+          <RouteSearchDetails />
+        ) : isSearching &&
+          results.length === 0 ? null : activeResults.length === 0 ? (
+          <Box sx={emptySx}>
+            <Typography sx={{ fontSize: "0.95rem", fontWeight: 600 }}>
+              {t("找不到符合條件的路線")}
+            </Typography>
+            <Typography sx={{ fontSize: "0.8rem", color: "text.secondary" }}>
+              {t("可以放寬步行距離，或改用外部地圖。")}
+            </Typography>
+            <Box
+              sx={{
+                display: "flex",
+                flexWrap: "wrap",
+                justifyContent: "center",
+                gap: 1,
+                pt: 0.5,
+              }}
+            >
+              {!allModesOn && (
+                <ButtonBase
+                  onClick={() =>
+                    setState((prev) => ({
+                      ...prev,
+                      enabledModes: { ...DEFAULT_ENABLED_MODES },
+                    }))
+                  }
+                  sx={relaxBtnSx}
                 >
-                  Google Maps
-                  <OpenInNewIcon sx={{ fontSize: 13 }} />
-                </Link>
-                <Link
-                  component="button"
-                  type="button"
-                  underline="none"
-                  onClick={() => openUrl(appleFallbackUrl)}
-                  sx={externalLinkSx}
+                  {t("交通工具")}：{t("all")}
+                </ButtonBase>
+              )}
+              {walkCap < 800 && (
+                <ButtonBase
+                  onClick={() => handleWalkCapChange(800)}
+                  sx={relaxBtnSx}
                 >
-                  Apple Maps
-                  <OpenInNewIcon sx={{ fontSize: 13 }} />
-                </Link>
-              </Box>
+                  {t("步行上限 800m")}
+                </ButtonBase>
+              )}
             </Box>
-          ) : (
-            <>
-              {activeResults.map((it, idx) => (
-                <SearchResultList
-                  key={it.id}
-                  itinerary={it}
-                  selected={it.id === selectedItinerary?.id}
-                  isActive={true}
-                  // Lazily fetch live ETAs only for the top 8 visible active cards
-                  fetchLiveEta={idx < 8}
-                  baseTimestamp={getItineraryDepartMs(it)}
-                  isFutureDeparture={isFutureDeparture}
-                  onSelect={handleSelectItinerary}
-                  stopOverrides={stopOverrides}
-                />
-              ))}
-            </>
-          )}
-        </Box>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "center",
+                gap: 2,
+                pt: 0.5,
+              }}
+            >
+              <Link
+                component="button"
+                type="button"
+                underline="none"
+                onClick={() => openUrl(googleFallbackUrl)}
+                sx={externalLinkSx}
+              >
+                Google Maps
+                <OpenInNewIcon sx={{ fontSize: 13 }} />
+              </Link>
+              <Link
+                component="button"
+                type="button"
+                underline="none"
+                onClick={() => openUrl(appleFallbackUrl)}
+                sx={externalLinkSx}
+              >
+                Apple Maps
+                <OpenInNewIcon sx={{ fontSize: 13 }} />
+              </Link>
+            </Box>
+          </Box>
+        ) : (
+          <>
+            {activeResults.map((it, idx) => (
+              <SearchResultList
+                key={it.id}
+                itinerary={it}
+                selected={it.id === selectedItinerary?.id}
+                isActive={true}
+                // Lazily fetch live ETAs only for the top 8 visible active cards
+                fetchLiveEta={idx < 8}
+                baseTimestamp={getItineraryDepartMs(it)}
+                isFutureDeparture={isFutureDeparture}
+                onSelect={handleSelectItinerary}
+                stopOverrides={stopOverrides}
+              />
+            ))}
+          </>
+        )}
+      </Box>
     </>
   );
 

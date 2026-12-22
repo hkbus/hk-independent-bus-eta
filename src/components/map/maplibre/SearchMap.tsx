@@ -1,4 +1,11 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Marker, Source, Layer } from "react-map-gl/maplibre";
 import type { Feature, FeatureCollection, LineString } from "geojson";
 import { Box, type SxProps, type Theme } from "@mui/material";
@@ -28,7 +35,10 @@ interface MapEffectsProps {
 }
 
 const getSafePadding = (canvasHeight: number, bottomInset: number) => {
-  const safeBottom = Math.max(0, Math.min(Math.max(0, canvasHeight - 100), bottomInset));
+  const safeBottom = Math.max(
+    0,
+    Math.min(Math.max(0, canvasHeight - 100), bottomInset)
+  );
   return { top: 0, right: 0, bottom: safeBottom, left: 0 };
 };
 
@@ -99,7 +109,10 @@ const MapEffects = ({
     }
 
     // Degenerate single point (or identical start/end) -> zoom smoothly inside visible area
-    if (Math.abs(maxLat - minLat) < 0.0005 && Math.abs(maxLng - minLng) < 0.0005) {
+    if (
+      Math.abs(maxLat - minLat) < 0.0005 &&
+      Math.abs(maxLng - minLng) < 0.0005
+    ) {
       rawMap.flyTo({
         center: [minLng, minLat],
         zoom: 15,
@@ -301,7 +314,10 @@ const WalkLines = ({
     );
     if (transitLegs.length === 0) return null;
 
-    const getLegLoc = (leg: SearchTransitLeg, seq: number): GeoLocation | null => {
+    const getLegLoc = (
+      leg: SearchTransitLeg,
+      seq: number
+    ): GeoLocation | null => {
       const route = routeList[leg.routeId];
       if (!route) return null;
       const stops = getRouteStopsForCompany(route.stops, leg.co);

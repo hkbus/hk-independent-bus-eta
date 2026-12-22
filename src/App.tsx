@@ -63,7 +63,9 @@ const App = () => {
       <ThemeProvider theme={theme}>
         <CacheProvider value={emotionCache}>
           <SearchContextProvider>
-            <Router basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
+            <Router
+              basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}
+            >
               <Routes>
                 <Route path="/" element={<Navigate to={`/${language}`} />} />
                 <Route path="/:lang" element={<Root />}>

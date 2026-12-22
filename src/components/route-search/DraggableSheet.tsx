@@ -147,7 +147,13 @@ const DraggableSheet = ({
   const startDrag = useCallback(
     (e: React.PointerEvent<HTMLDivElement>, fromHandle: boolean) => {
       if (e.button !== 0 && e.pointerType === "mouse") return;
-      beginState(e.pointerId, e.clientX, e.clientY, fromHandle, e.currentTarget);
+      beginState(
+        e.pointerId,
+        e.clientX,
+        e.clientY,
+        fromHandle,
+        e.currentTarget
+      );
     },
     [beginState]
   );

@@ -11,7 +11,12 @@ import {
   Typography,
 } from "@mui/material";
 import useLanguage from "../../hooks/useTranslation";
-import { LeaveTime, LeaveTimeMode, formatClockTime, formatIsoDate } from "./types";
+import {
+  LeaveTime,
+  LeaveTimeMode,
+  formatClockTime,
+  formatIsoDate,
+} from "./types";
 
 interface LeaveTimePickerDialogProps {
   open: boolean;
@@ -26,7 +31,9 @@ const PICKER_HEIGHT = ITEM_HEIGHT * VISIBLE_COUNT;
 const SPACER_HEIGHT = ITEM_HEIGHT * Math.floor(VISIBLE_COUNT / 2);
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+const MINUTES = Array.from({ length: 60 }, (_, i) =>
+  String(i).padStart(2, "0")
+);
 
 interface WheelColumnProps {
   items: Array<{ value: string; label: string }>;
@@ -104,8 +111,17 @@ const WheelColumn = ({
       {items.map((item, idx) => {
         const dist = Math.abs(idx - selectedIndex);
         const opacity =
-          dist === 0 ? 1 : dist === 1 ? 0.62 : dist === 2 ? 0.42 : dist === 3 ? 0.25 : 0.14;
-        const scale = dist === 0 ? 1 : dist === 1 ? 0.94 : dist === 2 ? 0.88 : 0.82;
+          dist === 0
+            ? 1
+            : dist === 1
+              ? 0.62
+              : dist === 2
+                ? 0.42
+                : dist === 3
+                  ? 0.25
+                  : 0.14;
+        const scale =
+          dist === 0 ? 1 : dist === 1 ? 0.94 : dist === 2 ? 0.88 : 0.82;
         return (
           <Box
             key={item.value}
@@ -152,8 +168,12 @@ const LeaveTimePickerDialog = ({
     value.mode === "now" ? "leave" : value.mode
   );
   const [dateStr, setDateStr] = useState<string>(value.date);
-  const [hourStr, setHourStr] = useState<string>(value.time.split(":")[0] || "12");
-  const [minStr, setMinStr] = useState<string>(value.time.split(":")[1] || "00");
+  const [hourStr, setHourStr] = useState<string>(
+    value.time.split(":")[0] || "12"
+  );
+  const [minStr, setMinStr] = useState<string>(
+    value.time.split(":")[1] || "00"
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -194,8 +214,14 @@ const LeaveTimePickerDialog = ({
     return list;
   }, [language, t]);
 
-  const hourItems = useMemo(() => HOURS.map((h) => ({ value: h, label: h })), []);
-  const minItems = useMemo(() => MINUTES.map((m) => ({ value: m, label: m })), []);
+  const hourItems = useMemo(
+    () => HOURS.map((h) => ({ value: h, label: h })),
+    []
+  );
+  const minItems = useMemo(
+    () => MINUTES.map((m) => ({ value: m, label: m })),
+    []
+  );
 
   const showTimeWheels = tab === "leave" || tab === "arrive";
   const showDateWheel = showTimeWheels || tab === "last";

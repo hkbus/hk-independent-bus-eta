@@ -221,7 +221,7 @@ const resources = {
       最少轉車: "Fewer transfers",
       少步行: "Less walking",
       非服務時間路線: "Off-hours / no live ETA",
-      "找不到符合條件的路線": "No routes found",
+      找不到符合條件的路線: "No routes found",
       "可以放寬步行距離，或改用外部地圖。":
         "Try increasing walk distance or use an external map.",
       "步行上限 800m": "Walk up to 800m",

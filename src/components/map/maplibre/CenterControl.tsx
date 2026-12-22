@@ -15,9 +15,7 @@ const CenterControl = ({ onClick, sx }: CenterControlProps) => {
   return (
     <Box
       sx={
-        sx
-          ? ({ ...centerControlSx, ...sx } as SxProps<Theme>)
-          : centerControlSx
+        sx ? ({ ...centerControlSx, ...sx } as SxProps<Theme>) : centerControlSx
       }
       onClick={onClick}
     >
