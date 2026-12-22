@@ -70,6 +70,19 @@ interface EtaCheckResult {
 const sameMsList = (a: number[], b: number[]): boolean =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
+const isLastBusPassedRemark = (text: string): boolean =>
+  /最後班次|尾班車|末班車|final bus|last bus/i.test(text);
+
+const isSameNightWindow = (targetMs: number, nowMs: number): boolean => {
+  const diffMs = targetMs - nowMs;
+  if (diffMs < -10 * 60 * 1000 || diffMs > 90 * 60 * 1000) return false;
+  const nowHkt = new Date(nowMs + 8 * 60 * 60 * 1000).getUTCHours();
+  const targetHkt = new Date(targetMs + 8 * 60 * 60 * 1000).getUTCHours();
+  // Don't let tonight's late-night "last bus passed" hide tomorrow's 05:00+ first bus
+  if (nowHkt < 5 && targetHkt >= 5) return false;
+  return true;
+};
+
 const BusEtaProbe = ({
   routeKey,
   disabled,
@@ -128,6 +141,15 @@ const BusEtaProbe = ({
       if (!hasEta && ((isMtr && !hasRemark) || (!isMtr && hasRemark))) {
         onUnavailable?.(routeKey);
       }
+    } else if (
+      !hasEta &&
+      !isMtr &&
+      hasRemark &&
+      isLastBusPassedRemark(remarkText) &&
+      minEtaMs !== null &&
+      isSameNightWindow(minEtaMs, nowMs)
+    ) {
+      onUnavailable?.(routeKey);
     }
 
     onResult(routeKey, { hasEta, etaMsList, hasRemark, remarkText });

@@ -62,32 +62,53 @@ const parseFare = (route, onIdx, isHoliday) => {
 
 const estimateWalkMin = (meters) => Math.max(1, Math.round(meters / 75));
 
-const estimateRideMin = (co, stopList, stops, on, off) => {
+const estimateRideMin = (co, route, stopList, stops, on, off) => {
   const stopCount = Math.max(1, off - on);
   let dist = 0;
+  let weightedTime = 0;
   for (let i = on; i < off; i++) {
     const a = stopList[stops[i]]?.location;
     const b = stopList[stops[i + 1]]?.location;
-    if (a && b) dist += getDistance(a, b);
+    if (!a || !b) continue;
+    const seg = getDistance(a, b);
+    dist += seg;
+    if (co === "mtr") {
+      weightedTime += seg / 800 + 0.6;
+    } else if (co === "lightRail") {
+      weightedTime += seg / 420 + 0.6;
+    } else if (co && co.startsWith("gmb")) {
+      const spd = seg > 1500 ? 650 : seg > 600 ? 450 : 350;
+      weightedTime += seg / spd + 0.4;
+    } else if (co === "sunferry" || co === "hkkf" || co === "fortuneferry") {
+      weightedTime += seg / 420 + 0.8;
+    } else {
+      // Buses: express/highway segments move much faster than urban stops
+      const spd = seg > 1500 ? 750 : seg > 600 ? 460 : 300;
+      weightedTime += seg / spd + 0.6;
+    }
   }
-  // Rough HK average speeds (m/min) + dwell per stop
-  let speedMPerMin = 300; // ~18 km/h bus
-  let dwellMin = 0.7;
-  if (co === "mtr") {
-    speedMPerMin = 620; // ~37 km/h
-    dwellMin = 0.9;
-  } else if (co === "lightRail") {
-    speedMPerMin = 360;
-    dwellMin = 0.7;
-  } else if (co && co.startsWith("gmb")) {
-    speedMPerMin = 330;
-    dwellMin = 0.45;
-  } else if (co === "sunferry" || co === "hkkf" || co === "fortuneferry") {
-    speedMPerMin = 380;
-    dwellMin = 1.0;
+
+  // Prefer official full-route journey time (`jt`) when available (most KMB/CTB/NLB routes)
+  const jtMin = Number(route?.jt);
+  if (Number.isFinite(jtMin) && jtMin > 0 && stops.length > 1) {
+    let totalDist = 0;
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stopList[stops[i]]?.location;
+      const b = stopList[stops[i + 1]]?.location;
+      if (a && b) totalDist += getDistance(a, b);
+    }
+    if (totalDist > 0 && dist > 0) {
+      const distRatio = dist / totalDist;
+      const stopRatio = stopCount / (stops.length - 1);
+      const scaled = jtMin * (0.75 * distRatio + 0.25 * stopRatio);
+      return Math.max(2, Math.round(scaled));
+    }
   }
-  const ride = dist / speedMPerMin + stopCount * dwellMin;
-  return Math.max(2, Math.round(ride));
+
+  if (weightedTime > 0) {
+    return Math.max(2, Math.round(weightedTime));
+  }
+  return Math.max(2, Math.round(stopCount * 2.5));
 };
 
 const buildItinerary = (
@@ -129,7 +150,14 @@ const buildItinerary = (
     if (fare === null) hasAllFares = false;
     else totalFare += fare;
 
-    const estRideMin = estimateRideMin(co, stopList, stops, spec.on, spec.off);
+    const estRideMin = estimateRideMin(
+      co,
+      route,
+      stopList,
+      stops,
+      spec.on,
+      spec.off
+    );
     totalRideMin += estRideMin;
 
     const transitKey = `${spec.routeId}-${spec.on}-${spec.off}-${i}`;

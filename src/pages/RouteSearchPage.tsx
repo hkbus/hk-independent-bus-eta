@@ -344,7 +344,7 @@ const RouteSearch = () => {
         hasTransit = true;
         const route = routeList[leg.routeId];
         if (!route) return false;
-        if (!isFutureDeparture && unavailableRouteKeys.size > 0) {
+        if (unavailableRouteKeys.size > 0) {
           const onSeq = Math.min(
             leg.off - 1,
             Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))

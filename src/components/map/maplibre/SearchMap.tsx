@@ -479,18 +479,17 @@ const TransitLegLayer = ({
         const absSeq = leg.on + idx;
         const isBoarding = absSeq === activeOnSeq;
         const isAlighting = absSeq === leg.off;
-        const isPassed = absSeq < activeOnSeq;
-        const markerLoc =
-          (isPassed ? null : snapped?.stopCoords.get(absSeq)) ?? stop.location;
+        // Hide intermediate waypoint dots so users don't confuse them with transfer stops
+        if (!isBoarding && !isAlighting) return null;
+        const markerLoc = snapped?.stopCoords.get(absSeq) ?? stop.location;
 
         const isTransferStop =
           (isBoarding && isTransferBoard) || (isAlighting && isTransferAlight);
 
-        // Show prominent dots for boarding/alighting (larger double-halo for transfers); compact clickable dots in between
-        const size = isTransferStop ? 16 : isBoarding || isAlighting ? 14 : 9;
-        const border = isBoarding || isAlighting ? 3 : 2;
+        const size = isTransferStop ? 16 : 14;
+        const border = 3;
         const bg = isBoarding ? lineColor : innerBg;
-        const stroke = isPassed ? "#9e9e9e" : lineColor;
+        const stroke = lineColor;
 
         return (
           <Marker
@@ -520,7 +519,6 @@ const TransitLegLayer = ({
                   : "0 1px 4px rgba(0,0,0,0.28)",
                 p: 0,
                 cursor: absSeq < leg.off ? "pointer" : "default",
-                opacity: isPassed ? 0.6 : 1,
                 display: "block",
               }}
             />
