@@ -27,6 +27,7 @@ interface SearchResultRowProps {
   isFutureDeparture?: boolean;
   onSelect: (id: string) => void;
   stopOverrides: Record<string, number>;
+  onUnavailableRoute?: (routeKey: string) => void;
 }
 
 interface EtaCheckItem {
@@ -44,10 +45,12 @@ const BusEtaProbe = ({
   routeKey,
   disabled,
   onResult,
+  onUnavailable,
 }: {
   routeKey: string;
   disabled: boolean;
   onResult: (key: string, result: EtaCheckResult) => void;
+  onUnavailable?: (key: string) => void;
 }) => {
   const etas = useEtas(routeKey, disabled);
 
@@ -61,8 +64,16 @@ const BusEtaProbe = ({
       );
       if (Number.isFinite(diff)) nextWaitMin = Math.max(0, diff);
     }
+    if (
+      nextWaitMin === null &&
+      etas.length > 0 &&
+      etas.every((e) => !e.eta) &&
+      Boolean(etas[0].remark?.zh || etas[0].remark?.en)
+    ) {
+      onUnavailable?.(routeKey);
+    }
     onResult(routeKey, { hasEta: nextWaitMin !== null, nextWaitMin });
-  }, [routeKey, disabled, etas, onResult]);
+  }, [routeKey, disabled, etas, onResult, onUnavailable]);
 
   return null;
 };
@@ -78,6 +89,7 @@ const SearchResultList = ({
   isFutureDeparture = false,
   onSelect,
   stopOverrides,
+  onUnavailableRoute,
 }: SearchResultRowProps) => {
   const {
     db: { routeList, stopList },
@@ -220,6 +232,7 @@ const SearchResultList = ({
             routeKey={b.key}
             disabled={false}
             onResult={handleEtaResult}
+            onUnavailable={onUnavailableRoute}
           />
         ))}
       <Box sx={topLineSx}>

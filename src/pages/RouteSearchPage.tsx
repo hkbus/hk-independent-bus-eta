@@ -148,6 +148,24 @@ const RouteSearch = () => {
 
   const leaveDate = useMemo(() => getLeaveDate(leaveTime), [leaveTime]);
   const isFutureDeparture = leaveTime.mode !== "now";
+  const [unavailableRouteKeys, setUnavailableRouteKeys] = useState<Set<string>>(
+    () => new Set()
+  );
+  const handleUnavailableRoute = useCallback((routeKey: string) => {
+    setUnavailableRouteKeys((prev) => {
+      if (prev.has(routeKey)) return prev;
+      const next = new Set(prev);
+      next.add(routeKey);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (isFutureDeparture) {
+      setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
+    }
+  }, [isFutureDeparture]);
+
   const getItineraryDepartMs = useCallback(
     (it: SearchItinerary) =>
       leaveTime.mode === "arrive"
@@ -159,6 +177,7 @@ const RouteSearch = () => {
   // Run upgraded local worker whenever searching is triggered
   useEffect(() => {
     if (status !== "searching" || !locations.end) return;
+    setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     setSheetSnap((prev) => (prev === "minimized" ? "default" : prev));
     if (typeof window.Worker === "undefined") {
       setState((prev) => ({ ...prev, status: "done", phase: null }));
@@ -237,6 +256,15 @@ const RouteSearch = () => {
         hasTransit = true;
         const route = routeList[leg.routeId];
         if (!route) return false;
+        if (!isFutureDeparture && unavailableRouteKeys.size > 0) {
+          const onSeq = Math.min(
+            leg.off - 1,
+            Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
+          );
+          if (unavailableRouteKeys.has(`${leg.routeId.toUpperCase()}/${onSeq}`)) {
+            return false;
+          }
+        }
         const boardDate = new Date(departMs + elapsedMin * 60000);
         const boardHoliday = isHoliday(holidays, boardDate);
         if (
@@ -285,6 +313,9 @@ const RouteSearch = () => {
     sortBy,
     enabledModes,
     getItineraryDepartMs,
+    isFutureDeparture,
+    unavailableRouteKeys,
+    stopOverrides,
   ]);
 
   const selectedItinerary = useMemo(
@@ -766,6 +797,7 @@ const RouteSearch = () => {
                 isFutureDeparture={isFutureDeparture}
                 onSelect={handleSelectItinerary}
                 stopOverrides={stopOverrides}
+                onUnavailableRoute={handleUnavailableRoute}
               />
             ))}
           </>

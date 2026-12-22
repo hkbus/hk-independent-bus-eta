@@ -373,6 +373,16 @@ const SearchDetailSheet = ({
                                       ? t(altLeg.route)
                                       : altLeg.route}
                                   </Box>
+                                  <Typography
+                                    component="span"
+                                    sx={{
+                                      fontSize: "0.78rem",
+                                      fontWeight: 500,
+                                      color: "text.primary",
+                                    }}
+                                  >
+                                    {t("往")} {altRoute.dest[language]}
+                                  </Typography>
                                   {altLeg.fare !== null && (
                                     <Typography
                                       component="span"
@@ -385,6 +395,8 @@ const SearchDetailSheet = ({
                                       {formatFare(altLeg.fare)}
                                     </Typography>
                                   )}
+                                </Box>
+                                <Box sx={{ mt: 0.25 }}>
                                   <LegLiveEtas
                                     routeId={altLeg.routeId}
                                     seq={altOnSeq}
@@ -556,6 +568,7 @@ const LegLiveEtas = ({
   inline?: boolean;
 }) => {
   const { t } = useTranslation();
+  const language = useLanguage();
   const onlineStatus = useOnline();
   const isOnline = onlineStatus === "online";
   const disabled = !isOnline || isFutureDeparture;
@@ -573,6 +586,8 @@ const LegLiveEtas = ({
 
   const valid = etas.filter((e) => e.eta).slice(0, 3);
   if (valid.length === 0) {
+    const remark =
+      etas.length > 0 ? etas[0].remark[language] || "" : "";
     return (
       <Box
         component="span"
@@ -588,9 +603,11 @@ const LegLiveEtas = ({
       >
         <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
         <span>
-          {inline
-            ? t("暫無即時預報")
-            : t("暫無即時到站資料 — 或非服務／暫停班次")}
+          {remark
+            ? remark
+            : inline
+              ? t("暫無即時預報")
+              : t("暫無即時到站資料 — 或非服務／暫停班次")}
         </span>
       </Box>
     );
