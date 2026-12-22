@@ -7,11 +7,12 @@ export interface WalkRouteResult {
 }
 
 const DEFAULT_WALK_ROUTER_BASE = "https://routing.openstreetmap.de/routed-foot";
-const REQUEST_TIMEOUT_MS = 7000;
-const RETRY_DELAY_MS = 700;
-const MAX_CACHE_ENTRIES = 300;
-const MAX_PRIORITY_CONCURRENT = 4;
-const MAX_BG_CONCURRENT = 2;
+const REQUEST_TIMEOUT_MS = 10000;
+const PRIORITY_RETRY_DELAYS_MS = [600, 1200, 2000, 3000, 4000];
+const BG_RETRY_DELAYS_MS = [800, 1600, 3000];
+const MAX_CACHE_ENTRIES = 500;
+const MAX_PRIORITY_CONCURRENT = 16;
+const MAX_BG_CONCURRENT = 12;
 
 const walkCache = new Map<string, WalkRouteResult>();
 const inFlight = new Map<string, Promise<WalkRouteResult | null>>();
@@ -29,6 +30,7 @@ let activeBg = 0;
 const priorityQueue: QueuedTask[] = [];
 const bgQueue: QueuedTask[] = [];
 const queuedBgByKey = new Map<string, QueuedTask>();
+const promotedKeys = new Set<string>();
 
 const pumpQueues = () => {
   while (activePriority < MAX_PRIORITY_CONCURRENT && priorityQueue.length > 0) {
@@ -78,6 +80,7 @@ const enqueueTask = (
   });
 
 const promoteQueuedTask = (key: string) => {
+  promotedKeys.add(key);
   const task = queuedBgByKey.get(key);
   if (!task) return;
   const idx = bgQueue.indexOf(task);
@@ -133,15 +136,23 @@ const remember = (key: string, result: WalkRouteResult) => {
   listeners.forEach((fn) => fn());
 };
 
-const requestOnce = (url: string): Promise<WalkRouteResult | null> => {
+interface RequestOutcome {
+  result: WalkRouteResult | null;
+  retryable: boolean;
+}
+
+const requestOnce = (url: string): Promise<RequestOutcome> => {
   const controller = new AbortController();
   const timeout = window.setTimeout(
     () => controller.abort(),
     REQUEST_TIMEOUT_MS
   );
   return fetch(url, { signal: controller.signal })
-    .then(async (res) => {
-      if (!res.ok) return null;
+    .then(async (res): Promise<RequestOutcome> => {
+      if (res.status === 429 || res.status >= 500) {
+        return { result: null, retryable: true };
+      }
+      if (!res.ok) return { result: null, retryable: false };
       const json = (await res.json()) as {
         code?: string;
         routes?: Array<{
@@ -159,16 +170,19 @@ const requestOnce = (url: string): Promise<WalkRouteResult | null> => {
         typeof route.distance !== "number" ||
         typeof route.duration !== "number"
       ) {
-        return null;
+        return { result: null, retryable: false };
       }
       return {
-        coordinates: coords,
-        distanceMeters: Math.round(route.distance),
-        // Match comfortable HK walking pace (~4.5 km/h) when duration is present
-        durationMin: Math.max(1, Math.round(route.duration / 60)),
+        result: {
+          coordinates: coords,
+          distanceMeters: Math.round(route.distance),
+          // Match comfortable HK walking pace (~4.5 km/h) when duration is present
+          durationMin: Math.max(1, Math.round(route.duration / 60)),
+        },
+        retryable: false,
       };
     })
-    .catch(() => null)
+    .catch(() => ({ result: null, retryable: true }))
     .finally(() => {
       window.clearTimeout(timeout);
     });
@@ -183,8 +197,8 @@ const sleep = (ms: number) =>
  * Fetches pedestrian footpath geometry + distance/duration from an OSRM-compatible
  * foot router (defaulting to FOSSGIS public routed-foot; configurable via
  * `VITE_WALK_ROUTER_URL`). Priority requests (active map / detail view) use a
- * dedicated fast lane, promote already-queued background requests, and retry once
- * on transient failure.
+ * dedicated fast lane, promote already-queued background requests, and keep
+ * retrying with backoff when rate-limited or congested.
  */
 export const fetchWalkRoute = async (
   from: Location,
@@ -209,17 +223,33 @@ export const fetchWalkRoute = async (
   const req = enqueueTask(
     key,
     async () => {
-      let result = await requestOnce(url);
-      if (!result && priority) {
-        await sleep(RETRY_DELAY_MS);
-        result = await requestOnce(url);
+      for (
+        let attempt = 0;
+        attempt <= PRIORITY_RETRY_DELAYS_MS.length;
+        attempt++
+      ) {
+        const outcome = await requestOnce(url);
+        if (outcome.result) {
+          remember(key, outcome.result);
+          return outcome.result;
+        }
+        if (!outcome.retryable) return null;
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          return null;
+        }
+        const delays =
+          priority || promotedKeys.has(key)
+            ? PRIORITY_RETRY_DELAYS_MS
+            : BG_RETRY_DELAYS_MS;
+        if (attempt >= delays.length) return null;
+        await sleep(delays[attempt]);
       }
-      if (result) remember(key, result);
-      return result;
+      return null;
     },
     priority
   ).finally(() => {
     inFlight.delete(key);
+    promotedKeys.delete(key);
   });
 
   inFlight.set(key, req);
