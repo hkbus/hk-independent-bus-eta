@@ -232,7 +232,12 @@ const OriginDot = ({
 }) => {
   if (!start) return null;
   return (
-    <Marker longitude={start.lng} latitude={start.lat} anchor="center">
+    <Marker
+      longitude={start.lng}
+      latitude={start.lat}
+      anchor="center"
+      style={{ zIndex: 4, pointerEvents: "none" }}
+    >
       <Box sx={originDotSx(isCurrentLocation)} />
     </Marker>
   );
@@ -241,9 +246,40 @@ const OriginDot = ({
 const DestinationPin = ({ end }: { end: GeoLocation | null }) => {
   if (!end) return null;
   return (
-    <Marker longitude={end.lng} latitude={end.lat} anchor="center">
-      <Box sx={destPinSx} />
-    </Marker>
+    <>
+      <Marker
+        longitude={end.lng}
+        latitude={end.lat}
+        anchor="center"
+        style={{ zIndex: 4, pointerEvents: "none" }}
+      >
+        <Box sx={destTargetRingSx}>
+          <Box sx={destTargetCenterSx} />
+        </Box>
+      </Marker>
+      <Marker
+        longitude={end.lng}
+        latitude={end.lat}
+        anchor="bottom"
+        style={{ zIndex: 6, pointerEvents: "none" }}
+      >
+        <Box
+          component="svg"
+          viewBox="0 0 28 36.5"
+          aria-hidden="true"
+          sx={destPinSvgSx}
+        >
+          <path
+            d="M14 1.5C6.82 1.5 1 7.32 1 14.5C1 24.08 14 36.5 14 36.5C14 36.5 27 24.08 27 14.5C27 7.32 21.18 1.5 14 1.5Z"
+            fill="#ea4335"
+            stroke="#b31412"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          <circle cx="14" cy="14.5" r="5" fill="#2b0f0e" />
+        </Box>
+      </Marker>
+    </>
   );
 };
 
@@ -1093,19 +1129,38 @@ const rootSx: SxProps<Theme> = {
 };
 
 const originDotSx = (isCurrentLocation: boolean): SxProps<Theme> => ({
-  width: 14,
-  height: 14,
+  width: isCurrentLocation ? 14 : 15,
+  height: isCurrentLocation ? 14 : 15,
   borderRadius: "50%",
-  backgroundColor: isCurrentLocation ? "#1a73e8" : "#1e8e3e",
-  border: "2.5px solid #ffffff",
-  boxShadow: "0 1px 6px rgba(0,0,0,0.35)",
+  backgroundColor: isCurrentLocation ? "#1a73e8" : "#ffffff",
+  border: isCurrentLocation ? "2.5px solid #ffffff" : "2.5px solid #000000",
+  boxShadow: isCurrentLocation
+    ? "0 1px 6px rgba(0,0,0,0.35)"
+    : "0 1px 6px rgba(0,0,0,0.45)",
 });
 
-const destPinSx: SxProps<Theme> = {
-  width: 14,
-  height: 14,
+const destTargetRingSx: SxProps<Theme> = {
+  width: 16,
+  height: 16,
   borderRadius: "50%",
-  backgroundColor: "#ea4335",
-  border: "2.5px solid #ffffff",
-  boxShadow: "0 1px 6px rgba(0,0,0,0.35)",
+  backgroundColor: "#ffffff",
+  border: "2.5px solid #000000",
+  boxShadow: "0 1px 6px rgba(0,0,0,0.4)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+};
+
+const destTargetCenterSx: SxProps<Theme> = {
+  width: 5,
+  height: 5,
+  borderRadius: "50%",
+  backgroundColor: "#111111",
+};
+
+const destPinSvgSx: SxProps<Theme> = {
+  width: 26,
+  height: 35,
+  display: "block",
+  filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.4))",
 };
