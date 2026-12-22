@@ -347,7 +347,12 @@ const RouteSearch = () => {
   );
 
   const groupedResults = useMemo(() => {
-    const groups = groupItineraries(activeResults, routeList, stopList, stopMap);
+    const groups = groupItineraries(
+      activeResults,
+      routeList,
+      stopList,
+      stopMap
+    );
     if (isFutureDeparture || noEtaRouteKeys.size === 0) return groups;
 
     const itineraryHasNoEta = (it: SearchItinerary): boolean =>
