@@ -349,7 +349,7 @@ const SearchDetailSheet = ({
           <span>
             {hasEstimatedTime
               ? t("時間為估算值，未有即時預報及未計入候車時間")
-              : t("部分班次為表定時間（非即時預報）")}
+              : t("部分班次為預定時間（非即時預報）")}
           </span>
         </Box>
       )}
@@ -973,13 +973,17 @@ const LegLiveEtas = ({
 
   const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, disabled);
 
-  const scheduledTimes = useMemo(
-    () =>
-      getScheduledDepartures(freq, departMs, holidays, serviceDayMap, 3).map(
-        (ms) => formatClockTime(new Date(ms))
-      ),
-    [freq, departMs, holidays, serviceDayMap]
-  );
+  const scheduledTimes = useMemo(() => {
+    const lookbackMin = isTerminus ? 0 : Math.min(45, Math.max(5, seq * 2));
+    return getScheduledDepartures(
+      freq,
+      departMs,
+      holidays,
+      serviceDayMap,
+      3,
+      lookbackMin
+    ).map((ms) => formatClockTime(new Date(ms)));
+  }, [freq, departMs, holidays, serviceDayMap, isTerminus, seq]);
 
   const renderScheduledLine = () => {
     if (scheduledTimes.length === 0) return null;
@@ -992,7 +996,7 @@ const LegLiveEtas = ({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {t(isTerminus ? "表定班次" : "總站表定開出")}{" "}
+        {t(isTerminus ? "預定班次" : "總站預定開出")}{" "}
         {scheduledTimes.join(" · ")}
       </Typography>
     );

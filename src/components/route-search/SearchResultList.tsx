@@ -548,12 +548,14 @@ const SearchResultList = ({
         c.off - 1,
         Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
       );
+      const lookbackMin = cSeq === 0 ? 0 : Math.min(45, Math.max(5, cSeq * 2));
       const list = getScheduledDepartures(
         routeList[c.routeId]?.freq,
         stopArrivalMs,
         holidays,
         serviceDayMap,
-        2
+        2,
+        lookbackMin
       );
       list.forEach((ms) => merged.push({ ms, isTerminus: cSeq === 0 }));
     }
@@ -755,7 +757,7 @@ const SearchResultList = ({
           ) : topScheduled.length > 0 ? (
             <>
               <Typography component="span" sx={mutedTextSx}>
-                {t(topScheduled[0].isTerminus ? "表定" : "總站表定開出")}{" "}
+                {t(topScheduled[0].isTerminus ? "預定班次" : "總站預定開出")}{" "}
                 {topScheduled
                   .map((item) => formatClockTime(new Date(item.ms)))
                   .join(" · ")}{" "}

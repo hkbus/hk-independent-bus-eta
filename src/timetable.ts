@@ -88,11 +88,13 @@ export const getScheduledDepartures = (
   boardMs: number,
   holidays: string[],
   serviceDayMap: EtaDb["serviceDayMap"],
-  limit: number = 3
+  limit: number = 3,
+  lookbackMin: number = 0
 ): number[] => {
   if (!freq || !Number.isFinite(boardMs)) return [];
+  const floorMs = boardMs - Math.max(0, lookbackMin) * 60000;
   const HKT_OFFSET_MS = 8 * 60 * 60 * 1000;
-  const hktNow = new Date(boardMs + HKT_OFFSET_MS);
+  const hktNow = new Date(floorMs + HKT_OFFSET_MS);
   const hktMidnightUtcMs = Date.UTC(
     hktNow.getUTCFullYear(),
     hktNow.getUTCMonth(),
@@ -119,7 +121,7 @@ export const getScheduledDepartures = (
         if (startMin < 0) continue;
         if (!endSpec) {
           const ts = dayStartEpochMs + startMin * 60000;
-          if (ts >= boardMs) candidates.add(ts);
+          if (ts >= floorMs) candidates.add(ts);
           continue;
         }
         let endMin = parseHHMM(endSpec[0]);
@@ -132,11 +134,11 @@ export const getScheduledDepartures = (
             : 0;
         if (stepMin <= 0 || endMin === startMin) {
           const ts = dayStartEpochMs + startMin * 60000;
-          if (ts >= boardMs) candidates.add(ts);
+          if (ts >= floorMs) candidates.add(ts);
           continue;
         }
-        // Fast-forward to the first departure on or after boardMs when possible
-        const minRel = Math.floor((boardMs - dayStartEpochMs) / 60000);
+        // Fast-forward to the first departure on or after floorMs when possible
+        const minRel = Math.floor((floorMs - dayStartEpochMs) / 60000);
         const firstIdx =
           minRel > startMin ? Math.ceil((minRel - startMin) / stepMin) : 0;
         let emitted = 0;
@@ -146,7 +148,7 @@ export const getScheduledDepartures = (
           t += stepMin
         ) {
           const ts = dayStartEpochMs + t * 60000;
-          if (ts >= boardMs) {
+          if (ts >= floorMs) {
             candidates.add(ts);
             emitted++;
           }

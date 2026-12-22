@@ -1231,14 +1231,48 @@ const RouteSearch = () => {
               status === "done" &&
               groupedResults.length > 0 && (
                 <Box sx={resultsReady ? undefined : { display: "none" }}>
-                  {(!isOnline || !isLiveDepartWindow) && (
-                    <Box sx={estimatedListBannerSx}>
-                      <WarningIcon sx={{ fontSize: 15, flexShrink: 0 }} />
-                      <span>
-                        {t("時間為估算值，未有即時預報及未計入候車時間")}
-                      </span>
-                    </Box>
-                  )}
+                  {(!isOnline || !isLiveDepartWindow) &&
+                    (() => {
+                      let anyScheduled = false;
+                      let anyEstimated = false;
+                      for (const g of groupedResults) {
+                        let tIdx = 0;
+                        for (const leg of g.primary.legs) {
+                          if (leg.type !== "transit") continue;
+                          const alts = g.legOptions[tIdx++];
+                          const cands =
+                            alts && alts.length > 0 ? alts : [leg];
+                          const hasTerminusSchedule = cands.some((c) => {
+                            if (c.co === "mtr") return false;
+                            const seq = Math.min(
+                              c.off - 1,
+                              Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
+                            );
+                            const freq = routeList[c.routeId]?.freq;
+                            return (
+                              seq === 0 &&
+                              Boolean(freq && Object.keys(freq).length > 0)
+                            );
+                          });
+                          if (hasTerminusSchedule) anyScheduled = true;
+                          else anyEstimated = true;
+                        }
+                      }
+                      const bannerText =
+                        anyScheduled && !anyEstimated
+                          ? t("以下為預定班次時間（非即時預報）")
+                          : anyScheduled && anyEstimated
+                            ? t(
+                                "暫無即時預報：部分班次按預定時間顯示，標示「~」之路線未計入候車時間"
+                              )
+                            : t("時間為估算值，未有即時預報及未計入候車時間");
+                      return (
+                        <Box sx={estimatedListBannerSx}>
+                          <WarningIcon sx={{ fontSize: 15, flexShrink: 0 }} />
+                          <span>{bannerText}</span>
+                        </Box>
+                      );
+                    })()}
                   {groupedResults.map((group) => (
                     <SearchResultList
                       key={group.key}

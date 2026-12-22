@@ -273,11 +273,14 @@ const resources = {
       正在載入路線: "Loading route…",
       "時間為估算值，未有即時預報及未計入候車時間":
         "Estimated times only — no live ETA and wait time not included",
-      表定班次: "Scheduled",
-      表定: "Sched.",
-      總站表定開出: "Origin scheduled",
-      "部分班次為表定時間（非即時預報）":
-        "Some times follow the published schedule (no live ETA)",
+      預定班次: "Scheduled",
+      總站預定開出: "Origin scheduled",
+      "部分班次為預定時間（非即時預報）":
+        "Some times follow the scheduled timetable (no live ETA)",
+      "以下為預定班次時間（非即時預報）":
+        "Times follow the scheduled timetable (no live ETA)",
+      "暫無即時預報：部分班次按預定時間顯示，標示「~」之路線未計入候車時間":
+        'No live ETA: scheduled times shown where available; "~" routes exclude wait time',
     },
   },
   zh: {
