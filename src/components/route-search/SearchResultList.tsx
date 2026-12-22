@@ -157,7 +157,10 @@ const BusEtaProbe = ({
       remarkText,
     });
     if (isLiveWindow) {
-      onFirstEtaChange?.(routeKey, allFutureMs.length > 0 ? allFutureMs[0] : null);
+      onFirstEtaChange?.(
+        routeKey,
+        allFutureMs.length > 0 ? allFutureMs[0] : null
+      );
     }
     onSettled?.(routeKey);
   }, [
