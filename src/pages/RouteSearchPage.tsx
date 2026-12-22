@@ -539,9 +539,11 @@ const RouteSearch = () => {
       stopList,
       stopMap
     );
+    const hasLiveDurations = Object.keys(effectiveDurations).length > 0;
     if (
-      !isLiveDepartWindow ||
-      (noEtaRouteKeys.size === 0 && missedItineraryIds.size === 0)
+      !hasLiveDurations &&
+      (!isLiveDepartWindow ||
+        (noEtaRouteKeys.size === 0 && missedItineraryIds.size === 0))
     )
       return groups;
 
@@ -571,10 +573,14 @@ const RouteSearch = () => {
       effectiveDurations[g.primary.id] ?? g.primary.estTotalMin;
 
     return [...groups].sort((a, b) => {
-      const tierDiff = getGroupTier(a) - getGroupTier(b);
-      if (tierDiff !== 0) return tierDiff;
+      if (isLiveDepartWindow) {
+        const tierDiff = getGroupTier(a) - getGroupTier(b);
+        if (tierDiff !== 0) return tierDiff;
+      }
       if (sortBy === "best") {
-        return getEffectiveMin(a) - getEffectiveMin(b);
+        const durDiff = getEffectiveMin(a) - getEffectiveMin(b);
+        if (durDiff !== 0) return durDiff;
+        return a.primary.totalWalkMeters - b.primary.totalWalkMeters;
       }
       return 0;
     });
