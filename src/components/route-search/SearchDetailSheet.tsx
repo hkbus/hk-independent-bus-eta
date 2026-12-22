@@ -303,7 +303,13 @@ const SearchDetailSheet = ({
                       <Box sx={stepRowSx}>
                         <Box />
                         <Box sx={spineColSx}>
-                          <Box sx={{ ...dottedLineSx, minHeight: 24 }} />
+                          <Box
+                            sx={{
+                              ...dottedLineSx,
+                              minHeight: 24,
+                              mb: "-3px",
+                            }}
+                          />
                         </Box>
                         <Box sx={{ pb: 1.5, minWidth: 0 }}>{walkDetail}</Box>
                       </Box>
@@ -315,7 +321,13 @@ const SearchDetailSheet = ({
                       </Typography>
                       <Box sx={spineColSx}>
                         <PlaceIcon
-                          sx={{ fontSize: 18, color: "#ea4335", mt: "1px" }}
+                          sx={{
+                            fontSize: 18,
+                            color: "#ea4335",
+                            mt: "1px",
+                            position: "relative",
+                            zIndex: 1,
+                          }}
                         />
                       </Box>
                       <Box sx={{ pb: 1, minWidth: 0 }}>
@@ -538,6 +550,7 @@ const SearchDetailSheet = ({
                                     seq={altOnSeq}
                                     leaveTimeMode={leaveTimeMode}
                                     targetDepartMs={times.rawStartMs}
+                                    isTransfer={currentTransitIdx > 0}
                                     onEtaList={handleLegEtas}
                                     inline={true}
                                   />
@@ -601,6 +614,7 @@ const SearchDetailSheet = ({
                           seq={onSeq}
                           leaveTimeMode={leaveTimeMode}
                           targetDepartMs={times.rawStartMs}
+                          isTransfer={currentTransitIdx > 0}
                           onEtaList={handleLegEtas}
                         />
                       </Box>
@@ -699,12 +713,15 @@ const SearchDetailSheet = ({
   );
 };
 
+const TRANSFER_ETA_LEAD_MS = 10 * 60 * 1000;
+
 const LegLiveEtas = ({
   legKey,
   routeId,
   seq,
   leaveTimeMode = "now",
   targetDepartMs,
+  isTransfer = false,
   onEtaList,
   inline = false,
 }: {
@@ -713,6 +730,7 @@ const LegLiveEtas = ({
   seq: number;
   leaveTimeMode?: LeaveTimeMode;
   targetDepartMs?: number;
+  isTransfer?: boolean;
   onEtaList?: (legKey: string, etaList: number[]) => void;
   inline?: boolean;
 }) => {
@@ -745,14 +763,18 @@ const LegLiveEtas = ({
 
   const validMs = useMemo(() => {
     if (!etas) return [];
-    const floorMs = isNowMode ? nowMs : Math.max(nowMs, departMs);
+    const floorMs = isTransfer
+      ? Math.max(nowMs, departMs - TRANSFER_ETA_LEAD_MS)
+      : isNowMode
+        ? nowMs
+        : Math.max(nowMs, departMs);
     return etas
       .filter((e) => e.eta)
       .map((e) => ({ co: e.co, etaMs: new Date(e.eta).getTime() }))
       .filter(({ etaMs }) => Number.isFinite(etaMs) && etaMs >= floorMs)
       .sort((a, b) => a.etaMs - b.etaMs)
       .slice(0, 3);
-  }, [etas, isNowMode, nowMs, departMs]);
+  }, [etas, isTransfer, isNowMode, nowMs, departMs]);
 
   useEffect(() => {
     if (disabled || etas === null) return;
@@ -770,6 +792,25 @@ const LegLiveEtas = ({
   if (etas === null) return null;
 
   if (validMs.length === 0) {
+    // If live ETAs exist earlier than the transfer window, show the last ETA calmly
+    // instead of a misleading "no current ETA / out of schedule" warning.
+    if (allFutureMs.length > 0) {
+      const lastEtaMs = allFutureMs[allFutureMs.length - 1];
+      return (
+        <Typography
+          component={inline ? "span" : "div"}
+          sx={{
+            fontSize: "0.75rem",
+            color: (theme) =>
+              theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {t("最後即時預報")} {formatClockTime(new Date(lastEtaMs))}
+        </Typography>
+      );
+    }
+
     const remark =
       etas.length > 0 && etas.every((e) => !e.eta)
         ? etas[0].remark[language] || ""
@@ -809,13 +850,18 @@ const LegLiveEtas = ({
         {t("即時預報")}{" "}
       </Box>
       {(() => {
-        const useExact = shouldUseExactEtaFormat(
-          leaveTimeMode,
-          departMs,
-          nowMs
+        const useExact =
+          isTransfer || shouldUseExactEtaFormat(leaveTimeMode, departMs, nowMs);
+        const firstCatchableIdx = validMs.findIndex(
+          (e) => e.etaMs >= departMs
         );
         return validMs.map((e, idx) => {
-          const text = formatEtaDisplay(e.etaMs, nowMs, t, useExact);
+          const clock = formatClockTime(new Date(e.etaMs));
+          const text = useExact
+            ? clock
+            : `${formatEtaDisplay(e.etaMs, nowMs, t, false)} (${clock})`;
+          const beforeArrival = e.etaMs < departMs;
+          const isPrimary = idx === firstCatchableIdx;
           return (
             <Box component="span" key={`${e.co}-${e.etaMs}-${idx}`}>
               {idx > 0 && (
@@ -826,12 +872,15 @@ const LegLiveEtas = ({
               <Box
                 component="span"
                 sx={{
-                  fontWeight: idx === 0 ? 700 : 400,
+                  fontWeight: isPrimary ? 700 : 400,
                   color: (theme) =>
-                    idx === 0
+                    isPrimary
                       ? theme.palette.warning.main
-                      : theme.palette.text.primary,
-                  opacity: idx === 0 ? 1 : 0.85,
+                      : beforeArrival
+                        ? theme.palette.text.secondary
+                        : theme.palette.text.primary,
+                  opacity: isPrimary ? 1 : beforeArrival ? 0.65 : 0.85,
+                  textDecoration: beforeArrival ? "line-through" : "none",
                 }}
               >
                 {text}
@@ -925,6 +974,8 @@ const walkDotSx = (
     borderRadius: "50%",
     mt: "5px",
     flexShrink: 0,
+    position: "relative",
+    zIndex: 1,
     backgroundColor: isFirst ? originColor : "background.paper",
     border: isFirst ? `2px solid ${originColor}` : "2px solid #757575",
   };
@@ -936,6 +987,8 @@ const transitDotSx = (color: string): SxProps<Theme> => ({
   borderRadius: "50%",
   mt: "4px",
   flexShrink: 0,
+  position: "relative",
+  zIndex: 1,
   backgroundColor: (t) => (t.palette.mode === "dark" ? "#141414" : "#ffffff"),
   border: `3px solid ${color}`,
 });
@@ -944,15 +997,20 @@ const solidLineSx: SxProps<Theme> = {
   width: "5px",
   flex: 1,
   minHeight: 48,
-  my: "2px",
-  borderRadius: "999px",
+  mt: "-4px",
+  mb: "-7px",
+  position: "relative",
+  zIndex: 0,
 };
 
 const dottedLineSx: SxProps<Theme> = {
   width: 0,
   flex: 1,
   minHeight: 18,
-  my: "3px",
+  mt: "-2px",
+  mb: "-6px",
+  position: "relative",
+  zIndex: 0,
   borderLeft: "2px dotted #9e9e9e",
 };
 
