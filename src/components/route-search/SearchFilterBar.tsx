@@ -87,7 +87,9 @@ const SearchFilterBar = ({
   const effectiveDate = getLeaveDate(leaveTime);
   const displayTime = formatClockTime(effectiveDate);
   const isToday = formatIsoDate(effectiveDate) === formatIsoDate(new Date());
-  const dateSuffix = isToday ? "" : `, ${formatPillDate(effectiveDate, language)}`;
+  const dateSuffix = isToday
+    ? ""
+    : `, ${formatPillDate(effectiveDate, language)}`;
 
   const leaveLabel = (() => {
     if (leaveTime.mode === "last") {
