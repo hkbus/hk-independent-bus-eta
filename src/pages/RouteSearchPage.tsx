@@ -59,7 +59,9 @@ import {
   getDefaultLeaveTime,
   getLeaveDate,
   getModeCategory,
+  getRouteStopsForCompany,
   groupItineraries,
+  isMtrOperating,
 } from "../components/route-search/types";
 
 const RouteSearch = () => {
@@ -340,17 +342,30 @@ const RouteSearch = () => {
           }
         }
         const boardDate = new Date(departMs + elapsedMin * 60000);
-        const boardHoliday = isHoliday(holidays, boardDate);
-        if (
-          !isRouteAvaliable(
-            leg.route,
-            route.freq,
-            boardHoliday,
-            serviceDayMap,
-            boardDate
-          )
-        ) {
-          return false;
+        if (leg.co === "mtr") {
+          const stops = getRouteStopsForCompany(route.stops, leg.co);
+          const onSeq = Math.min(
+            leg.off - 1,
+            Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
+          );
+          if (
+            !isMtrOperating(leg.route, stops[onSeq], stops[leg.off], boardDate)
+          ) {
+            return false;
+          }
+        } else {
+          const boardHoliday = isHoliday(holidays, boardDate);
+          if (
+            !isRouteAvaliable(
+              leg.route,
+              route.freq,
+              boardHoliday,
+              serviceDayMap,
+              boardDate
+            )
+          ) {
+            return false;
+          }
         }
         elapsedMin += leg.estRideMin + 1;
       }

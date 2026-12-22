@@ -1,4 +1,11 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Box, ButtonBase, SxProps, Theme, Typography } from "@mui/material";
 import { grey } from "@mui/material/colors";
@@ -8,6 +15,11 @@ import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
 import RouteBadgeChain from "./RouteBadgeChain";
+import {
+  getCachedWalkRoute,
+  getWalkCacheVersion,
+  subscribeWalkCache,
+} from "./walkRouter";
 import {
   LeaveTimeMode,
   SearchItinerary,
@@ -264,14 +276,21 @@ const SearchResultList = ({
       ? `${t("暫無即時預報")} (${missingRoutes.join(", ")})`
       : t("暫無即時預報");
 
+  const walkCacheVersion = useSyncExternalStore(
+    subscribeWalkCache,
+    getWalkCacheVersion
+  );
+
   // Forward-check every leg against arrival time to detect missed last-bus connections
   const missedConnection = useMemo(() => {
+    void walkCacheVersion;
     if (!canFetchEta) return null;
     let cursor = baseTimestamp ?? nowMs;
     let tIdx = 0;
     for (const leg of itinerary.legs) {
       if (leg.type === "walk") {
-        cursor += leg.estMin * 60000;
+        const routed = getCachedWalkRoute(leg.from, leg.to);
+        cursor += (routed ? routed.durationMin : leg.estMin) * 60000;
         continue;
       }
       const legChecks = busChecks.filter((b) => b.legIdx === tIdx++);
@@ -294,6 +313,7 @@ const SearchResultList = ({
     }
     return null;
   }, [
+    walkCacheVersion,
     canFetchEta,
     baseTimestamp,
     nowMs,
@@ -317,8 +337,22 @@ const SearchResultList = ({
       : "";
   }, [firstLeg, onSeq, routeList, stopList, language]);
 
-  const initialWalkMin =
-    itinerary.legs[0]?.type === "walk" ? itinerary.legs[0].estMin : 0;
+  const { initialWalkMin, displayTotalMin } = useMemo(() => {
+    void walkCacheVersion;
+    let delta = 0;
+    let firstWalk = 0;
+    itinerary.legs.forEach((leg, idx) => {
+      if (leg.type !== "walk") return;
+      const routed = getCachedWalkRoute(leg.from, leg.to);
+      const dur = routed ? routed.durationMin : leg.estMin;
+      if (idx === 0) firstWalk = dur;
+      delta += dur - leg.estMin;
+    });
+    return {
+      initialWalkMin: firstWalk,
+      displayTotalMin: Math.max(1, itinerary.estTotalMin + delta),
+    };
+  }, [walkCacheVersion, itinerary.legs, itinerary.estTotalMin]);
 
   const timeSpan = useMemo(() => {
     if (!isActive) return t("非服務時間路線");
@@ -326,7 +360,7 @@ const SearchResultList = ({
       earliestEtaMs !== null
         ? earliestEtaMs - initialWalkMin * 60000
         : (baseTimestamp ?? Date.now());
-    const arriveMs = leaveMs + itinerary.estTotalMin * 60000;
+    const arriveMs = leaveMs + displayTotalMin * 60000;
     return `${formatClockTime(new Date(leaveMs))} – ${formatClockTime(
       new Date(arriveMs)
     )}`;
@@ -335,7 +369,7 @@ const SearchResultList = ({
     baseTimestamp,
     earliestEtaMs,
     initialWalkMin,
-    itinerary.estTotalMin,
+    displayTotalMin,
     t,
   ]);
 
@@ -379,7 +413,7 @@ const SearchResultList = ({
       <Box sx={topLineSx}>
         <RouteBadgeChain legs={itinerary.legs} legOptions={legOptions} />
         <Typography component="span" sx={durationSx}>
-          {itinerary.estTotalMin} {t("分鐘")}
+          {displayTotalMin} {t("分鐘")}
         </Typography>
       </Box>
 

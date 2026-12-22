@@ -1,4 +1,4 @@
-import { useContext, useSyncExternalStore } from "react";
+import { useContext, useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, SxProps, Theme } from "@mui/material";
 import {
@@ -19,6 +19,7 @@ import {
   getReadableLineColor,
 } from "./types";
 import {
+  fetchWalkRoute,
   getCachedWalkRoute,
   getWalkCacheVersion,
   subscribeWalkCache,
@@ -47,8 +48,17 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
     db: { routeList },
   } = useContext(DbContext);
   const { t } = useTranslation();
-  // Re-read cached routed walking durations when SearchDetailSheet/SearchMap finish fetching
+  // Re-read cached routed walking durations when walk routes resolve
   useSyncExternalStore(subscribeWalkCache, getWalkCacheVersion);
+
+  useEffect(() => {
+    legs.forEach((leg) => {
+      if (leg.type !== "walk" || leg.distanceMeters < 25) return;
+      if (!getCachedWalkRoute(leg.from, leg.to)) {
+        void fetchWalkRoute(leg.from, leg.to);
+      }
+    });
+  }, [legs]);
 
   // Show transit legs plus walk legs before first stop, at transfers, and after last stop
   const visible = legs.filter((leg) => {

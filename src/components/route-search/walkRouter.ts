@@ -8,12 +8,35 @@ export interface WalkRouteResult {
 
 const DEFAULT_WALK_ROUTER_BASE = "https://routing.openstreetmap.de/routed-foot";
 const REQUEST_TIMEOUT_MS = 4500;
-const MAX_CACHE_ENTRIES = 120;
+const MAX_CACHE_ENTRIES = 300;
+const MAX_CONCURRENT_REQUESTS = 3;
 
 const walkCache = new Map<string, WalkRouteResult>();
 const inFlight = new Map<string, Promise<WalkRouteResult | null>>();
 const listeners = new Set<() => void>();
 let cacheVersion = 0;
+
+let activeRequests = 0;
+const pendingQueue: Array<() => void> = [];
+
+const runWithLimit = <T>(fn: () => Promise<T>): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeRequests++;
+      fn()
+        .then(resolve, reject)
+        .finally(() => {
+          activeRequests--;
+          const next = pendingQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeRequests < MAX_CONCURRENT_REQUESTS) {
+      start();
+    } else {
+      pendingQueue.push(start);
+    }
+  });
 
 export const getWalkCacheVersion = (): number => cacheVersion;
 
@@ -81,48 +104,51 @@ export const fetchWalkRoute = async (
 
   const url = `${getRouterBase()}/route/v1/foot/${from.lng.toFixed(6)},${from.lat.toFixed(6)};${to.lng.toFixed(6)},${to.lat.toFixed(6)}?overview=full&geometries=geojson`;
 
-  const controller = new AbortController();
-  const timeout = window.setTimeout(
-    () => controller.abort(),
-    REQUEST_TIMEOUT_MS
-  );
+  const req = runWithLimit(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(
+      () => controller.abort(),
+      REQUEST_TIMEOUT_MS
+    );
 
-  const req = fetch(url, { signal: controller.signal })
-    .then(async (res) => {
-      if (!res.ok) return null;
-      const json = (await res.json()) as {
-        code?: string;
-        routes?: Array<{
-          distance?: number;
-          duration?: number;
-          geometry?: { coordinates?: [number, number][] };
-        }>;
-      };
-      const route = json?.code === "Ok" ? json.routes?.[0] : undefined;
-      const coords = route?.geometry?.coordinates;
-      if (
-        !route ||
-        !Array.isArray(coords) ||
-        coords.length < 2 ||
-        typeof route.distance !== "number" ||
-        typeof route.duration !== "number"
-      ) {
-        return null;
-      }
-      const result: WalkRouteResult = {
-        coordinates: coords,
-        distanceMeters: Math.round(route.distance),
-        // Match comfortable HK walking pace (~4.5 km/h) when duration is present
-        durationMin: Math.max(1, Math.round(route.duration / 60)),
-      };
-      remember(key, result);
-      return result;
-    })
-    .catch(() => null)
-    .finally(() => {
-      window.clearTimeout(timeout);
-      inFlight.delete(key);
-    });
+    return fetch(url, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const json = (await res.json()) as {
+          code?: string;
+          routes?: Array<{
+            distance?: number;
+            duration?: number;
+            geometry?: { coordinates?: [number, number][] };
+          }>;
+        };
+        const route = json?.code === "Ok" ? json.routes?.[0] : undefined;
+        const coords = route?.geometry?.coordinates;
+        if (
+          !route ||
+          !Array.isArray(coords) ||
+          coords.length < 2 ||
+          typeof route.distance !== "number" ||
+          typeof route.duration !== "number"
+        ) {
+          return null;
+        }
+        const result: WalkRouteResult = {
+          coordinates: coords,
+          distanceMeters: Math.round(route.distance),
+          // Match comfortable HK walking pace (~4.5 km/h) when duration is present
+          durationMin: Math.max(1, Math.round(route.duration / 60)),
+        };
+        remember(key, result);
+        return result;
+      })
+      .catch(() => null)
+      .finally(() => {
+        window.clearTimeout(timeout);
+      });
+  }).finally(() => {
+    inFlight.delete(key);
+  });
 
   inFlight.set(key, req);
   return req;

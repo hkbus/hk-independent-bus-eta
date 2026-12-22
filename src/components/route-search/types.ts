@@ -124,6 +124,68 @@ export const formatEtaDisplay = (
   return `${diffMin} ${t("分鐘")}`;
 };
 
+// Typical daily operating windows in HKT minutes from midnight (values >= 1440
+// wrap past midnight). hkbus routeFareList has `freq: null` for all MTR lines.
+const MTR_SERVICE_HOURS: Record<string, [number, number]> = {
+  AEL: [5 * 60 + 50, 25 * 60 + 13], // 05:50 - 01:13
+  DRL: [6 * 60 + 15, 24 * 60 + 45], // 06:15 - 00:45
+  EAL: [5 * 60 + 30, 25 * 60], // 05:30 - 01:00 (Admiralty - Sheung Shui)
+  ISL: [5 * 60 + 55, 25 * 60 + 5], // 05:55 - 01:05
+  KTL: [6 * 60, 25 * 60 + 5], // 06:00 - 01:05
+  SIL: [6 * 60, 25 * 60 + 5], // 06:00 - 01:05
+  TCL: [5 * 60 + 55, 25 * 60], // 05:55 - 01:00
+  TKL: [6 * 60, 25 * 60 + 12], // 06:00 - 01:12
+  TML: [5 * 60 + 35, 25 * 60 + 10], // 05:35 - 01:10
+  TWL: [6 * 60, 25 * 60 + 5], // 06:00 - 01:05
+};
+
+const isWithinHktWindow = (
+  minsFromMidnight: number,
+  startMin: number,
+  endMin: number
+): boolean => {
+  if (minsFromMidnight >= startMin && minsFromMidnight <= endMin) return true;
+  if (endMin >= 1440 && minsFromMidnight + 1440 <= endMin) return true;
+  return false;
+};
+
+/**
+ * Checks whether an MTR line (and cross-boundary LOW/LMC stops when used as
+ * boarding or alighting stations) is inside regular daily service hours (HKT).
+ */
+export const isMtrOperating = (
+  lineCode: string,
+  onStopId: string | undefined,
+  offStopId: string | undefined,
+  refDate: Date
+): boolean => {
+  const hkt = new Date(refDate.getTime() + 8 * 60 * 60 * 1000);
+  const mins = hkt.getUTCHours() * 60 + hkt.getUTCMinutes();
+
+  if (lineCode === "EAL") {
+    if (offStopId === "LMC") {
+      // Northbound to Lok Ma Chau: last train from Admiralty ~21:29, border closes 22:30
+      return isWithinHktWindow(mins, 6 * 60, 22 * 60 + 30);
+    }
+    if (onStopId === "LMC") {
+      // Southbound from Lok Ma Chau: last train departs 22:55
+      return isWithinHktWindow(mins, 6 * 60 + 30, 22 * 60 + 55);
+    }
+    if (offStopId === "LOW") {
+      // Northbound to Lo Wu: border closes 00:00
+      return isWithinHktWindow(mins, 6 * 60, 24 * 60);
+    }
+    if (onStopId === "LOW") {
+      // Southbound from Lo Wu: last train departs ~00:30
+      return isWithinHktWindow(mins, 6 * 60 + 30, 24 * 60 + 30);
+    }
+  }
+
+  const window = MTR_SERVICE_HOURS[lineCode.toUpperCase()];
+  if (!window) return true;
+  return isWithinHktWindow(mins, window[0], window[1]);
+};
+
 const SPECIAL_CASING: Record<string, string> = {
   CITYU: "CityU",
   POLYU: "PolyU",
