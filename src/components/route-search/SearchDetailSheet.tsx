@@ -277,7 +277,11 @@ const SearchDetailSheet = ({
         waitMin,
         missedConnection,
         lastMissedEtaMs,
-        isEstimated: isEstScheduled || isUnknown || hasEstScheduledChain || hasUnknownBoard,
+        isEstimated:
+          isEstScheduled ||
+          isUnknown ||
+          hasEstScheduledChain ||
+          hasUnknownBoard,
         isScheduled: isScheduled && scheduledIsTerminus,
         isEstScheduled,
         isUnknown,
@@ -1044,8 +1048,7 @@ const LegLiveEtas = ({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {t(isTerminus ? "預定班次" : "預計班次")}{" "}
-        {scheduledTimes.join(" · ")}
+        {t(isTerminus ? "預定班次" : "預計班次")} {scheduledTimes.join(" · ")}
       </Typography>
     );
   };
