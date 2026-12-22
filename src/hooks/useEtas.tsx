@@ -4,7 +4,11 @@ import AppContext from "../context/AppContext";
 import useLanguage from "./useTranslation";
 import DbContext from "../context/DbContext";
 
-export const useEtas = (routeId: string, disable: boolean = false) => {
+export const useEtas = (
+  routeId: string,
+  disable: boolean = false,
+  reloadKey: number = 0
+) => {
   const { isVisible, refreshInterval } = useContext(AppContext);
   const {
     db: { routeList, stopList, holidays, serviceDayMap },
@@ -46,7 +50,7 @@ export const useEtas = (routeId: string, disable: boolean = false) => {
       isMounted.current = false;
       clearInterval(fetchEtaInterval);
     };
-  }, [routeId, fetchData, refreshInterval, disable]);
+  }, [routeId, fetchData, refreshInterval, disable, reloadKey]);
 
   return etas;
 };

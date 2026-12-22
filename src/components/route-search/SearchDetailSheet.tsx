@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import {
@@ -27,14 +27,19 @@ import { useEtas } from "../../hooks/useEtas";
 import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
+  ETA_RELOAD_COOLDOWN_MS,
+  ETA_STALE_RELOAD_MS,
+  LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
   SearchWalkLeg,
   formatClockTime,
+  formatEtaDisplay,
   formatFare,
   getBadgeTextColor,
   getReadableLineColor,
   getRouteStopsForCompany,
+  isNearEnoughForLiveEta,
 } from "./types";
 import {
   WalkRouteResult,
@@ -54,7 +59,7 @@ interface SearchDetailSheetProps {
   baseTimestamp?: number;
   hideHeader?: boolean;
   isStartCurrentLocation?: boolean;
-  isFutureDeparture?: boolean;
+  leaveTimeMode?: LeaveTimeMode;
 }
 
 const SearchDetailSheet = ({
@@ -68,7 +73,7 @@ const SearchDetailSheet = ({
   baseTimestamp,
   hideHeader = false,
   isStartCurrentLocation = true,
-  isFutureDeparture = false,
+  leaveTimeMode = "now",
 }: SearchDetailSheetProps) => {
   const {
     db: { routeList, stopList },
@@ -133,7 +138,11 @@ const SearchDetailSheet = ({
       cursor += dur * 60000;
       const end = new Date(cursor);
       if (leg.type === "transit") cursor += 1 * 60000; // brief alight buffer
-      return { start: formatClockTime(start), end: formatClockTime(end) };
+      return {
+        startMs: start.getTime(),
+        start: formatClockTime(start),
+        end: formatClockTime(end),
+      };
     });
   }, [itinerary.legs, baseTimestamp, routedWalks]);
 
@@ -400,7 +409,8 @@ const SearchDetailSheet = ({
                                   <LegLiveEtas
                                     routeId={altLeg.routeId}
                                     seq={altOnSeq}
-                                    isFutureDeparture={isFutureDeparture}
+                                    leaveTimeMode={leaveTimeMode}
+                                    targetDepartMs={times.startMs}
                                     inline={true}
                                   />
                                 </Box>
@@ -460,7 +470,8 @@ const SearchDetailSheet = ({
                         <LegLiveEtas
                           routeId={leg.routeId}
                           seq={onSeq}
-                          isFutureDeparture={isFutureDeparture}
+                          leaveTimeMode={leaveTimeMode}
+                          targetDepartMs={times.startMs}
                         />
                       </Box>
                     )}
@@ -559,22 +570,53 @@ const SearchDetailSheet = ({
 const LegLiveEtas = ({
   routeId,
   seq,
-  isFutureDeparture = false,
+  leaveTimeMode = "now",
+  targetDepartMs,
   inline = false,
 }: {
   routeId: string;
   seq: number;
-  isFutureDeparture?: boolean;
+  leaveTimeMode?: LeaveTimeMode;
+  targetDepartMs?: number;
   inline?: boolean;
 }) => {
   const { t } = useTranslation();
   const language = useLanguage();
   const onlineStatus = useOnline();
   const isOnline = onlineStatus === "online";
-  const disabled = !isOnline || isFutureDeparture;
-  const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, disabled);
+  const isNowMode = leaveTimeMode === "now";
+  const nowMs = Date.now();
+  const departMs = targetDepartMs ?? nowMs;
+  const nearEnough = isNearEnoughForLiveEta(leaveTimeMode, departMs, nowMs);
+  const disabled = !isOnline || !nearEnough;
 
-  if (isFutureDeparture) return null;
+  const [reloadKey, setReloadKey] = useState(0);
+  const lastReloadAtRef = useRef(0);
+  const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, disabled, reloadKey);
+
+  const validMs = useMemo(() => {
+    if (!etas) return [];
+    return etas
+      .filter((e) => e.eta)
+      .map((e) => ({ co: e.co, etaMs: new Date(e.eta).getTime() }))
+      .filter(({ etaMs }) => Number.isFinite(etaMs))
+      .filter(({ etaMs }) => (isNowMode ? true : etaMs >= departMs))
+      .slice(0, 3);
+  }, [etas, isNowMode, departMs]);
+
+  useEffect(() => {
+    if (disabled || !isNowMode || validMs.length === 0) return;
+    const currentNow = Date.now();
+    if (
+      currentNow - validMs[0].etaMs > ETA_STALE_RELOAD_MS &&
+      currentNow - lastReloadAtRef.current > ETA_RELOAD_COOLDOWN_MS
+    ) {
+      lastReloadAtRef.current = currentNow;
+      setReloadKey((n) => n + 1);
+    }
+  }, [disabled, isNowMode, validMs]);
+
+  if (!nearEnough) return null;
   if (!isOnline) {
     return (
       <Typography component="span" sx={metaSx}>
@@ -584,9 +626,12 @@ const LegLiveEtas = ({
   }
   if (etas === null) return null;
 
-  const valid = etas.filter((e) => e.eta).slice(0, 3);
-  if (valid.length === 0) {
-    const remark = etas.length > 0 ? etas[0].remark[language] || "" : "";
+  if (validMs.length === 0) {
+    const remark =
+      etas.length > 0 && etas.every((e) => !e.eta)
+        ? etas[0].remark[language] || ""
+        : "";
+    if (!isNowMode && !remark) return null;
     return (
       <Box
         component="span"
@@ -620,13 +665,10 @@ const LegLiveEtas = ({
       <Box component="span" sx={{ color: "text.secondary" }}>
         {t("即時預報")}{" "}
       </Box>
-      {valid.map((e, idx) => {
-        const diff = Math.round(
-          (new Date(e.eta).getTime() - Date.now()) / 60000
-        );
-        const text = diff < 1 ? t("即將抵達") : `${diff} ${t("分鐘")}`;
+      {validMs.map((e, idx) => {
+        const text = formatEtaDisplay(e.etaMs, nowMs, t);
         return (
-          <Box component="span" key={`${e.co}-${e.eta}-${idx}`}>
+          <Box component="span" key={`${e.co}-${e.etaMs}-${idx}`}>
             {idx > 0 && (
               <Box component="span" sx={{ color: "text.secondary" }}>
                 {" · "}

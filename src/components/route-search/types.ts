@@ -87,6 +87,35 @@ export const getLeaveDate = (leaveTime: LeaveTime): Date => {
   return new Date(yy, mo - 1, dd, hh, mm, 0, 0);
 };
 
+export const ETA_FETCH_HORIZON_MS = 90 * 60 * 1000;
+export const ETA_EXACT_TIME_THRESHOLD_MIN = 30;
+export const ETA_STALE_RELOAD_MS = 5 * 60 * 1000;
+export const ETA_RELOAD_COOLDOWN_MS = 15 * 1000;
+
+export const isNearEnoughForLiveEta = (
+  leaveMode: LeaveTimeMode,
+  departMs: number,
+  nowMs: number = Date.now()
+): boolean => {
+  if (leaveMode === "now") return true;
+  return departMs - nowMs <= ETA_FETCH_HORIZON_MS;
+};
+
+export const formatEtaDisplay = (
+  etaMs: number,
+  nowMs: number,
+  t: (key: string) => string
+): string => {
+  const diffMin = Math.round((etaMs - nowMs) / 60000);
+  if (diffMin >= ETA_EXACT_TIME_THRESHOLD_MIN || diffMin < -1) {
+    return formatClockTime(new Date(etaMs));
+  }
+  if (diffMin < 1) {
+    return t("即將抵達");
+  }
+  return `${diffMin} ${t("分鐘")}`;
+};
+
 export interface SearchWalkLeg {
   type: "walk";
   from: Location;

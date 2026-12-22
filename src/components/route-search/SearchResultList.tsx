@@ -1,4 +1,11 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Box, ButtonBase, SxProps, Theme, Typography } from "@mui/material";
 import { grey } from "@mui/material/colors";
@@ -9,11 +16,16 @@ import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
+  ETA_RELOAD_COOLDOWN_MS,
+  ETA_STALE_RELOAD_MS,
+  LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
   formatClockTime,
+  formatEtaDisplay,
   formatFare,
   getRouteStopsForCompany,
+  isNearEnoughForLiveEta,
 } from "./types";
 
 interface SearchResultRowProps {
@@ -24,7 +36,7 @@ interface SearchResultRowProps {
   isActive: boolean;
   fetchLiveEta: boolean;
   baseTimestamp?: number;
-  isFutureDeparture?: boolean;
+  leaveTimeMode?: LeaveTimeMode;
   onSelect: (id: string) => void;
   stopOverrides: Record<string, number>;
   onUnavailableRoute?: (routeKey: string) => void;
@@ -38,42 +50,60 @@ interface EtaCheckItem {
 
 interface EtaCheckResult {
   hasEta: boolean;
-  nextWaitMin: number | null;
+  nextEtaMs: number | null;
+  hasRemark: boolean;
 }
 
 const BusEtaProbe = ({
   routeKey,
   disabled,
+  isNowMode,
+  minEtaMs,
   onResult,
   onUnavailable,
 }: {
   routeKey: string;
   disabled: boolean;
+  isNowMode: boolean;
+  minEtaMs: number | null;
   onResult: (key: string, result: EtaCheckResult) => void;
   onUnavailable?: (key: string) => void;
 }) => {
-  const etas = useEtas(routeKey, disabled);
+  const [reloadKey, setReloadKey] = useState(0);
+  const lastReloadAtRef = useRef(0);
+  const etas = useEtas(routeKey, disabled, reloadKey);
 
   useEffect(() => {
     if (disabled || etas === null) return;
-    const valid = etas.find((e) => e.eta);
-    let nextWaitMin: number | null = null;
-    if (valid && valid.eta) {
-      const diff = Math.round(
-        (new Date(valid.eta).getTime() - Date.now()) / 60000
-      );
-      if (Number.isFinite(diff)) nextWaitMin = Math.max(0, diff);
-    }
-    if (
-      nextWaitMin === null &&
+    const nowMs = Date.now();
+    const candidates = etas
+      .filter((e) => e.eta)
+      .map((e) => new Date(e.eta).getTime())
+      .filter((ms) => Number.isFinite(ms))
+      .filter((ms) => (isNowMode || minEtaMs === null ? true : ms >= minEtaMs));
+
+    const nextEtaMs = candidates.length > 0 ? candidates[0] : null;
+    const hasRemark =
       etas.length > 0 &&
       etas.every((e) => !e.eta) &&
-      Boolean(etas[0].remark?.zh || etas[0].remark?.en)
+      Boolean(etas[0].remark?.zh || etas[0].remark?.en);
+
+    if (
+      isNowMode &&
+      nextEtaMs !== null &&
+      nowMs - nextEtaMs > ETA_STALE_RELOAD_MS &&
+      nowMs - lastReloadAtRef.current > ETA_RELOAD_COOLDOWN_MS
     ) {
+      lastReloadAtRef.current = nowMs;
+      setReloadKey((n) => n + 1);
+    }
+
+    if (isNowMode && nextEtaMs === null && hasRemark) {
       onUnavailable?.(routeKey);
     }
-    onResult(routeKey, { hasEta: nextWaitMin !== null, nextWaitMin });
-  }, [routeKey, disabled, etas, onResult, onUnavailable]);
+
+    onResult(routeKey, { hasEta: nextEtaMs !== null, nextEtaMs, hasRemark });
+  }, [routeKey, disabled, isNowMode, minEtaMs, etas, onResult, onUnavailable]);
 
   return null;
 };
@@ -86,7 +116,7 @@ const SearchResultList = ({
   isActive,
   fetchLiveEta,
   baseTimestamp,
-  isFutureDeparture = false,
+  leaveTimeMode = "now",
   onSelect,
   stopOverrides,
   onUnavailableRoute,
@@ -113,8 +143,14 @@ const SearchResultList = ({
       )
     : 0;
 
+  const isNowMode = leaveTimeMode === "now";
+  const nowMs = Date.now();
+  const targetDepartMs = baseTimestamp ?? nowMs;
   const canFetchEta =
-    isOnline && isActive && fetchLiveEta && !isFutureDeparture;
+    isOnline &&
+    isActive &&
+    fetchLiveEta &&
+    isNearEnoughForLiveEta(leaveTimeMode, targetDepartMs, nowMs);
 
   // Check every transit leg and every grouped alternative bus in this row
   const busChecks = useMemo<EtaCheckItem[]>(() => {
@@ -155,7 +191,8 @@ const SearchResultList = ({
       if (
         cur &&
         cur.hasEta === result.hasEta &&
-        cur.nextWaitMin === result.nextWaitMin
+        cur.nextEtaMs === result.nextEtaMs &&
+        cur.hasRemark === result.hasRemark
       ) {
         return prev;
       }
@@ -164,17 +201,21 @@ const SearchResultList = ({
   }, []);
 
   const primaryCheck = busChecks.find((b) => b.isPrimary) ?? busChecks[0];
-  const nextWaitMin =
+  const nextEtaMs =
     canFetchEta && primaryCheck
-      ? (etaResults[primaryCheck.key]?.nextWaitMin ?? null)
+      ? (etaResults[primaryCheck.key]?.nextEtaMs ?? null)
       : null;
 
   const missingRoutes = useMemo(() => {
     if (!canFetchEta) return [];
     return busChecks
-      .filter((b) => etaResults[b.key]?.hasEta === false)
+      .filter((b) => {
+        const res = etaResults[b.key];
+        if (!res || res.hasEta) return false;
+        return isNowMode || res.hasRemark;
+      })
       .map((b) => b.label);
-  }, [canFetchEta, busChecks, etaResults]);
+  }, [canFetchEta, busChecks, etaResults, isNowMode]);
 
   const hasNoCurrentEta = missingRoutes.length > 0;
   const noEtaLabel =
@@ -193,13 +234,15 @@ const SearchResultList = ({
 
   const timeSpan = useMemo(() => {
     if (!isActive) return t("非服務時間路線");
-    const base = baseTimestamp ?? Date.now();
-    const depart = new Date(
-      base + (nextWaitMin !== null ? nextWaitMin * 60000 : 0)
-    );
+    const base =
+      nextEtaMs !== null && isNowMode
+        ? nextEtaMs
+        : nextEtaMs !== null
+          ? nextEtaMs
+          : (baseTimestamp ?? Date.now());
     const arrive = new Date(base + itinerary.estTotalMin * 60000);
-    return `${formatClockTime(depart)} – ${formatClockTime(arrive)}`;
-  }, [isActive, baseTimestamp, nextWaitMin, itinerary.estTotalMin, t]);
+    return `${formatClockTime(new Date(base))} – ${formatClockTime(arrive)}`;
+  }, [isActive, baseTimestamp, nextEtaMs, isNowMode, itinerary.estTotalMin, t]);
 
   const fareText = useMemo(() => {
     const items = group && group.length > 0 ? group : [itinerary];
@@ -231,6 +274,8 @@ const SearchResultList = ({
             key={b.key}
             routeKey={b.key}
             disabled={false}
+            isNowMode={isNowMode}
+            minEtaMs={isNowMode ? null : targetDepartMs}
             onResult={handleEtaResult}
             onUnavailable={onUnavailableRoute}
           />
@@ -252,12 +297,10 @@ const SearchResultList = ({
             <Typography component="span" sx={mutedTextSx}>
               {transferLabel}
             </Typography>
-          ) : nextWaitMin !== null ? (
+          ) : nextEtaMs !== null ? (
             <>
               <Typography component="span" sx={etaHighlightSx}>
-                {nextWaitMin < 1
-                  ? t("即將抵達")
-                  : `${nextWaitMin} ${t("分鐘")}`}
+                {formatEtaDisplay(nextEtaMs, nowMs, t)}
               </Typography>
               <Typography component="span" sx={mutedTextSx}>
                 {" "}
@@ -294,7 +337,7 @@ const SearchResultList = ({
         </Typography>
       </Box>
 
-      {isActive && isOnline && nextWaitMin !== null && hasNoCurrentEta && (
+      {isActive && isOnline && nextEtaMs !== null && hasNoCurrentEta && (
         <Box
           sx={{
             display: "flex",

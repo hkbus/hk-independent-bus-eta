@@ -600,7 +600,7 @@ const RouteSearch = () => {
                 stopOverrides={stopOverrides}
                 baseTimestamp={detailDepartMs}
                 isStartCurrentLocation={isStartCurrentLocation}
-                isFutureDeparture={isFutureDeparture}
+                leaveTimeMode={leaveTime.mode}
               />
             </Box>
           </Box>
@@ -658,7 +658,7 @@ const RouteSearch = () => {
                 baseTimestamp={detailDepartMs}
                 hideHeader={true}
                 isStartCurrentLocation={isStartCurrentLocation}
-                isFutureDeparture={isFutureDeparture}
+                leaveTimeMode={leaveTime.mode}
               />
             </Box>
           </DraggableSheet>
@@ -796,7 +796,7 @@ const RouteSearch = () => {
                 isActive={true}
                 fetchLiveEta={true}
                 baseTimestamp={getItineraryDepartMs(group.primary)}
-                isFutureDeparture={isFutureDeparture}
+                leaveTimeMode={leaveTime.mode}
                 onSelect={handleSelectItinerary}
                 stopOverrides={stopOverrides}
                 onUnavailableRoute={handleUnavailableRoute}
