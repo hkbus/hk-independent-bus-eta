@@ -1115,13 +1115,24 @@ const SearchMap = ({
   }, [geolocation, geoPermission, isFollow]);
 
   return (
-    <Box sx={rootSx}>
+    <Box
+      sx={[
+        ...(Array.isArray(rootSx) ? rootSx : [rootSx]),
+        {
+          "& .maplibregl-ctrl-bottom-right, & .maplibregl-ctrl-bottom-left": {
+            bottom: bottomInset > 0 ? `${bottomInset}px` : "0px",
+            transition: "bottom 200ms ease-out",
+          },
+        },
+      ]}
+    >
       <BaseMap
         initialViewState={{
           longitude: initialCenter.lng,
           latitude: initialCenter.lat,
           zoom: 15,
         }}
+        bottomInset={bottomInset}
         onLoad={handleMapLoad}
         onDragEnd={onDragEnd}
         style={{ width: "100%", height: "100%" }}
