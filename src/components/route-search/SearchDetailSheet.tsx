@@ -696,9 +696,7 @@ const SearchDetailSheet = ({
                                     onEtaList={handleLegEtas}
                                     inline={true}
                                     freq={
-                                      altLeg.co === "mtr"
-                                        ? null
-                                        : altRoute.freq
+                                      altLeg.co === "mtr" ? null : altRoute.freq
                                     }
                                     isTerminus={altOnSeq === 0}
                                   />
