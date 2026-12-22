@@ -303,7 +303,47 @@ const SearchResultList = ({
     return merged.slice(0, 2);
   }, [canFetchEta, firstLegChecks, etaResults]);
 
-  const earliestEtaMs = topEtas.length > 0 ? topEtas[0].etaMs : null;
+  const walkCacheVersion = useSyncExternalStore(
+    subscribeWalkCache,
+    getWalkCacheVersion
+  );
+
+  const { initialWalkMin, displayTotalMin } = useMemo(() => {
+    void walkCacheVersion;
+    let delta = 0;
+    let firstWalk = 0;
+    itinerary.legs.forEach((leg, idx) => {
+      if (leg.type !== "walk") return;
+      const routed = getCachedWalkRoute(leg.from, leg.to);
+      const dur = routed ? routed.durationMin : leg.estMin;
+      if (idx === 0) firstWalk = dur;
+      delta += dur - leg.estMin;
+    });
+    return {
+      initialWalkMin: firstWalk,
+      displayTotalMin: Math.max(1, itinerary.estTotalMin + delta),
+    };
+  }, [walkCacheVersion, itinerary.legs, itinerary.estTotalMin]);
+
+  const departAnchorMs = isNowMode
+    ? Math.max(baseTimestamp ?? nowMs, nowMs)
+    : (baseTimestamp ?? nowMs);
+  const stopArrivalMs = departAnchorMs + initialWalkMin * 60000;
+
+  const earliestCatchableEtaMs = useMemo(() => {
+    if (!canFetchEta) return null;
+    let best: number | null = null;
+    firstLegChecks.forEach((b) => {
+      const res = etaResults[b.key];
+      if (!res || !res.etaMsList.length) return;
+      for (const etaMs of res.etaMsList) {
+        if (etaMs >= stopArrivalMs && (best === null || etaMs < best)) {
+          best = etaMs;
+        }
+      }
+    });
+    return best;
+  }, [canFetchEta, firstLegChecks, etaResults, stopArrivalMs]);
 
   // Only warn for a transit leg when EVERY option on that leg has no live ETA
   const missingRoutes = useMemo(() => {
@@ -334,18 +374,11 @@ const SearchResultList = ({
       ? `${t("暫無即時預報")} (${missingRoutes.join(", ")})`
       : t("暫無即時預報");
 
-  const walkCacheVersion = useSyncExternalStore(
-    subscribeWalkCache,
-    getWalkCacheVersion
-  );
-
   // Forward-check every leg against arrival time to detect missed last-bus connections
   const missedConnection = useMemo(() => {
     void walkCacheVersion;
     if (!canFetchEta) return null;
-    let cursor = isNowMode
-      ? Math.max(baseTimestamp ?? nowMs, nowMs)
-      : (baseTimestamp ?? nowMs);
+    let cursor = departAnchorMs;
     let tIdx = 0;
     for (const leg of itinerary.legs) {
       if (leg.type === "walk") {
@@ -376,9 +409,7 @@ const SearchResultList = ({
   }, [
     walkCacheVersion,
     canFetchEta,
-    isNowMode,
-    baseTimestamp,
-    nowMs,
+    departAnchorMs,
     itinerary.legs,
     busChecks,
     etaResults,
@@ -403,37 +434,23 @@ const SearchResultList = ({
       : "";
   }, [firstLeg, onSeq, routeList, stopList, language]);
 
-  const { initialWalkMin, displayTotalMin } = useMemo(() => {
-    void walkCacheVersion;
-    let delta = 0;
-    let firstWalk = 0;
-    itinerary.legs.forEach((leg, idx) => {
-      if (leg.type !== "walk") return;
-      const routed = getCachedWalkRoute(leg.from, leg.to);
-      const dur = routed ? routed.durationMin : leg.estMin;
-      if (idx === 0) firstWalk = dur;
-      delta += dur - leg.estMin;
-    });
-    return {
-      initialWalkMin: firstWalk,
-      displayTotalMin: Math.max(1, itinerary.estTotalMin + delta),
-    };
-  }, [walkCacheVersion, itinerary.legs, itinerary.estTotalMin]);
-
   const timeSpan = useMemo(() => {
     if (!isActive) return t("非服務時間路線");
     const leaveMs =
-      earliestEtaMs !== null
-        ? earliestEtaMs - initialWalkMin * 60000
-        : (baseTimestamp ?? Date.now());
+      earliestCatchableEtaMs !== null
+        ? Math.max(
+            departAnchorMs,
+            earliestCatchableEtaMs - initialWalkMin * 60000
+          )
+        : departAnchorMs;
     const arriveMs = leaveMs + displayTotalMin * 60000;
     return `${formatClockTime(new Date(leaveMs))} – ${formatClockTime(
       new Date(arriveMs)
     )}`;
   }, [
     isActive,
-    baseTimestamp,
-    earliestEtaMs,
+    departAnchorMs,
+    earliestCatchableEtaMs,
     initialWalkMin,
     displayTotalMin,
     t,
@@ -505,41 +522,55 @@ const SearchResultList = ({
                   targetDepartMs,
                   nowMs
                 );
-                return topEtas.map((item, idx) => (
-                  <Box
-                    component="span"
-                    key={`${item.key}-${item.etaMs}-${idx}`}
-                  >
-                    {idx > 0 && (
-                      <Typography component="span" sx={mutedTextSx}>
-                        {" · "}
-                      </Typography>
-                    )}
-                    {hasMultipleFirstLegBuses && (
+                const firstCatchableIdx = topEtas.findIndex(
+                  (item) => item.etaMs >= stopArrivalMs
+                );
+                return topEtas.map((item, idx) => {
+                  const beforeArrival = item.etaMs < stopArrivalMs;
+                  const isPrimary = idx === firstCatchableIdx;
+                  return (
+                    <Box
+                      component="span"
+                      key={`${item.key}-${item.etaMs}-${idx}`}
+                    >
+                      {idx > 0 && (
+                        <Typography component="span" sx={mutedTextSx}>
+                          {" · "}
+                        </Typography>
+                      )}
+                      {hasMultipleFirstLegBuses && (
+                        <Typography
+                          component="span"
+                          sx={{
+                            fontSize: "0.8rem",
+                            fontWeight: 600,
+                            color: "text.primary",
+                            mr: "3px",
+                            opacity: beforeArrival ? 0.6 : 1,
+                          }}
+                        >
+                          {item.label}
+                        </Typography>
+                      )}
                       <Typography
                         component="span"
                         sx={{
-                          fontSize: "0.8rem",
-                          fontWeight: 600,
-                          color: "text.primary",
-                          mr: "3px",
+                          ...etaHighlightSx,
+                          fontWeight: isPrimary ? 700 : 500,
+                          opacity: isPrimary ? 1 : beforeArrival ? 0.55 : 0.88,
+                          ...(beforeArrival
+                            ? {
+                                color: "text.secondary",
+                                textDecoration: "line-through",
+                              }
+                            : {}),
                         }}
                       >
-                        {item.label}
+                        {formatEtaDisplay(item.etaMs, nowMs, t, useExact)}
                       </Typography>
-                    )}
-                    <Typography
-                      component="span"
-                      sx={{
-                        ...etaHighlightSx,
-                        fontWeight: idx === 0 ? 700 : 500,
-                        opacity: idx === 0 ? 1 : 0.88,
-                      }}
-                    >
-                      {formatEtaDisplay(item.etaMs, nowMs, t, useExact)}
-                    </Typography>
-                  </Box>
-                ));
+                    </Box>
+                  );
+                });
               })()}
               <Typography component="span" sx={mutedTextSx}>
                 {" "}

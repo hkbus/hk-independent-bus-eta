@@ -305,7 +305,6 @@ const RouteSearch = () => {
           return {
             ...prev,
             results: merged,
-            selectedId: prev.selectedId ?? merged[0]?.id ?? null,
             phase: data.phase === "direct" ? "transfer" : prev.phase,
           };
         });
@@ -422,14 +421,6 @@ const RouteSearch = () => {
     stopOverrides,
   ]);
 
-  const selectedItinerary = useMemo(
-    () =>
-      activeResults.find((r) => r.id === selectedId) ??
-      activeResults[0] ??
-      null,
-    [selectedId, activeResults]
-  );
-
   const groupedResults = useMemo(() => {
     const groups = groupItineraries(
       activeResults,
@@ -476,6 +467,17 @@ const RouteSearch = () => {
     missedItineraryIds,
     stopOverrides,
   ]);
+
+  const selectedItinerary = useMemo(
+    () =>
+      (view === "detail" && selectedId
+        ? activeResults.find((r) => r.id === selectedId)
+        : undefined) ??
+      groupedResults[0]?.primary ??
+      activeResults[0] ??
+      null,
+    [view, selectedId, activeResults, groupedResults]
+  );
 
   const selectedGroup = useMemo(
     () =>
