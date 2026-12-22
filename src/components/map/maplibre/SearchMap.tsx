@@ -65,20 +65,104 @@ const MapEffects = ({
 }: MapEffectsProps) => {
   const m = useImperativeMap();
   const hasSyncedPadding = useRef(false);
+  const lastFitKeyRef = useRef<string | null>(null);
+  const lastFitAtRef = useRef(0);
+  const lastBottomInsetRef = useRef<number | null>(null);
 
-  // Sync MapLibre viewport padding to the area above the bottom sheet
+  const runFitBounds = useCallback(
+    (rawMap: NonNullable<ReturnType<typeof m.getRawMap>>, duration: number) => {
+      const valid = boundsPoints.filter(
+        (pt) =>
+          pt &&
+          typeof pt.lat === "number" &&
+          typeof pt.lng === "number" &&
+          Number.isFinite(pt.lat) &&
+          Number.isFinite(pt.lng)
+      );
+      if (valid.length === 0) return;
+
+      const canvasHeight = rawMap.getContainer().clientHeight || 400;
+      const { bottom: safeBottom } = getSafePadding(canvasHeight, bottomInset);
+
+      let minLat = valid[0].lat;
+      let maxLat = valid[0].lat;
+      let minLng = valid[0].lng;
+      let maxLng = valid[0].lng;
+      for (let i = 1; i < valid.length; i++) {
+        const { lat, lng } = valid[i];
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+      }
+
+      lastFitAtRef.current = performance.now();
+
+      // Degenerate single point (or identical start/end) -> zoom smoothly inside visible area
+      if (
+        Math.abs(maxLat - minLat) < 0.0005 &&
+        Math.abs(maxLng - minLng) < 0.0005
+      ) {
+        rawMap.flyTo({
+          center: [minLng, minLat],
+          zoom: 15,
+          padding: { top: 0, right: 0, bottom: safeBottom, left: 0 },
+          duration,
+        });
+        return;
+      }
+
+      const padTop = 36;
+      const maxFitBottom = Math.max(0, canvasHeight - padTop - 80);
+      const fitBottom = Math.min(maxFitBottom, safeBottom + 28);
+
+      // Always pass true [southWest, northEast] so MapLibre never wraps across the antimeridian
+      rawMap.fitBounds(
+        [
+          [minLng, minLat],
+          [maxLng, maxLat],
+        ],
+        {
+          padding: { top: padTop, bottom: fitBottom, left: 32, right: 32 },
+          maxZoom: 16,
+          duration,
+        }
+      );
+    },
+    [boundsPoints, bottomInset, m]
+  );
+
+  // Sync MapLibre viewport padding to the area above the bottom sheet without
+  // canceling an active fitBounds animation right after selecting a route.
   useEffect(() => {
     const rawMap = m.getRawMap();
     if (!rawMap) return;
+    const prevInset = lastBottomInsetRef.current;
+    lastBottomInsetRef.current = bottomInset;
+
     const canvasHeight = rawMap.getContainer().clientHeight || 400;
     const padding = getSafePadding(canvasHeight, bottomInset);
+
     if (!hasSyncedPadding.current) {
       hasSyncedPadding.current = true;
       rawMap.setPadding(padding);
-    } else {
-      rawMap.easeTo({ padding, duration: 200 });
+      return;
     }
-  }, [m, bottomInset, mapReady]);
+
+    if (prevInset === bottomInset) return;
+
+    // If we just fitted a route (e.g. sheet auto-opened or Safari bar resized),
+    // re-fit with the updated inset instead of interrupting with easeTo({ padding }).
+    if (
+      boundsPoints.length > 0 &&
+      performance.now() - lastFitAtRef.current < 600
+    ) {
+      runFitBounds(rawMap, 250);
+      return;
+    }
+
+    rawMap.easeTo({ padding, duration: 200 });
+  }, [m, bottomInset, mapReady, boundsPoints.length, runFitBounds]);
 
   useEffect(() => {
     const rawMap = m.getRawMap();
@@ -96,60 +180,10 @@ const MapEffects = ({
   useEffect(() => {
     const rawMap = m.getRawMap();
     if (!rawMap || boundsPoints.length === 0) return;
-
-    const valid = boundsPoints.filter(
-      (pt) =>
-        pt &&
-        typeof pt.lat === "number" &&
-        typeof pt.lng === "number" &&
-        Number.isFinite(pt.lat) &&
-        Number.isFinite(pt.lng)
-    );
-    if (valid.length === 0) return;
-
-    const canvasHeight = rawMap.getContainer().clientHeight || 400;
-    const { bottom: safeBottom } = getSafePadding(canvasHeight, bottomInset);
-
-    let minLat = valid[0].lat;
-    let maxLat = valid[0].lat;
-    let minLng = valid[0].lng;
-    let maxLng = valid[0].lng;
-    for (let i = 1; i < valid.length; i++) {
-      const { lat, lng } = valid[i];
-      if (lat < minLat) minLat = lat;
-      if (lat > maxLat) maxLat = lat;
-      if (lng < minLng) minLng = lng;
-      if (lng > maxLng) maxLng = lng;
-    }
-
-    // Degenerate single point (or identical start/end) -> zoom smoothly inside visible area
-    if (
-      Math.abs(maxLat - minLat) < 0.0005 &&
-      Math.abs(maxLng - minLng) < 0.0005
-    ) {
-      rawMap.flyTo({
-        center: [minLng, minLat],
-        zoom: 15,
-        padding: { top: 0, right: 0, bottom: safeBottom, left: 0 },
-      });
-      return;
-    }
-
-    const padTop = 36;
-    const maxFitBottom = Math.max(0, canvasHeight - padTop - 80);
-    const fitBottom = Math.min(maxFitBottom, safeBottom + 28);
-
-    // Always pass true [southWest, northEast] so MapLibre never wraps across the antimeridian
-    rawMap.fitBounds(
-      [
-        [minLng, minLat],
-        [maxLng, maxLat],
-      ],
-      {
-        padding: { top: padTop, bottom: fitBottom, left: 32, right: 32 },
-        maxZoom: 16,
-      }
-    );
+    if (mapReady === 0 && lastFitKeyRef.current === fitKey) return;
+    const isInitialFit = lastFitKeyRef.current === null;
+    lastFitKeyRef.current = fitKey;
+    runFitBounds(rawMap, isInitialFit ? 0 : 400);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitKey, m, mapReady]);
 
