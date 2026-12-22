@@ -396,9 +396,7 @@ const SearchDetailSheet = ({
                                     }}
                                   >
                                     {t("往")}{" "}
-                                    {formatDisplayName(
-                                      altRoute.dest[language]
-                                    )}
+                                    {formatDisplayName(altRoute.dest[language])}
                                   </Typography>
                                   {altLeg.fare !== null && (
                                     <Typography
