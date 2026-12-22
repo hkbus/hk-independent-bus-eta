@@ -1,9 +1,4 @@
-import type {
-  Company,
-  Location,
-  StopListEntry,
-  StopMap,
-} from "hk-bus-eta";
+import type { Company, Location, StopListEntry, StopMap } from "hk-bus-eta";
 
 export type SearchSortBy = "best" | "transfers" | "walk";
 export type WalkCap = 300 | 500 | 800;
@@ -225,11 +220,7 @@ const normalizeStopName = (name: string): string =>
     .replace(/[\s,.\-_'’/]+/g, "")
     .trim();
 
-const isStopMapLinked = (
-  a: string,
-  b: string,
-  stopMap: StopMap
-): boolean => {
+const isStopMapLinked = (a: string, b: string, stopMap: StopMap): boolean => {
   if (a === b) return true;
   if (stopMap[a]?.some(([, mappedId]) => mappedId === b)) return true;
   if (stopMap[b]?.some(([, mappedId]) => mappedId === a)) return true;

@@ -173,324 +173,327 @@ const SearchDetailSheet = ({
         {(() => {
           let transitIdx = 0;
           return itinerary.legs.map((leg, idx) => {
-          const times = legTimes[idx];
-          if (leg.type === "walk") {
-            const isFirst = idx === 0;
-            const isLast = idx === itinerary.legs.length - 1;
-            const routed = routedWalks[getWalkCacheKey(leg.from, leg.to)];
-            const displayMin = routed ? routed.durationMin : leg.estMin;
-            const displayMeters = routed
-              ? routed.distanceMeters
-              : leg.distanceMeters;
-            const walkDetail = (
-              <Box
-                sx={{
-                  ...walkInfoSx,
-                  color: leg.warn ? "#b45309" : "text.secondary",
-                }}
-              >
-                <WalkIcon sx={{ fontSize: 15 }} />
-                <span>
-                  {t("步行約")} {displayMin} {t("分鐘")}（{displayMeters}m）
-                  {leg.warn && !routed ? ` · ${t("直線距離較長")}` : ""}
-                </span>
-              </Box>
-            );
+            const times = legTimes[idx];
+            if (leg.type === "walk") {
+              const isFirst = idx === 0;
+              const isLast = idx === itinerary.legs.length - 1;
+              const routed = routedWalks[getWalkCacheKey(leg.from, leg.to)];
+              const displayMin = routed ? routed.durationMin : leg.estMin;
+              const displayMeters = routed
+                ? routed.distanceMeters
+                : leg.distanceMeters;
+              const walkDetail = (
+                <Box
+                  sx={{
+                    ...walkInfoSx,
+                    color: leg.warn ? "#b45309" : "text.secondary",
+                  }}
+                >
+                  <WalkIcon sx={{ fontSize: 15 }} />
+                  <span>
+                    {t("步行約")} {displayMin} {t("分鐘")}（{displayMeters}m）
+                    {leg.warn && !routed ? ` · ${t("直線距離較長")}` : ""}
+                  </span>
+                </Box>
+              );
 
-            if (isLast) {
-              return (
-                <Box key={`walk-${idx}`}>
-                  {/* Walking segment after the last transit stop */}
-                  {leg.distanceMeters > 0 && (
-                    <Box sx={stepRowSx}>
-                      <Box />
-                      <Box sx={spineColSx}>
-                        <Box sx={{ ...dottedLineSx, minHeight: 24 }} />
+              if (isLast) {
+                return (
+                  <Box key={`walk-${idx}`}>
+                    {/* Walking segment after the last transit stop */}
+                    {leg.distanceMeters > 0 && (
+                      <Box sx={stepRowSx}>
+                        <Box />
+                        <Box sx={spineColSx}>
+                          <Box sx={{ ...dottedLineSx, minHeight: 24 }} />
+                        </Box>
+                        <Box sx={{ pb: 1.5, minWidth: 0 }}>{walkDetail}</Box>
                       </Box>
-                      <Box sx={{ pb: 1.5, minWidth: 0 }}>{walkDetail}</Box>
+                    )}
+                    {/* Final destination pin */}
+                    <Box sx={stepRowSx}>
+                      <Typography component="span" sx={timeGutterSx}>
+                        {times.end}
+                      </Typography>
+                      <Box sx={spineColSx}>
+                        <PlaceIcon
+                          sx={{ fontSize: 18, color: "#ea4335", mt: "1px" }}
+                        />
+                      </Box>
+                      <Box sx={{ pb: 1, minWidth: 0 }}>
+                        <Typography sx={stopTitleSx}>{endLabel}</Typography>
+                      </Box>
                     </Box>
-                  )}
-                  {/* Final destination pin */}
-                  <Box sx={stepRowSx}>
-                    <Typography component="span" sx={timeGutterSx}>
-                      {times.end}
-                    </Typography>
-                    <Box sx={spineColSx}>
-                      <PlaceIcon
-                        sx={{ fontSize: 18, color: "#ea4335", mt: "1px" }}
-                      />
-                    </Box>
-                    <Box sx={{ pb: 1, minWidth: 0 }}>
-                      <Typography sx={stopTitleSx}>{endLabel}</Typography>
-                    </Box>
+                  </Box>
+                );
+              }
+
+              const title = isFirst
+                ? startLabel
+                : leg.distanceMeters < 100
+                  ? t("站內轉乘")
+                  : t("步行至下一站");
+
+              return (
+                <Box key={`walk-${idx}`} sx={stepRowSx}>
+                  <Typography component="span" sx={timeGutterSx}>
+                    {times.start}
+                  </Typography>
+                  <Box sx={spineColSx}>
+                    <Box sx={walkDotSx(isFirst, isStartCurrentLocation)} />
+                    <Box sx={dottedLineSx} />
+                  </Box>
+                  <Box sx={{ pb: 2.5, minWidth: 0 }}>
+                    <Typography sx={stopTitleSx}>{title}</Typography>
+                    {walkDetail}
                   </Box>
                 </Box>
               );
             }
 
-            const title = isFirst
-              ? startLabel
-              : leg.distanceMeters < 100
-                ? t("站內轉乘")
-                : t("步行至下一站");
+            const currentTransitIdx = transitIdx++;
+            const groupAlts = legOptions?.[currentTransitIdx];
+            const altLegs =
+              groupAlts && groupAlts.length > 0 ? groupAlts : [leg];
+            const isGrouped = altLegs.length > 1;
+
+            const route = routeList[leg.routeId];
+            if (!route) return null;
+            const stops = getRouteStopsForCompany(route.stops, leg.co);
+            const onSeq = Math.min(
+              leg.off - 1,
+              Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
+            );
+            const offSeq = leg.off;
+            const intermediateIds = stops.slice(onSeq + 1, offSeq);
+            const onStopId = stops[onSeq];
+            const offStopId = stops[offSeq];
+            const onName = stopList[onStopId]?.name[language] ?? "";
+            const offName = stopList[offStopId]?.name[language] ?? "";
+            const companies = (route.co ?? [leg.co]) as Company[];
+            const lineColor = getReadableLineColor(
+              companies,
+              leg.route,
+              getLineColor(companies, leg.route)
+            );
+            const isOpen = !!expandedLegs[leg.key];
 
             return (
-              <Box key={`walk-${idx}`} sx={stepRowSx}>
-                <Typography component="span" sx={timeGutterSx}>
-                  {times.start}
-                </Typography>
-                <Box sx={spineColSx}>
-                  <Box sx={walkDotSx(isFirst, isStartCurrentLocation)} />
-                  <Box sx={dottedLineSx} />
-                </Box>
-                <Box sx={{ pb: 2.5, minWidth: 0 }}>
-                  <Typography sx={stopTitleSx}>{title}</Typography>
-                  {walkDetail}
-                </Box>
-              </Box>
-            );
-          }
-
-          const currentTransitIdx = transitIdx++;
-          const groupAlts = legOptions?.[currentTransitIdx];
-          const altLegs = groupAlts && groupAlts.length > 0 ? groupAlts : [leg];
-          const isGrouped = altLegs.length > 1;
-
-          const route = routeList[leg.routeId];
-          if (!route) return null;
-          const stops = getRouteStopsForCompany(route.stops, leg.co);
-          const onSeq = Math.min(
-            leg.off - 1,
-            Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
-          );
-          const offSeq = leg.off;
-          const intermediateIds = stops.slice(onSeq + 1, offSeq);
-          const onStopId = stops[onSeq];
-          const offStopId = stops[offSeq];
-          const onName = stopList[onStopId]?.name[language] ?? "";
-          const offName = stopList[offStopId]?.name[language] ?? "";
-          const companies = (route.co ?? [leg.co]) as Company[];
-          const lineColor = getReadableLineColor(
-            companies,
-            leg.route,
-            getLineColor(companies, leg.route)
-          );
-          const isOpen = !!expandedLegs[leg.key];
-
-          return (
-            <Box key={leg.key}>
-              <Box sx={stepRowSx}>
-                <Typography
-                  component="span"
-                  sx={{
-                    ...timeGutterSx,
-                    fontWeight: 600,
-                    color: "text.primary",
-                  }}
-                >
-                  {times.start}
-                </Typography>
-                <Box sx={spineColSx}>
-                  <Box sx={transitDotSx(lineColor)} />
-                  <Box sx={{ ...solidLineSx, backgroundColor: lineColor }} />
-                </Box>
-                <Box sx={{ pb: 1.5, minWidth: 0 }}>
-                  <Box sx={stopHeaderSx}>
-                    <Typography sx={stopTitleSx}>{onName}</Typography>
-                    {!isGrouped && (
-                      <Link
-                        component={RouterLink}
-                        to={`/${language}/route/${leg.routeId.toLowerCase()}/${onStopId},${onSeq}`}
-                        underline="none"
-                        sx={detailLinkSx}
-                      >
-                        {t("詳情")} ›
-                      </Link>
-                    )}
+              <Box key={leg.key}>
+                <Box sx={stepRowSx}>
+                  <Typography
+                    component="span"
+                    sx={{
+                      ...timeGutterSx,
+                      fontWeight: 600,
+                      color: "text.primary",
+                    }}
+                  >
+                    {times.start}
+                  </Typography>
+                  <Box sx={spineColSx}>
+                    <Box sx={transitDotSx(lineColor)} />
+                    <Box sx={{ ...solidLineSx, backgroundColor: lineColor }} />
                   </Box>
-
-                  {isGrouped ? (
-                    <Box
-                      sx={{
-                        mt: 0.75,
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 0.65,
-                      }}
-                    >
-                      {altLegs.map((altLeg) => {
-                        const altRoute = routeList[altLeg.routeId];
-                        if (!altRoute) return null;
-                        const altStops = getRouteStopsForCompany(
-                          altRoute.stops,
-                          altLeg.co
-                        );
-                        const altOnSeq = Math.min(
-                          altLeg.off - 1,
-                          Math.max(
-                            altLeg.on,
-                            altLeg.on + (stopOverrides[altLeg.key] ?? 0)
-                          )
-                        );
-                        const altOnStopId = altStops[altOnSeq];
-                        const altCos = (altRoute.co ?? [
-                          altLeg.co,
-                        ]) as Company[];
-                        const altColor = getReadableLineColor(
-                          altCos,
-                          altLeg.route,
-                          getLineColor(altCos, altLeg.route)
-                        );
-                        return (
-                          <Box
-                            key={altLeg.key}
-                            sx={{
-                              display: "flex",
-                              alignItems: "flex-start",
-                              justifyContent: "space-between",
-                              gap: 1,
-                            }}
-                          >
-                            <Box sx={{ minWidth: 0, flex: 1 }}>
-                              <Box
-                                sx={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 0.75,
-                                  flexWrap: "wrap",
-                                }}
-                              >
-                                <Box
-                                  component="span"
-                                  sx={{
-                                    ...badgeSx,
-                                    backgroundColor: altColor,
-                                    color: getBadgeTextColor(altColor),
-                                  }}
-                                >
-                                  {altLeg.route}
-                                </Box>
-                                <LegLiveEtas
-                                  routeId={altLeg.routeId}
-                                  seq={altOnSeq}
-                                  isFutureDeparture={isFutureDeparture}
-                                  inline={true}
-                                />
-                              </Box>
-                            </Box>
-                            <Link
-                              component={RouterLink}
-                              to={`/${language}/route/${altLeg.routeId.toLowerCase()}/${altOnStopId},${altOnSeq}`}
-                              underline="none"
-                              sx={detailLinkSx}
-                            >
-                              {t("詳情")} ›
-                            </Link>
-                          </Box>
-                        );
-                      })}
+                  <Box sx={{ pb: 1.5, minWidth: 0 }}>
+                    <Box sx={stopHeaderSx}>
+                      <Typography sx={stopTitleSx}>{onName}</Typography>
+                      {!isGrouped && (
+                        <Link
+                          component={RouterLink}
+                          to={`/${language}/route/${leg.routeId.toLowerCase()}/${onStopId},${onSeq}`}
+                          underline="none"
+                          sx={detailLinkSx}
+                        >
+                          {t("詳情")} ›
+                        </Link>
+                      )}
                     </Box>
-                  ) : (
-                    <Box
-                      sx={{
-                        mt: 0.75,
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 0.4,
-                      }}
-                    >
+
+                    {isGrouped ? (
                       <Box
                         sx={{
+                          mt: 0.75,
                           display: "flex",
-                          alignItems: "center",
-                          gap: 1,
-                          flexWrap: "wrap",
+                          flexDirection: "column",
+                          gap: 0.65,
+                        }}
+                      >
+                        {altLegs.map((altLeg) => {
+                          const altRoute = routeList[altLeg.routeId];
+                          if (!altRoute) return null;
+                          const altStops = getRouteStopsForCompany(
+                            altRoute.stops,
+                            altLeg.co
+                          );
+                          const altOnSeq = Math.min(
+                            altLeg.off - 1,
+                            Math.max(
+                              altLeg.on,
+                              altLeg.on + (stopOverrides[altLeg.key] ?? 0)
+                            )
+                          );
+                          const altOnStopId = altStops[altOnSeq];
+                          const altCos = (altRoute.co ?? [
+                            altLeg.co,
+                          ]) as Company[];
+                          const altColor = getReadableLineColor(
+                            altCos,
+                            altLeg.route,
+                            getLineColor(altCos, altLeg.route)
+                          );
+                          return (
+                            <Box
+                              key={altLeg.key}
+                              sx={{
+                                display: "flex",
+                                alignItems: "flex-start",
+                                justifyContent: "space-between",
+                                gap: 1,
+                              }}
+                            >
+                              <Box sx={{ minWidth: 0, flex: 1 }}>
+                                <Box
+                                  sx={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 0.75,
+                                    flexWrap: "wrap",
+                                  }}
+                                >
+                                  <Box
+                                    component="span"
+                                    sx={{
+                                      ...badgeSx,
+                                      backgroundColor: altColor,
+                                      color: getBadgeTextColor(altColor),
+                                    }}
+                                  >
+                                    {altLeg.route}
+                                  </Box>
+                                  <LegLiveEtas
+                                    routeId={altLeg.routeId}
+                                    seq={altOnSeq}
+                                    isFutureDeparture={isFutureDeparture}
+                                    inline={true}
+                                  />
+                                </Box>
+                              </Box>
+                              <Link
+                                component={RouterLink}
+                                to={`/${language}/route/${altLeg.routeId.toLowerCase()}/${altOnStopId},${altOnSeq}`}
+                                underline="none"
+                                sx={detailLinkSx}
+                              >
+                                {t("詳情")} ›
+                              </Link>
+                            </Box>
+                          );
+                        })}
+                      </Box>
+                    ) : (
+                      <Box
+                        sx={{
+                          mt: 0.75,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 0.4,
                         }}
                       >
                         <Box
-                          component="span"
                           sx={{
-                            ...badgeSx,
-                            backgroundColor: lineColor,
-                            color: getBadgeTextColor(lineColor),
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 1,
+                            flexWrap: "wrap",
                           }}
                         >
-                          {leg.route}
+                          <Box
+                            component="span"
+                            sx={{
+                              ...badgeSx,
+                              backgroundColor: lineColor,
+                              color: getBadgeTextColor(lineColor),
+                            }}
+                          >
+                            {leg.route}
+                          </Box>
+                          <Typography
+                            component="span"
+                            sx={{ fontSize: "0.8rem", fontWeight: 500 }}
+                          >
+                            {t("往")} {route.dest[language]}
+                          </Typography>
                         </Box>
-                        <Typography
-                          component="span"
-                          sx={{ fontSize: "0.8rem", fontWeight: 500 }}
-                        >
-                          {t("往")} {route.dest[language]}
+                        <Typography component="span" sx={metaSx}>
+                          {companies.map((c) => t(c)).join("+")}
+                          {leg.fare !== null
+                            ? ` · ${formatFare(leg.fare)}`
+                            : ""}
                         </Typography>
+                        <LegLiveEtas
+                          routeId={leg.routeId}
+                          seq={onSeq}
+                          isFutureDeparture={isFutureDeparture}
+                        />
                       </Box>
-                      <Typography component="span" sx={metaSx}>
-                        {companies.map((c) => t(c)).join("+")}
-                        {leg.fare !== null ? ` · ${formatFare(leg.fare)}` : ""}
-                      </Typography>
-                      <LegLiveEtas
-                        routeId={leg.routeId}
-                        seq={onSeq}
-                        isFutureDeparture={isFutureDeparture}
-                      />
-                    </Box>
-                  )}
+                    )}
 
-                  {intermediateIds.length > 0 ? (
-                    <Box sx={{ mt: 0.75 }}>
-                      <ButtonBase
-                        onClick={() =>
-                          setExpandedLegs((prev) => ({
-                            ...prev,
-                            [leg.key]: !prev[leg.key],
-                          }))
-                        }
-                        sx={stopsToggleSx}
-                      >
-                        <span>
-                          {t("乘搭")} {offSeq - onSeq} {t("個站")}（
-                          {leg.estRideMin} {t("分鐘")}）
-                        </span>
-                        {isOpen ? (
-                          <ArrowUpIcon sx={{ fontSize: 16 }} />
-                        ) : (
-                          <ArrowDownIcon sx={{ fontSize: 16 }} />
+                    {intermediateIds.length > 0 ? (
+                      <Box sx={{ mt: 0.75 }}>
+                        <ButtonBase
+                          onClick={() =>
+                            setExpandedLegs((prev) => ({
+                              ...prev,
+                              [leg.key]: !prev[leg.key],
+                            }))
+                          }
+                          sx={stopsToggleSx}
+                        >
+                          <span>
+                            {t("乘搭")} {offSeq - onSeq} {t("個站")}（
+                            {leg.estRideMin} {t("分鐘")}）
+                          </span>
+                          {isOpen ? (
+                            <ArrowUpIcon sx={{ fontSize: 16 }} />
+                          ) : (
+                            <ArrowDownIcon sx={{ fontSize: 16 }} />
+                          )}
+                        </ButtonBase>
+                        {isOpen && (
+                          <Box component="ul" sx={stopsListSx}>
+                            {intermediateIds.map((sid, sIdx) => (
+                              <Box component="li" key={`${sid}-${sIdx}`}>
+                                {stopList[sid]?.name[language] ?? sid}
+                              </Box>
+                            ))}
+                          </Box>
                         )}
-                      </ButtonBase>
-                      {isOpen && (
-                        <Box component="ul" sx={stopsListSx}>
-                          {intermediateIds.map((sid, sIdx) => (
-                            <Box component="li" key={`${sid}-${sIdx}`}>
-                              {stopList[sid]?.name[language] ?? sid}
-                            </Box>
-                          ))}
-                        </Box>
-                      )}
-                    </Box>
-                  ) : (
-                    <Typography sx={{ ...metaSx, mt: 0.75 }}>
-                      {t("乘搭")} {Math.max(1, offSeq - onSeq)} {t("個站")}（
-                      {leg.estRideMin} {t("分鐘")}）
-                    </Typography>
-                  )}
+                      </Box>
+                    ) : (
+                      <Typography sx={{ ...metaSx, mt: 0.75 }}>
+                        {t("乘搭")} {Math.max(1, offSeq - onSeq)} {t("個站")}（
+                        {leg.estRideMin} {t("分鐘")}）
+                      </Typography>
+                    )}
+                  </Box>
                 </Box>
-              </Box>
 
-              {/* Alighting stop row */}
-              <Box sx={stepRowSx}>
-                <Typography component="span" sx={timeGutterSx}>
-                  {times.end}
-                </Typography>
-                <Box sx={spineColSx}>
-                  <Box sx={transitDotSx(lineColor)} />
-                  <Box sx={dottedLineSx} />
+                {/* Alighting stop row */}
+                <Box sx={stepRowSx}>
+                  <Typography component="span" sx={timeGutterSx}>
+                    {times.end}
+                  </Typography>
+                  <Box sx={spineColSx}>
+                    <Box sx={transitDotSx(lineColor)} />
+                    <Box sx={dottedLineSx} />
+                  </Box>
+                  <Typography sx={{ ...stopTitleSx, pb: 1.5 }}>
+                    {offName}
+                  </Typography>
                 </Box>
-                <Typography sx={{ ...stopTitleSx, pb: 1.5 }}>
-                  {offName}
-                </Typography>
               </Box>
-            </Box>
-          );
+            );
           });
         })()}
 
