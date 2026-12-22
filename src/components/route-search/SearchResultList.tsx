@@ -40,6 +40,7 @@ interface SearchResultRowProps {
   onSelect: (id: string) => void;
   stopOverrides: Record<string, number>;
   onUnavailableRoute?: (routeKey: string) => void;
+  onEtaAvailabilityChange?: (routeKey: string, hasEta: boolean) => void;
 }
 
 interface EtaCheckItem {
@@ -61,6 +62,7 @@ const BusEtaProbe = ({
   minEtaMs,
   onResult,
   onUnavailable,
+  onAvailabilityChange,
 }: {
   routeKey: string;
   disabled: boolean;
@@ -68,6 +70,7 @@ const BusEtaProbe = ({
   minEtaMs: number | null;
   onResult: (key: string, result: EtaCheckResult) => void;
   onUnavailable?: (key: string) => void;
+  onAvailabilityChange?: (key: string, hasEta: boolean) => void;
 }) => {
   const [reloadKey, setReloadKey] = useState(0);
   const lastReloadAtRef = useRef(0);
@@ -98,12 +101,24 @@ const BusEtaProbe = ({
       setReloadKey((n) => n + 1);
     }
 
-    if (isNowMode && nextEtaMs === null && hasRemark) {
-      onUnavailable?.(routeKey);
+    if (isNowMode) {
+      onAvailabilityChange?.(routeKey, nextEtaMs !== null);
+      if (nextEtaMs === null && hasRemark) {
+        onUnavailable?.(routeKey);
+      }
     }
 
     onResult(routeKey, { hasEta: nextEtaMs !== null, nextEtaMs, hasRemark });
-  }, [routeKey, disabled, isNowMode, minEtaMs, etas, onResult, onUnavailable]);
+  }, [
+    routeKey,
+    disabled,
+    isNowMode,
+    minEtaMs,
+    etas,
+    onResult,
+    onUnavailable,
+    onAvailabilityChange,
+  ]);
 
   return null;
 };
@@ -120,6 +135,7 @@ const SearchResultList = ({
   onSelect,
   stopOverrides,
   onUnavailableRoute,
+  onEtaAvailabilityChange,
 }: SearchResultRowProps) => {
   const {
     db: { routeList, stopList },
@@ -278,6 +294,7 @@ const SearchResultList = ({
             minEtaMs={isNowMode ? null : targetDepartMs}
             onResult={handleEtaResult}
             onUnavailable={onUnavailableRoute}
+            onAvailabilityChange={onEtaAvailabilityChange}
           />
         ))}
       <Box sx={topLineSx}>

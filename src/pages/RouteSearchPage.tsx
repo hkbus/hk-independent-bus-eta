@@ -151,6 +151,9 @@ const RouteSearch = () => {
   const [unavailableRouteKeys, setUnavailableRouteKeys] = useState<Set<string>>(
     () => new Set()
   );
+  const [noEtaRouteKeys, setNoEtaRouteKeys] = useState<Set<string>>(
+    () => new Set()
+  );
   const handleUnavailableRoute = useCallback((routeKey: string) => {
     setUnavailableRouteKeys((prev) => {
       if (prev.has(routeKey)) return prev;
@@ -159,10 +162,24 @@ const RouteSearch = () => {
       return next;
     });
   }, []);
+  const handleEtaAvailabilityChange = useCallback(
+    (routeKey: string, hasEta: boolean) => {
+      setNoEtaRouteKeys((prev) => {
+        if (hasEta && !prev.has(routeKey)) return prev;
+        if (!hasEta && prev.has(routeKey)) return prev;
+        const next = new Set(prev);
+        if (hasEta) next.delete(routeKey);
+        else next.add(routeKey);
+        return next;
+      });
+    },
+    []
+  );
 
   useEffect(() => {
     if (isFutureDeparture) {
       setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
+      setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     }
   }, [isFutureDeparture]);
 
@@ -178,6 +195,7 @@ const RouteSearch = () => {
   useEffect(() => {
     if (status !== "searching" || !locations.end) return;
     setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
+    setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     setSheetSnap((prev) => (prev === "minimized" ? "default" : prev));
     if (typeof window.Worker === "undefined") {
       setState((prev) => ({ ...prev, status: "done", phase: null }));
@@ -328,10 +346,38 @@ const RouteSearch = () => {
     [selectedId, activeResults]
   );
 
-  const groupedResults = useMemo(
-    () => groupItineraries(activeResults, routeList, stopList, stopMap),
-    [activeResults, routeList, stopList, stopMap]
-  );
+  const groupedResults = useMemo(() => {
+    const groups = groupItineraries(activeResults, routeList, stopList, stopMap);
+    if (isFutureDeparture || noEtaRouteKeys.size === 0) return groups;
+
+    const itineraryHasNoEta = (it: SearchItinerary): boolean =>
+      it.legs.some((leg) => {
+        if (leg.type !== "transit") return false;
+        const onSeq = Math.min(
+          leg.off - 1,
+          Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
+        );
+        return noEtaRouteKeys.has(`${leg.routeId.toUpperCase()}/${onSeq}`);
+      });
+
+    const getGroupTier = (g: (typeof groups)[number]): number => {
+      const missingStates = g.items.map(itineraryHasNoEta);
+      const anyMissing = missingStates.some(Boolean);
+      if (!anyMissing) return 0;
+      const allMissing = missingStates.every(Boolean);
+      return allMissing ? 2 : 1;
+    };
+
+    return [...groups].sort((a, b) => getGroupTier(a) - getGroupTier(b));
+  }, [
+    activeResults,
+    routeList,
+    stopList,
+    stopMap,
+    isFutureDeparture,
+    noEtaRouteKeys,
+    stopOverrides,
+  ]);
 
   const selectedGroup = useMemo(
     () =>
@@ -800,6 +846,7 @@ const RouteSearch = () => {
                 onSelect={handleSelectItinerary}
                 stopOverrides={stopOverrides}
                 onUnavailableRoute={handleUnavailableRoute}
+                onEtaAvailabilityChange={handleEtaAvailabilityChange}
               />
             ))}
           </>
