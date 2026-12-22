@@ -45,6 +45,7 @@ import {
   isSameNightWindow,
   shouldUseExactEtaFormat,
 } from "./types";
+import { getMtrJourneyPlannerUrl } from "./mtrStationIds";
 import {
   WalkRouteResult,
   fetchWalkRoute,
@@ -583,6 +584,34 @@ const SearchDetailSheet = ({
                                     onEtaList={handleLegEtas}
                                     inline={true}
                                   />
+                                  {altLeg.co === "mtr" && (
+                                    <Box sx={{ mt: 0.25 }}>
+                                      <Link
+                                        component="button"
+                                        type="button"
+                                        onClick={() =>
+                                          openUrl(
+                                            getMtrJourneyPlannerUrl(
+                                              altLeg.route,
+                                              altOnStopId,
+                                              altStops[altLeg.off],
+                                              stopList[altOnStopId]?.name[
+                                                language
+                                              ] ?? onName,
+                                              stopList[altStops[altLeg.off]]
+                                                ?.name[language] ?? offName,
+                                              language
+                                            )
+                                          )
+                                        }
+                                        underline="none"
+                                        sx={compareLinkSx}
+                                      >
+                                        {t("查看港鐵尾班車 / 行程指南")}
+                                        <OpenInNewIcon sx={{ fontSize: 12 }} />
+                                      </Link>
+                                    </Box>
+                                  )}
                                 </Box>
                               </Box>
                               <Link
@@ -646,6 +675,33 @@ const SearchDetailSheet = ({
                           isTransfer={currentTransitIdx > 0}
                           onEtaList={handleLegEtas}
                         />
+                        {leg.co === "mtr" && (
+                          <Box sx={{ mt: 0.25 }}>
+                            <Link
+                              component="button"
+                              type="button"
+                              onClick={() =>
+                                openUrl(
+                                  getMtrJourneyPlannerUrl(
+                                    leg.route,
+                                    onStopId,
+                                    offStopId,
+                                    stopList[onStopId]?.name[language] ??
+                                      onName,
+                                    stopList[offStopId]?.name[language] ??
+                                      offName,
+                                    language
+                                  )
+                                )
+                              }
+                              underline="none"
+                              sx={compareLinkSx}
+                            >
+                              {t("查看港鐵尾班車 / 行程指南")}
+                              <OpenInNewIcon sx={{ fontSize: 12 }} />
+                            </Link>
+                          </Box>
+                        )}
                       </Box>
                     )}
 

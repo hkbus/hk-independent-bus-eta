@@ -266,6 +266,7 @@ const resources = {
       趕不上尾班車: "Can't catch before arrival",
       最後即時預報: "last ETA",
       早於到達時間: "before arrival",
+      "查看港鐵尾班車 / 行程指南": "MTR last train / Trip Planner",
     },
   },
   zh: {
