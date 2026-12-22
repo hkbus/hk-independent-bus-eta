@@ -550,11 +550,13 @@ const SearchResultList = ({
 
       const startMs = picked[0]?.startMs ?? departAnchorMs;
       let fwdCursor = startMs;
+      let lastEndMs = targetArriveMs;
       let longestWait = 0;
       for (let i = 0; i < itinerary.legs.length; i++) {
         const leg = itinerary.legs[i];
         if (leg.type === "walk") {
           fwdCursor += getWalkMin(leg) * 60000;
+          lastEndMs = fwdCursor;
           continue;
         }
         const p = picked[i];
@@ -565,10 +567,10 @@ const SearchResultList = ({
           );
           if (waitMin > longestWait) longestWait = waitMin;
         }
+        lastEndMs = p.endMs;
         fwdCursor = p.endMs + 60000;
       }
-      const endMs =
-        picked.length > 0 ? picked[picked.length - 1].endMs : targetArriveMs;
+      const endMs = lastEndMs;
 
       if (!hasMatchedEta && !hasScheduledLeg) {
         return {
