@@ -10,7 +10,11 @@ import AppContext from "../../../context/AppContext";
  * permission has not been granted; clicking requests permission via
  * `react-world-compass`.
  */
-const CompassControl = () => {
+interface CompassControlProps {
+  sx?: Record<string, unknown>;
+}
+
+const CompassControl = ({ sx }: CompassControlProps = {}) => {
   const { compassPermission, setCompassPermission } = useContext(AppContext);
   const handleClick = useCallback(() => {
     requestPermission().then((r) => {
@@ -21,7 +25,14 @@ const CompassControl = () => {
   if (!isSafari || compassPermission === "granted") return null;
 
   return (
-    <Box sx={compassControlSx} onClick={handleClick}>
+    <Box
+      sx={
+        sx
+          ? ({ ...compassControlSx, ...sx } as SxProps<Theme>)
+          : compassControlSx
+      }
+      onClick={handleClick}
+    >
       <ExploreIcon sx={{ p: "3px", color: "black" }} />
     </Box>
   );

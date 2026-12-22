@@ -1,160 +1,274 @@
-import { useCallback, useContext } from "react";
+import { useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
-  ListItemText,
-  Typography,
-  SxProps,
-  Theme,
-} from "@mui/material";
-import RouteNo from "../route-board/RouteNo";
-import TimeReport from "../route-eta/TimeReport";
+import { Box, ButtonBase, SxProps, Theme, Typography } from "@mui/material";
+import { grey } from "@mui/material/colors";
+import { useEtas } from "../../hooks/useEtas";
 import useLanguage from "../../hooks/useTranslation";
-import { SearchRoute } from "../../pages/RouteSearchPage";
+import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
+import RouteBadgeChain from "./RouteBadgeChain";
+import {
+  SearchItinerary,
+  SearchTransitLeg,
+  formatClockTime,
+  formatFare,
+  getRouteStopsForCompany,
+} from "./types";
 
-interface SearchResultListProps {
-  routes: SearchRoute[];
-  idx: number;
-  handleRouteClick: (idx: number) => void;
-  expanded: boolean;
-  stopIdx: number[] | null;
+interface SearchResultRowProps {
+  itinerary: SearchItinerary;
+  selected: boolean;
+  isActive: boolean;
+  fetchLiveEta: boolean;
+  baseTimestamp?: number;
+  isFutureDeparture?: boolean;
+  onSelect: (id: string) => void;
+  stopOverrides: Record<string, number>;
 }
 
 const SearchResultList = ({
-  routes,
-  idx,
-  handleRouteClick,
-  expanded,
-  stopIdx,
-}: SearchResultListProps) => {
+  itinerary,
+  selected,
+  isActive,
+  fetchLiveEta,
+  baseTimestamp,
+  isFutureDeparture = false,
+  onSelect,
+  stopOverrides,
+}: SearchResultRowProps) => {
   const {
     db: { routeList, stopList },
   } = useContext(DbContext);
   const { t } = useTranslation();
   const language = useLanguage();
+  const onlineStatus = useOnline();
+  const isOnline = onlineStatus === "online";
 
-  const getStopString = useCallback(
-    (routes: SearchRoute[]) => {
-      const ret: string[] = [];
-      routes.forEach((selectedRoute) => {
-        const { routeId, on } = selectedRoute;
-        const { fares, stops } = routeList[routeId];
-        ret.push(
-          stopList[
-            Object.values(stops).sort((a, b) => b.length - a.length)[0][on]
-          ].name[language] + (fares ? ` ($${fares[on]})` : "")
-        );
-      });
-      const { routeId, off } = routes[routes.length - 1];
-      const { stops } = routeList[routeId];
-      return ret
-        .concat(
-          stopList[
-            Object.values(stops).sort((a, b) => b.length - a.length)[0][off]
-          ].name[language]
-        )
-        .join(" → ");
-    },
-    [routeList, language, stopList]
+  const firstLeg = useMemo(
+    () =>
+      itinerary.legs.find((l): l is SearchTransitLeg => l.type === "transit") ??
+      null,
+    [itinerary.legs]
   );
 
-  return (
-    <Accordion
-      TransitionProps={{ unmountOnExit: true }}
-      sx={rootSx}
-      onChange={() => handleRouteClick(idx)}
-      expanded={expanded}
-    >
-      <AccordionSummary sx={summaryRootSx}>
-        <ListItemText
-          primary={routes.map((selectedRoute, routeIdx) => {
-            const { routeId } = selectedRoute;
-            const { route, serviceType } = routeList[routeId];
+  const onSeq = firstLeg
+    ? Math.min(
+        firstLeg.off - 1,
+        Math.max(firstLeg.on, firstLeg.on + (stopOverrides[firstLeg.key] ?? 0))
+      )
+    : 0;
 
-            return (
-              <span key={`search-${idx}-${routeIdx}`}>
-                <RouteNo routeNo={route} />
-                {parseInt(serviceType, 10) >= 2 && (
-                  <Typography variant="caption">{t("特別班")}</Typography>
-                )}
-              </span>
-            );
-          })}
-          secondary={getStopString(routes)}
-          sx={listItemTextSx}
-        />
-      </AccordionSummary>
-      <AccordionDetails sx={detailsSx}>
-        {routes.map((selectedRoute, routeIdx) => (
-          <TimeReport
-            key={`timereport-${idx}-${routeIdx}`}
-            routeId={selectedRoute.routeId.toUpperCase()}
-            seq={selectedRoute.on + (stopIdx ? stopIdx[routeIdx] : 0)}
-            containerSx={timeReportSx}
-            showStopName={true}
-          />
-        ))}
-      </AccordionDetails>
-    </Accordion>
+  const etaRouteKey =
+    firstLeg && isOnline && isActive && fetchLiveEta && !isFutureDeparture
+      ? `${firstLeg.routeId.toUpperCase()}/${onSeq}`
+      : "";
+
+  // Lazily fetch ETA only for visible top active rows when leaving now
+  const etas = useEtas(etaRouteKey, !etaRouteKey);
+
+  const nextWaitMin = useMemo(() => {
+    if (isFutureDeparture || !etas || etas.length === 0) return null;
+    const valid = etas.find((e) => e.eta);
+    if (!valid || !valid.eta) return null;
+    const diff = Math.round(
+      (new Date(valid.eta).getTime() - Date.now()) / 60000
+    );
+    return Number.isFinite(diff) ? Math.max(0, diff) : null;
+  }, [isFutureDeparture, etas]);
+
+  const fromStopName = useMemo(() => {
+    if (!firstLeg) return "";
+    const route = routeList[firstLeg.routeId];
+    if (!route) return "";
+    const stops = getRouteStopsForCompany(route.stops, firstLeg.co);
+    const sid = stops[onSeq];
+    return sid && stopList[sid] ? stopList[sid].name[language] : "";
+  }, [firstLeg, onSeq, routeList, stopList, language]);
+
+  const timeSpan = useMemo(() => {
+    if (!isActive) return t("非服務時間路線");
+    const base = baseTimestamp ?? Date.now();
+    const depart = new Date(
+      base + (nextWaitMin !== null ? nextWaitMin * 60000 : 0)
+    );
+    const arrive = new Date(base + itinerary.estTotalMin * 60000);
+    return `${formatClockTime(depart)} – ${formatClockTime(arrive)}`;
+  }, [isActive, baseTimestamp, nextWaitMin, itinerary.estTotalMin, t]);
+
+  const totalWalkMin = useMemo(
+    () =>
+      itinerary.legs.reduce(
+        (sum, leg) => (leg.type === "walk" ? sum + leg.estMin : sum),
+        0
+      ),
+    [itinerary.legs]
+  );
+
+  const fareText = formatFare(itinerary.totalFare);
+  const transferLabel =
+    itinerary.transfers === 0
+      ? t("直達")
+      : `${itinerary.transfers} ${t("轉車")}`;
+
+  return (
+    <ButtonBase
+      onClick={() => onSelect(itinerary.id)}
+      sx={rowSx(selected, isActive)}
+      focusRipple
+    >
+      <Box sx={topLineSx}>
+        <RouteBadgeChain legs={itinerary.legs} />
+        <Typography component="span" sx={durationSx}>
+          {itinerary.estTotalMin} {t("分鐘")}
+        </Typography>
+      </Box>
+
+      <Box sx={midLineSx}>
+        <Box sx={etaLineSx}>
+          {!isActive ? (
+            <Typography component="span" sx={mutedTextSx}>
+              {t("未有班次資料")}
+            </Typography>
+          ) : !isOnline ? (
+            <Typography component="span" sx={mutedTextSx}>
+              {transferLabel}
+            </Typography>
+          ) : nextWaitMin !== null ? (
+            <>
+              <Typography component="span" sx={etaHighlightSx}>
+                {nextWaitMin < 1
+                  ? t("即將抵達")
+                  : `${nextWaitMin} ${t("分鐘")}`}
+              </Typography>
+              <Typography component="span" sx={mutedTextSx}>
+                {" "}
+                · {transferLabel}
+              </Typography>
+            </>
+          ) : (
+            <Typography component="span" sx={mutedTextSx}>
+              {transferLabel}
+            </Typography>
+          )}
+        </Box>
+        <Typography component="span" sx={spanSx}>
+          {timeSpan}
+        </Typography>
+      </Box>
+
+      <Box sx={bottomLineSx}>
+        <Typography component="span" sx={fromSx}>
+          {fromStopName}
+          {fromStopName ? " · " : ""}
+          {t("步行")} {totalWalkMin} {t("分鐘")}
+        </Typography>
+        {fareText && (
+          <Typography component="span" sx={fareSx}>
+            {fareText}
+          </Typography>
+        )}
+      </Box>
+    </ButtonBase>
   );
 };
 
 export default SearchResultList;
 
-const rootSx: SxProps<Theme> = {
-  border: "1px solid rgba(0, 0, 0, .125)",
-  boxShadow: "none",
-  "&:not(:last-child)": {
-    borderBottom: 0,
-  },
-  "&:before": {
-    display: "none",
-  },
-  "&.Mui-expanded": {
-    margin: "auto",
-  },
-};
-
-const summaryRootSx: SxProps<Theme> = {
-  backgroundColor: (theme) =>
-    theme.palette.mode === "dark"
-      ? theme.palette.background.default
-      : "rgba(0, 0, 0, .03)",
-  borderBottom: "1px solid rgba(0, 0, 0, .125)",
-  marginBottom: -1,
-  minHeight: 44,
-  "&.Mui-expanded": {
-    minHeight: 44,
-  },
-  "& .MuiAccordionSummary-content": {
-    margin: "8px 0",
-    flexDirection: "column",
-    [`&.Mui-expanded`]: {
-      margin: "8px 0",
-    },
-  },
-};
-
-const detailsSx: SxProps<Theme> = {
-  px: (theme) => theme.spacing(2),
-  py: (theme) => theme.spacing(1),
+const rowSx = (selected: boolean, isActive: boolean): SxProps<Theme> => ({
+  width: "100%",
   display: "flex",
-};
-
-const timeReportSx: SxProps<Theme> = {
-  width: "50%",
-};
-
-const listItemTextSx: SxProps<Theme> = {
-  "& .MuiListItemText-primary > span": {
-    width: "50%",
-    display: "inline-block",
-    "& > span": {
-      fontSize: "0.6rem",
-      marginLeft: "8px",
-    },
+  flexDirection: "column",
+  alignItems: "stretch",
+  textAlign: "left",
+  px: 2,
+  py: 1.5,
+  gap: 0.6,
+  opacity: isActive ? 1 : 0.68,
+  borderBottomWidth: "1px",
+  borderBottomStyle: "solid",
+  borderBottomColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
+  backgroundColor: (t) => {
+    if (selected) {
+      return t.palette.mode === "dark" ? "#1b1b1b" : "#f8fafc";
+    }
+    return t.palette.mode === "dark" ? "#141414" : "#ffffff";
   },
+  "&:hover": {
+    backgroundColor: (t) => (t.palette.mode === "dark" ? "#1f1f1f" : "#f5f5f5"),
+  },
+});
+
+const topLineSx: SxProps<Theme> = {
+  display: "flex",
+  alignItems: "flex-start",
+  justifyContent: "space-between",
+  gap: 1.5,
+};
+
+const durationSx: SxProps<Theme> = {
+  fontSize: "0.95rem",
+  fontWeight: 600,
+  lineHeight: 1.25,
+  whiteSpace: "nowrap",
+  fontVariantNumeric: "tabular-nums",
+  color: "text.primary",
+  flexShrink: 0,
+};
+
+const midLineSx: SxProps<Theme> = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 1,
+};
+
+const etaLineSx: SxProps<Theme> = {
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+};
+
+const etaHighlightSx: SxProps<Theme> = {
+  fontSize: "0.8rem",
+  fontWeight: 600,
+  color: (t) => t.palette.warning.main,
+  fontVariantNumeric: "tabular-nums",
+};
+
+const mutedTextSx: SxProps<Theme> = {
+  fontSize: "0.8rem",
+  color: "text.secondary",
+};
+
+const spanSx: SxProps<Theme> = {
+  fontSize: "0.75rem",
+  color: "text.secondary",
+  whiteSpace: "nowrap",
+  fontVariantNumeric: "tabular-nums",
+  flexShrink: 0,
+};
+
+const bottomLineSx: SxProps<Theme> = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 1,
+};
+
+const fromSx: SxProps<Theme> = {
+  fontSize: "0.75rem",
+  color: "text.secondary",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  minWidth: 0,
+};
+
+const fareSx: SxProps<Theme> = {
+  fontSize: "0.75rem",
+  fontWeight: 600,
+  color: "text.primary",
+  fontVariantNumeric: "tabular-nums",
+  flexShrink: 0,
 };

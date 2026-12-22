@@ -4,15 +4,23 @@ import MyLocationIcon from "@mui/icons-material/MyLocation";
 
 interface CenterControlProps {
   onClick: MouseEventHandler<HTMLDivElement>;
+  sx?: Record<string, unknown>;
 }
 
 /**
  * "Recentre on my location" button. Rendered as an absolutely-
  * positioned overlay inside `<BaseMap>`.
  */
-const CenterControl = ({ onClick }: CenterControlProps) => {
+const CenterControl = ({ onClick, sx }: CenterControlProps) => {
   return (
-    <Box sx={centerControlSx} onClick={onClick}>
+    <Box
+      sx={
+        sx
+          ? ({ ...centerControlSx, ...sx } as SxProps<Theme>)
+          : centerControlSx
+      }
+      onClick={onClick}
+    >
       <MyLocationIcon className="map-centralControl" />
     </Box>
   );

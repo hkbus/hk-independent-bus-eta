@@ -1,0 +1,458 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  Box,
+  ButtonBase,
+  Dialog,
+  SxProps,
+  Tab,
+  Tabs,
+  Theme,
+  Typography,
+} from "@mui/material";
+import useLanguage from "../../hooks/useTranslation";
+import { LeaveTime, LeaveTimeMode, formatClockTime, formatIsoDate } from "./types";
+
+interface LeaveTimePickerDialogProps {
+  open: boolean;
+  value: LeaveTime;
+  onClose: () => void;
+  onConfirm: (next: LeaveTime) => void;
+}
+
+const ITEM_HEIGHT = 40;
+const VISIBLE_COUNT = 7;
+const PICKER_HEIGHT = ITEM_HEIGHT * VISIBLE_COUNT;
+const SPACER_HEIGHT = ITEM_HEIGHT * Math.floor(VISIBLE_COUNT / 2);
+
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, "0"));
+
+interface WheelColumnProps {
+  items: Array<{ value: string; label: string }>;
+  selectedValue: string;
+  onSelect: (value: string) => void;
+  align?: "left" | "center" | "right";
+  width?: number | string;
+}
+
+const WheelColumn = ({
+  items,
+  selectedValue,
+  onSelect,
+  align = "center",
+  width,
+}: WheelColumnProps) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const scrollTimer = useRef<number | null>(null);
+  const isProgrammatic = useRef(false);
+
+  const selectedIndex = Math.max(
+    0,
+    items.findIndex((it) => it.value === selectedValue)
+  );
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const targetTop = selectedIndex * ITEM_HEIGHT;
+    if (Math.abs(el.scrollTop - targetTop) > 1) {
+      isProgrammatic.current = true;
+      el.scrollTop = targetTop;
+      window.setTimeout(() => {
+        isProgrammatic.current = false;
+      }, 60);
+    }
+  }, [selectedIndex, items.length]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimer.current !== null) {
+        window.clearTimeout(scrollTimer.current);
+      }
+    };
+  }, []);
+
+  const handleScroll = () => {
+    if (isProgrammatic.current) return;
+    if (scrollTimer.current !== null) {
+      window.clearTimeout(scrollTimer.current);
+    }
+    scrollTimer.current = window.setTimeout(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      const idx = Math.max(
+        0,
+        Math.min(items.length - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
+      );
+      if (items[idx] && items[idx].value !== selectedValue) {
+        onSelect(items[idx].value);
+      }
+    }, 60);
+  };
+
+  return (
+    <Box
+      ref={containerRef}
+      onScroll={handleScroll}
+      sx={{
+        ...wheelColSx,
+        width: width ?? "auto",
+      }}
+    >
+      <Box sx={{ height: SPACER_HEIGHT, flexShrink: 0 }} />
+      {items.map((item, idx) => {
+        const dist = Math.abs(idx - selectedIndex);
+        const opacity =
+          dist === 0 ? 1 : dist === 1 ? 0.62 : dist === 2 ? 0.42 : dist === 3 ? 0.25 : 0.14;
+        const scale = dist === 0 ? 1 : dist === 1 ? 0.94 : dist === 2 ? 0.88 : 0.82;
+        return (
+          <Box
+            key={item.value}
+            onClick={() => {
+              onSelect(item.value);
+              containerRef.current?.scrollTo({
+                top: idx * ITEM_HEIGHT,
+                behavior: "smooth",
+              });
+            }}
+            sx={{
+              ...wheelItemSx,
+              justifyContent:
+                align === "right"
+                  ? "flex-end"
+                  : align === "left"
+                    ? "flex-start"
+                    : "center",
+              opacity,
+              transform: `scale(${scale})`,
+              fontWeight: dist === 0 ? 500 : 400,
+              color: "text.primary",
+            }}
+          >
+            {item.label}
+          </Box>
+        );
+      })}
+      <Box sx={{ height: SPACER_HEIGHT, flexShrink: 0 }} />
+    </Box>
+  );
+};
+
+const LeaveTimePickerDialog = ({
+  open,
+  value,
+  onClose,
+  onConfirm,
+}: LeaveTimePickerDialogProps) => {
+  const { t } = useTranslation();
+  const language = useLanguage();
+
+  const [tab, setTab] = useState<LeaveTimeMode>(
+    value.mode === "now" ? "leave" : value.mode
+  );
+  const [dateStr, setDateStr] = useState<string>(value.date);
+  const [hourStr, setHourStr] = useState<string>(value.time.split(":")[0] || "12");
+  const [minStr, setMinStr] = useState<string>(value.time.split(":")[1] || "00");
+
+  useEffect(() => {
+    if (!open) return;
+    const now = new Date();
+    const fallbackTime = formatClockTime(now);
+    const tStr = value.time || fallbackTime;
+    const [hh, mm] = tStr.split(":");
+    setTab(value.mode === "now" ? "leave" : value.mode);
+    setDateStr(value.date || formatIsoDate(now));
+    setHourStr(hh || fallbackTime.split(":")[0]);
+    setMinStr(mm || fallbackTime.split(":")[1]);
+  }, [open, value]);
+
+  const dayItems = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayIso = formatIsoDate(today);
+    const list: Array<{ value: string; label: string }> = [];
+
+    for (let offset = -3; offset <= 14; offset++) {
+      const d = new Date(today);
+      d.setDate(today.getDate() + offset);
+      const iso = formatIsoDate(d);
+      let label: string;
+      if (iso === todayIso) {
+        label = t("今日");
+      } else if (language === "zh") {
+        label = `${d.getMonth() + 1}月${d.getDate()}日 (${t(`weekday-${d.getDay()}`)})`;
+      } else {
+        label = d.toLocaleDateString("en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        });
+      }
+      list.push({ value: iso, label });
+    }
+    return list;
+  }, [language, t]);
+
+  const hourItems = useMemo(() => HOURS.map((h) => ({ value: h, label: h })), []);
+  const minItems = useMemo(() => MINUTES.map((m) => ({ value: m, label: m })), []);
+
+  const showTimeWheels = tab === "leave" || tab === "arrive";
+  const showDateWheel = showTimeWheels || tab === "last";
+
+  const handleDone = () => {
+    if (tab === "now") {
+      const now = new Date();
+      onConfirm({
+        mode: "now",
+        date: formatIsoDate(now),
+        time: formatClockTime(now),
+      });
+    } else if (tab === "last") {
+      onConfirm({
+        mode: "last",
+        date: dateStr,
+        time: "23:30",
+      });
+    } else {
+      onConfirm({
+        mode: tab,
+        date: dateStr,
+        time: `${hourStr}:${minStr}`,
+      });
+    }
+    onClose();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      fullWidth
+      maxWidth="xs"
+      PaperProps={{ sx: dialogPaperSx }}
+    >
+      {/* Top tab bar: Now | Leave | Arrive | Last */}
+      <Tabs
+        value={tab}
+        onChange={(_, next: LeaveTimeMode) => setTab(next)}
+        variant="fullWidth"
+        sx={tabsSx}
+      >
+        <Tab value="now" label={t("現在")} sx={tabSx} />
+        <Tab value="leave" label={t("出發")} sx={tabSx} />
+        <Tab value="arrive" label={t("到達")} sx={tabSx} />
+        <Tab value="last" label={t("尾班車")} sx={tabSx} />
+      </Tabs>
+
+      {tab === "last" && (
+        <Typography
+          sx={{
+            px: 2,
+            pt: 1.25,
+            fontSize: "0.78rem",
+            color: "text.secondary",
+            textAlign: "center",
+          }}
+        >
+          {t("尾班車提示")}
+        </Typography>
+      )}
+
+      {/* Wheel picker area */}
+      <Box sx={pickerWrapSx}>
+        {showDateWheel ? (
+          <>
+            {/* Rounded center highlight pill across wheel columns */}
+            <Box sx={centerPillSx} aria-hidden="true" />
+            <Box sx={wheelsRowSx}>
+              <WheelColumn
+                items={dayItems}
+                selectedValue={dateStr}
+                onSelect={setDateStr}
+                align={showTimeWheels ? "right" : "center"}
+                width={showTimeWheels ? "46%" : "100%"}
+              />
+              {showTimeWheels && (
+                <>
+                  <WheelColumn
+                    items={hourItems}
+                    selectedValue={hourStr}
+                    onSelect={setHourStr}
+                    align="center"
+                    width="22%"
+                  />
+                  <WheelColumn
+                    items={minItems}
+                    selectedValue={minStr}
+                    onSelect={setMinStr}
+                    align="center"
+                    width="22%"
+                  />
+                </>
+              )}
+            </Box>
+          </>
+        ) : (
+          <Box sx={placeholderPanelSx}>
+            <Typography sx={{ fontSize: "0.95rem", color: "text.secondary" }}>
+              {`${t("立即出發")} (${formatClockTime(new Date())})`}
+            </Typography>
+          </Box>
+        )}
+      </Box>
+
+      {/* Bottom split Cancel | Done buttons */}
+      <Box sx={footerSx}>
+        <ButtonBase onClick={onClose} sx={cancelBtnSx}>
+          {t("取消")}
+        </ButtonBase>
+        <Box sx={footerDividerSx} aria-hidden="true" />
+        <ButtonBase onClick={handleDone} sx={doneBtnSx}>
+          {t("確定")}
+        </ButtonBase>
+      </Box>
+    </Dialog>
+  );
+};
+
+export default LeaveTimePickerDialog;
+
+const dialogPaperSx: SxProps<Theme> = {
+  m: 0,
+  position: "fixed",
+  bottom: 0,
+  left: "50%",
+  transform: "translateX(-50%)",
+  width: "100%",
+  maxWidth: 444,
+  borderTopLeftRadius: "16px",
+  borderTopRightRadius: "16px",
+  borderBottomLeftRadius: 0,
+  borderBottomRightRadius: 0,
+  overflow: "hidden",
+  backgroundColor: (t) => (t.palette.mode === "dark" ? "#141414" : "#ffffff"),
+  color: "text.primary",
+  backgroundImage: "none",
+};
+
+const tabsSx: SxProps<Theme> = {
+  minHeight: 48,
+  borderBottomWidth: "1px",
+  borderBottomStyle: "solid",
+  borderBottomColor: (t) =>
+    t.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)",
+  "& .MuiTabs-indicator": {
+    height: 3,
+    backgroundColor: (t) =>
+      t.palette.mode === "dark" ? t.palette.primary.main : "#1b6bc5",
+  },
+};
+
+const tabSx: SxProps<Theme> = {
+  minHeight: 48,
+  textTransform: "none",
+  fontSize: "0.9rem",
+  fontWeight: 500,
+  color: "text.secondary",
+  "&.Mui-selected": {
+    color: (t) =>
+      t.palette.mode === "dark" ? t.palette.primary.main : "#1b6bc5",
+    fontWeight: 600,
+  },
+};
+
+const pickerWrapSx: SxProps<Theme> = {
+  position: "relative",
+  height: PICKER_HEIGHT,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  px: 1.5,
+  overflow: "hidden",
+};
+
+const centerPillSx: SxProps<Theme> = {
+  position: "absolute",
+  left: 12,
+  right: 12,
+  top: "50%",
+  height: ITEM_HEIGHT + 4,
+  transform: "translateY(-50%)",
+  borderRadius: "999px",
+  backgroundColor: (t) =>
+    t.palette.mode === "dark" ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.06)",
+  pointerEvents: "none",
+};
+
+const wheelsRowSx: SxProps<Theme> = {
+  position: "relative",
+  zIndex: 1,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "100%",
+  height: "100%",
+  maskImage:
+    "linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%)",
+  WebkitMaskImage:
+    "linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%)",
+};
+
+const wheelColSx: SxProps<Theme> = {
+  height: PICKER_HEIGHT,
+  overflowY: "auto",
+  scrollSnapType: "y mandatory",
+  scrollbarWidth: "none",
+  "&::-webkit-scrollbar": { display: "none" },
+  WebkitOverflowScrolling: "touch",
+  px: 0.75,
+};
+
+const wheelItemSx: SxProps<Theme> = {
+  height: ITEM_HEIGHT,
+  flexShrink: 0,
+  display: "flex",
+  alignItems: "center",
+  scrollSnapAlign: "center",
+  fontSize: "1.18rem",
+  fontVariantNumeric: "tabular-nums",
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  userSelect: "none",
+  transition: "opacity 120ms ease, transform 120ms ease",
+};
+
+const placeholderPanelSx: SxProps<Theme> = {
+  px: 3,
+  textAlign: "center",
+};
+
+const footerSx: SxProps<Theme> = {
+  display: "grid",
+  gridTemplateColumns: "1fr 1px 1fr",
+  height: 54,
+  borderTopWidth: "1px",
+  borderTopStyle: "solid",
+  borderTopColor: (t) =>
+    t.palette.mode === "dark" ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.1)",
+};
+
+const footerDividerSx: SxProps<Theme> = {
+  height: "100%",
+  backgroundColor: (t) =>
+    t.palette.mode === "dark" ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.1)",
+};
+
+const cancelBtnSx: SxProps<Theme> = {
+  fontSize: "0.95rem",
+  fontWeight: 500,
+  color: "text.primary",
+};
+
+const doneBtnSx: SxProps<Theme> = {
+  fontSize: "0.95rem",
+  fontWeight: 600,
+  color: (t) =>
+    t.palette.mode === "dark" ? t.palette.primary.main : "#1b6bc5",
+};

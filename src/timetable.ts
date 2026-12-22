@@ -35,11 +35,12 @@ export const isRouteAvaliable = (
   routeNo: string,
   freq: Freq | null,
   isHoliday: boolean,
-  serviceDayMap: EtaDb["serviceDayMap"]
+  serviceDayMap: EtaDb["serviceDayMap"],
+  refDate?: Date
 ): boolean => {
   if (!freq) return true;
   let isAvailable = false;
-  let now = new Date();
+  let now = refDate ? new Date(refDate.getTime()) : new Date();
   now.setTime(now.getTime() + 8 * 60 * 60 * 1000);
   let currentWts = getWeeklyTimestamp(
     isHoliday ? 0 : now.getUTCDay(),

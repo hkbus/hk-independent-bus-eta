@@ -1,0 +1,593 @@
+import { useContext, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link as RouterLink } from "react-router-dom";
+import { Box, ButtonBase, Link, SxProps, Theme, Typography } from "@mui/material";
+import { grey } from "@mui/material/colors";
+import {
+  DirectionsWalk as WalkIcon,
+  KeyboardArrowDown as ArrowDownIcon,
+  KeyboardArrowUp as ArrowUpIcon,
+  Place as PlaceIcon,
+  OpenInNew as OpenInNewIcon,
+} from "@mui/icons-material";
+import type { Company, Location } from "hk-bus-eta";
+import DbContext from "../../context/DbContext";
+import AppContext from "../../context/AppContext";
+import useLanguage from "../../hooks/useTranslation";
+import useOnline from "../../hooks/useOnline";
+import { useEtas } from "../../hooks/useEtas";
+import { getLineColor } from "../../utils";
+import RouteBadgeChain from "./RouteBadgeChain";
+import {
+  SearchItinerary,
+  formatClockTime,
+  formatFare,
+  getBadgeTextColor,
+  getReadableLineColor,
+  getRouteStopsForCompany,
+} from "./types";
+
+interface SearchDetailSheetProps {
+  itinerary: SearchItinerary;
+  startLocation: Location;
+  endLocation: Location;
+  startLabel: string;
+  endLabel: string;
+  stopOverrides: Record<string, number>;
+  baseTimestamp?: number;
+  hideHeader?: boolean;
+}
+
+const SearchDetailSheet = ({
+  itinerary,
+  startLocation,
+  endLocation,
+  startLabel,
+  endLabel,
+  stopOverrides,
+  baseTimestamp,
+  hideHeader = false,
+}: SearchDetailSheetProps) => {
+  const {
+    db: { routeList, stopList },
+  } = useContext(DbContext);
+  const { openUrl } = useContext(AppContext);
+  const { t } = useTranslation();
+  const language = useLanguage();
+  const [expandedLegs, setExpandedLegs] = useState<Record<string, boolean>>({});
+
+  // Build cumulative clock schedule from selected departure time
+  const legTimes = useMemo(() => {
+    let cursor = baseTimestamp ?? Date.now();
+    return itinerary.legs.map((leg) => {
+      const start = new Date(cursor);
+      const dur = leg.type === "walk" ? leg.estMin : leg.estRideMin;
+      cursor += dur * 60000;
+      const end = new Date(cursor);
+      if (leg.type === "transit") cursor += 1 * 60000; // brief alight buffer
+      return { start: formatClockTime(start), end: formatClockTime(end) };
+    });
+  }, [itinerary.legs, baseTimestamp]);
+
+  const fareText = formatFare(itinerary.totalFare);
+  const firstTime = legTimes[0]?.start ?? "";
+  const lastTime = legTimes[legTimes.length - 1]?.end ?? "";
+
+  const googleUrl = `https://www.google.com/maps/dir/?api=1&origin=${startLocation.lat},${startLocation.lng}&destination=${endLocation.lat},${endLocation.lng}&travelmode=transit`;
+  const appleUrl = `https://maps.apple.com/?saddr=${startLocation.lat},${startLocation.lng}&daddr=${endLocation.lat},${endLocation.lng}&dirflg=r`;
+
+  return (
+    <Box sx={rootSx}>
+      {/* Summary header */}
+      {!hideHeader && (
+        <Box sx={headerSx}>
+          <Box sx={headerTopSx}>
+            <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
+              <Typography component="h2" sx={bigDurationSx}>
+                {itinerary.estTotalMin} {t("分鐘")}
+              </Typography>
+              <Typography component="span" sx={spanSx}>
+                {firstTime} – {lastTime}
+              </Typography>
+            </Box>
+            {fareText && (
+              <Typography component="span" sx={headerFareSx}>
+                {fareText}
+              </Typography>
+            )}
+          </Box>
+          <RouteBadgeChain legs={itinerary.legs} />
+        </Box>
+      )}
+
+      {/* Step timeline */}
+      <Box sx={timelineSx}>
+        {itinerary.legs.map((leg, idx) => {
+          const times = legTimes[idx];
+          if (leg.type === "walk") {
+            const isFirst = idx === 0;
+            const isLast = idx === itinerary.legs.length - 1;
+            const walkDetail = (
+              <Box
+                sx={{
+                  ...walkInfoSx,
+                  color: leg.warn ? "#b45309" : "text.secondary",
+                }}
+              >
+                <WalkIcon sx={{ fontSize: 15 }} />
+                <span>
+                  {t("步行約")} {leg.estMin} {t("分鐘")}（{leg.distanceMeters}m）
+                  {leg.warn ? ` · ${t("直線距離較長")}` : ""}
+                </span>
+              </Box>
+            );
+
+            if (isLast) {
+              return (
+                <Box key={`walk-${idx}`}>
+                  {/* Walking segment after the last transit stop */}
+                  {leg.distanceMeters > 0 && (
+                    <Box sx={stepRowSx}>
+                      <Box />
+                      <Box sx={spineColSx}>
+                        <Box sx={{ ...dottedLineSx, minHeight: 24 }} />
+                      </Box>
+                      <Box sx={{ pb: 1.5, minWidth: 0 }}>{walkDetail}</Box>
+                    </Box>
+                  )}
+                  {/* Final destination pin */}
+                  <Box sx={stepRowSx}>
+                    <Typography component="span" sx={timeGutterSx}>
+                      {times.end}
+                    </Typography>
+                    <Box sx={spineColSx}>
+                      <PlaceIcon
+                        sx={{ fontSize: 18, color: "#ea4335", mt: "1px" }}
+                      />
+                    </Box>
+                    <Box sx={{ pb: 1, minWidth: 0 }}>
+                      <Typography sx={stopTitleSx}>{endLabel}</Typography>
+                    </Box>
+                  </Box>
+                </Box>
+              );
+            }
+
+            const title = isFirst
+              ? startLabel
+              : leg.distanceMeters < 100
+                ? t("站內轉乘")
+                : t("步行至下一站");
+
+            return (
+              <Box key={`walk-${idx}`} sx={stepRowSx}>
+                <Typography component="span" sx={timeGutterSx}>
+                  {times.start}
+                </Typography>
+                <Box sx={spineColSx}>
+                  <Box sx={walkDotSx(isFirst)} />
+                  <Box sx={dottedLineSx} />
+                </Box>
+                <Box sx={{ pb: 2.5, minWidth: 0 }}>
+                  <Typography sx={stopTitleSx}>{title}</Typography>
+                  {walkDetail}
+                </Box>
+              </Box>
+            );
+          }
+
+          const route = routeList[leg.routeId];
+          if (!route) return null;
+          const stops = getRouteStopsForCompany(route.stops, leg.co);
+          const onSeq = Math.min(
+            leg.off - 1,
+            Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
+          );
+          const offSeq = leg.off;
+          const intermediateIds = stops.slice(onSeq + 1, offSeq);
+          const onStopId = stops[onSeq];
+          const offStopId = stops[offSeq];
+          const onName = stopList[onStopId]?.name[language] ?? "";
+          const offName = stopList[offStopId]?.name[language] ?? "";
+          const companies = (route.co ?? [leg.co]) as Company[];
+          const lineColor = getReadableLineColor(
+            companies,
+            leg.route,
+            getLineColor(companies, leg.route)
+          );
+          const isOpen = !!expandedLegs[leg.key];
+
+          return (
+            <Box key={leg.key}>
+              <Box sx={stepRowSx}>
+                <Typography
+                  component="span"
+                  sx={{ ...timeGutterSx, fontWeight: 600, color: "text.primary" }}
+                >
+                  {times.start}
+                </Typography>
+                <Box sx={spineColSx}>
+                  <Box sx={transitDotSx(lineColor)} />
+                  <Box sx={{ ...solidLineSx, backgroundColor: lineColor }} />
+                </Box>
+                <Box sx={{ pb: 1.5, minWidth: 0 }}>
+                  <Box sx={stopHeaderSx}>
+                    <Typography sx={stopTitleSx}>{onName}</Typography>
+                    <Link
+                      component={RouterLink}
+                      to={`/${language}/route/${leg.routeId.toLowerCase()}/${onStopId},${onSeq}`}
+                      underline="none"
+                      sx={detailLinkSx}
+                    >
+                      {t("詳情")} ›
+                    </Link>
+                  </Box>
+
+                  <Box sx={{ mt: 0.75, display: "flex", flexDirection: "column", gap: 0.4 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                      <Box
+                        component="span"
+                        sx={{
+                          ...badgeSx,
+                          backgroundColor: lineColor,
+                          color: getBadgeTextColor(lineColor),
+                        }}
+                      >
+                        {leg.route}
+                      </Box>
+                      <Typography component="span" sx={{ fontSize: "0.8rem", fontWeight: 500 }}>
+                        {t("往")} {route.dest[language]}
+                      </Typography>
+                    </Box>
+                    <Typography component="span" sx={metaSx}>
+                      {companies.map((c) => t(c)).join("+")}
+                      {leg.fare !== null ? ` · ${formatFare(leg.fare)}` : ""}
+                    </Typography>
+                    <LegLiveEtas routeId={leg.routeId} seq={onSeq} />
+                  </Box>
+
+                  {intermediateIds.length > 0 ? (
+                    <Box sx={{ mt: 0.75 }}>
+                      <ButtonBase
+                        onClick={() =>
+                          setExpandedLegs((prev) => ({
+                            ...prev,
+                            [leg.key]: !prev[leg.key],
+                          }))
+                        }
+                        sx={stopsToggleSx}
+                      >
+                        <span>
+                          {t("乘搭")} {offSeq - onSeq} {t("個站")}（
+                          {leg.estRideMin} {t("分鐘")}）
+                        </span>
+                        {isOpen ? (
+                          <ArrowUpIcon sx={{ fontSize: 16 }} />
+                        ) : (
+                          <ArrowDownIcon sx={{ fontSize: 16 }} />
+                        )}
+                      </ButtonBase>
+                      {isOpen && (
+                        <Box component="ul" sx={stopsListSx}>
+                          {intermediateIds.map((sid, sIdx) => (
+                            <Box component="li" key={`${sid}-${sIdx}`}>
+                              {stopList[sid]?.name[language] ?? sid}
+                            </Box>
+                          ))}
+                        </Box>
+                      )}
+                    </Box>
+                  ) : (
+                    <Typography sx={{ ...metaSx, mt: 0.75 }}>
+                      {t("乘搭")} {Math.max(1, offSeq - onSeq)} {t("個站")}（
+                      {leg.estRideMin} {t("分鐘")}）
+                    </Typography>
+                  )}
+                </Box>
+              </Box>
+
+              {/* Alighting stop row */}
+              <Box sx={stepRowSx}>
+                <Typography component="span" sx={timeGutterSx}>
+                  {times.end}
+                </Typography>
+                <Box sx={spineColSx}>
+                  <Box sx={transitDotSx(lineColor)} />
+                  <Box sx={dottedLineSx} />
+                </Box>
+                <Typography sx={{ ...stopTitleSx, pb: 1.5 }}>{offName}</Typography>
+              </Box>
+            </Box>
+          );
+        })}
+
+        {/* Quiet external maps comparison footer */}
+        <Box sx={compareFooterSx}>
+          <Typography component="span" sx={metaSx}>
+            {t("比較其他地圖規劃")}
+          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+            <Link
+              component="button"
+              type="button"
+              onClick={() => openUrl(googleUrl)}
+              underline="none"
+              sx={compareLinkSx}
+            >
+              Google Maps
+              <OpenInNewIcon sx={{ fontSize: 13 }} />
+            </Link>
+            <Link
+              component="button"
+              type="button"
+              onClick={() => openUrl(appleUrl)}
+              underline="none"
+              sx={compareLinkSx}
+            >
+              Apple Maps
+              <OpenInNewIcon sx={{ fontSize: 13 }} />
+            </Link>
+          </Box>
+        </Box>
+      </Box>
+    </Box>
+  );
+};
+
+const LegLiveEtas = ({ routeId, seq }: { routeId: string; seq: number }) => {
+  const { t } = useTranslation();
+  const onlineStatus = useOnline();
+  const isOnline = onlineStatus === "online";
+  const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, !isOnline);
+
+  if (!isOnline) {
+    return (
+      <Typography component="span" sx={metaSx}>
+        {t("離線")}
+      </Typography>
+    );
+  }
+  if (etas === null) return null;
+
+  const valid = etas.filter((e) => e.eta).slice(0, 3);
+  if (valid.length === 0) {
+    return (
+      <Typography component="span" sx={metaSx}>
+        {t("即時預報")}：{t("未有班次資料")}
+      </Typography>
+    );
+  }
+
+  return (
+    <Typography component="div" sx={{ fontSize: "0.78rem", fontVariantNumeric: "tabular-nums" }}>
+      <Box component="span" sx={{ color: "text.secondary" }}>
+        {t("即時預報")}：
+      </Box>
+      {valid.map((e, idx) => {
+        const diff = Math.round(
+          (new Date(e.eta).getTime() - Date.now()) / 60000
+        );
+        const text =
+          diff < 1 ? t("即將抵達") : `${diff} ${t("分鐘")}`;
+        return (
+          <Box component="span" key={`${e.co}-${e.eta}-${idx}`}>
+            {idx > 0 && (
+              <Box component="span" sx={{ color: "text.secondary" }}>
+                {" · "}
+              </Box>
+            )}
+            <Box
+              component="span"
+              sx={{
+                fontWeight: idx === 0 ? 700 : 400,
+                color: (theme) =>
+                  idx === 0 ? theme.palette.warning.main : theme.palette.text.primary,
+                opacity: idx === 0 ? 1 : 0.85,
+              }}
+            >
+              {text}
+            </Box>
+          </Box>
+        );
+      })}
+    </Typography>
+  );
+};
+
+export default SearchDetailSheet;
+
+const rootSx: SxProps<Theme> = {
+  display: "flex",
+  flexDirection: "column",
+};
+
+const headerSx: SxProps<Theme> = {
+  px: 2,
+  pt: 0.5,
+  pb: 1.5,
+  borderBottomWidth: "1px",
+  borderBottomStyle: "solid",
+  borderBottomColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
+  display: "flex",
+  flexDirection: "column",
+  gap: 1,
+};
+
+const headerTopSx: SxProps<Theme> = {
+  display: "flex",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: 1,
+};
+
+const bigDurationSx: SxProps<Theme> = {
+  fontSize: "1.45rem",
+  fontWeight: 700,
+  lineHeight: 1.2,
+  fontVariantNumeric: "tabular-nums",
+};
+
+const headerFareSx: SxProps<Theme> = {
+  fontSize: "0.9rem",
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+};
+
+const spanSx: SxProps<Theme> = {
+  fontSize: "0.78rem",
+  color: "text.secondary",
+  fontVariantNumeric: "tabular-nums",
+};
+
+const timelineSx: SxProps<Theme> = {
+  px: 2,
+  py: 2,
+};
+
+const stepRowSx: SxProps<Theme> = {
+  display: "grid",
+  gridTemplateColumns: "42px 22px 1fr",
+  columnGap: "8px",
+};
+
+const timeGutterSx: SxProps<Theme> = {
+  fontSize: "0.75rem",
+  textAlign: "right",
+  color: "text.secondary",
+  fontVariantNumeric: "tabular-nums",
+  pt: "2px",
+};
+
+const spineColSx: SxProps<Theme> = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+};
+
+const walkDotSx = (isFirst: boolean): SxProps<Theme> => ({
+  width: 10,
+  height: 10,
+  borderRadius: "50%",
+  mt: "5px",
+  flexShrink: 0,
+  backgroundColor: isFirst ? "#1a73e8" : "background.paper",
+  border: isFirst ? "2px solid #1a73e8" : "2px solid #757575",
+});
+
+const transitDotSx = (color: string): SxProps<Theme> => ({
+  width: 12,
+  height: 12,
+  borderRadius: "50%",
+  mt: "4px",
+  flexShrink: 0,
+  backgroundColor: (t) => (t.palette.mode === "dark" ? "#141414" : "#ffffff"),
+  border: `3px solid ${color}`,
+});
+
+const solidLineSx: SxProps<Theme> = {
+  width: "5px",
+  flex: 1,
+  minHeight: 48,
+  my: "2px",
+  borderRadius: "999px",
+};
+
+const dottedLineSx: SxProps<Theme> = {
+  width: 0,
+  flex: 1,
+  minHeight: 18,
+  my: "3px",
+  borderLeft: "2px dotted #9e9e9e",
+};
+
+const stopHeaderSx: SxProps<Theme> = {
+  display: "flex",
+  alignItems: "flex-start",
+  justifyContent: "space-between",
+  gap: 1,
+};
+
+const stopTitleSx: SxProps<Theme> = {
+  fontSize: "0.9rem",
+  fontWeight: 600,
+  lineHeight: 1.35,
+  color: "text.primary",
+};
+
+const detailLinkSx: SxProps<Theme> = {
+  fontSize: "0.78rem",
+  fontWeight: 600,
+  color: (t) => t.palette.warning.main,
+  whiteSpace: "nowrap",
+  pt: "2px",
+  flexShrink: 0,
+};
+
+const badgeSx: SxProps<Theme> = {
+  px: "6px",
+  py: "2px",
+  borderRadius: "4px",
+  color: "#ffffff",
+  fontSize: "0.75rem",
+  fontWeight: 700,
+  lineHeight: 1.2,
+  whiteSpace: "nowrap",
+};
+
+const walkInfoSx: SxProps<Theme> = {
+  display: "flex",
+  alignItems: "center",
+  gap: "4px",
+  fontSize: "0.78rem",
+  mt: 0.4,
+};
+
+const metaSx: SxProps<Theme> = {
+  fontSize: "0.75rem",
+  color: "text.secondary",
+};
+
+const stopsToggleSx: SxProps<Theme> = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "2px",
+  fontSize: "0.78rem",
+  fontWeight: 500,
+  color: "text.secondary",
+  py: "2px",
+};
+
+const stopsListSx: SxProps<Theme> = {
+  m: 0,
+  mt: 0.5,
+  pl: 1.5,
+  display: "flex",
+  flexDirection: "column",
+  gap: 0.5,
+  fontSize: "0.78rem",
+  color: "text.secondary",
+  listStyle: "none",
+};
+
+const compareFooterSx: SxProps<Theme> = {
+  mt: 1.5,
+  pt: 1.5,
+  borderTopWidth: "1px",
+  borderTopStyle: "solid",
+  borderTopColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  flexWrap: "wrap",
+  gap: 1,
+};
+
+const compareLinkSx: SxProps<Theme> = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "3px",
+  fontSize: "0.78rem",
+  fontWeight: 600,
+  color: (t) => t.palette.warning.main,
+  cursor: "pointer",
+};

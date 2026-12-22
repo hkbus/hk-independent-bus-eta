@@ -1,147 +1,213 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
-import {
-  Marker,
-  Source,
-  Layer,
-  type ViewStateChangeEvent,
-} from "react-map-gl/maplibre";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Marker, Source, Layer } from "react-map-gl/maplibre";
 import type { Feature, FeatureCollection, LineString } from "geojson";
 import { Box, type SxProps, type Theme } from "@mui/material";
-import { Location as GeoLocation } from "hk-bus-eta";
+import type { Company, Location as GeoLocation } from "hk-bus-eta";
 import AppContext from "../../../context/AppContext";
 import DbContext from "../../../context/DbContext";
 import useLanguage from "../../../hooks/useTranslation";
-import { checkPosition } from "../../../utils";
-import { SearchRoute } from "../../../pages/RouteSearchPage";
+import { checkPosition, getLineColor } from "../../../utils";
 import BaseMap from "./BaseMap";
 import SelfCircle from "./SelfCircle";
 import CompassControl from "./CompassControl";
 import CenterControl from "./CenterControl";
 import { useImperativeMap } from "./useImperativeMap";
-
-/**
- * Map view for the route-search results screen.
- *
- * Renders, for each candidate route:
- *   • a colored line through the candidate's stops (one GeoJSON
- *     LineString per route since the segments form a contiguous path),
- *   • a clickable bus-stop marker at every stop, with active/passed
- *     state styling via the descendant CSS rules in `rootSx`,
- *   • start and end pin markers, plus dashed-green walking lines
- *     between every transit leg.
- *
- * Imperative flyTo / fitBounds is handled inside the `<MapEffects>`
- * child via `useImperativeMap`.
- */
+import {
+  SearchItinerary,
+  SearchTransitLeg,
+  getReadableLineColor,
+  getRouteStopsForCompany,
+} from "../../route-search/types";
 
 interface MapEffectsProps {
-  center: GeoLocation | null;
-  start: GeoLocation;
-  end: GeoLocation | null;
+  flyTarget: { loc: GeoLocation; seq: number; zoom?: number } | null;
+  boundsPoints: GeoLocation[];
+  fitKey: string;
+  bottomInset: number;
+  mapReady: number;
 }
 
-const MapEffects = ({ center, start, end }: MapEffectsProps) => {
+const getSafePadding = (canvasHeight: number, bottomInset: number) => {
+  const safeBottom = Math.max(0, Math.min(Math.max(0, canvasHeight - 100), bottomInset));
+  return { top: 0, right: 0, bottom: safeBottom, left: 0 };
+};
+
+const MapEffects = ({
+  flyTarget,
+  boundsPoints,
+  fitKey,
+  bottomInset,
+  mapReady,
+}: MapEffectsProps) => {
   const m = useImperativeMap();
+  const hasSyncedPadding = useRef(false);
+
+  // Sync MapLibre viewport padding to the area above the bottom sheet
   useEffect(() => {
-    if (!m.isReady()) return;
-    if (center) {
-      m.flyTo(center);
-    } else if (end) {
-      m.fitBounds([start, end], { padding: 40 });
+    const rawMap = m.getRawMap();
+    if (!rawMap) return;
+    const canvasHeight = rawMap.getContainer().clientHeight || 400;
+    const padding = getSafePadding(canvasHeight, bottomInset);
+    if (!hasSyncedPadding.current) {
+      hasSyncedPadding.current = true;
+      rawMap.setPadding(padding);
+    } else {
+      rawMap.easeTo({ padding, duration: 200 });
     }
-  }, [center, start, end, m]);
+  }, [m, bottomInset, mapReady]);
+
+  useEffect(() => {
+    const rawMap = m.getRawMap();
+    if (!rawMap || !flyTarget) return;
+    const canvasHeight = rawMap.getContainer().clientHeight || 400;
+    const padding = getSafePadding(canvasHeight, bottomInset);
+    rawMap.flyTo({
+      center: [flyTarget.loc.lng, flyTarget.loc.lat],
+      zoom: flyTarget.zoom ?? Math.max(rawMap.getZoom(), 15),
+      padding,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flyTarget, m, mapReady]);
+
+  useEffect(() => {
+    const rawMap = m.getRawMap();
+    if (!rawMap || boundsPoints.length === 0) return;
+
+    const valid = boundsPoints.filter(
+      (pt) =>
+        pt &&
+        typeof pt.lat === "number" &&
+        typeof pt.lng === "number" &&
+        Number.isFinite(pt.lat) &&
+        Number.isFinite(pt.lng)
+    );
+    if (valid.length === 0) return;
+
+    const canvasHeight = rawMap.getContainer().clientHeight || 400;
+    const { bottom: safeBottom } = getSafePadding(canvasHeight, bottomInset);
+
+    let minLat = valid[0].lat;
+    let maxLat = valid[0].lat;
+    let minLng = valid[0].lng;
+    let maxLng = valid[0].lng;
+    for (let i = 1; i < valid.length; i++) {
+      const { lat, lng } = valid[i];
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+    }
+
+    // Degenerate single point (or identical start/end) -> zoom smoothly inside visible area
+    if (Math.abs(maxLat - minLat) < 0.0005 && Math.abs(maxLng - minLng) < 0.0005) {
+      rawMap.flyTo({
+        center: [minLng, minLat],
+        zoom: 15,
+        padding: { top: 0, right: 0, bottom: safeBottom, left: 0 },
+      });
+      return;
+    }
+
+    const padTop = 36;
+    const maxFitBottom = Math.max(0, canvasHeight - padTop - 80);
+    const fitBottom = Math.min(maxFitBottom, safeBottom + 28);
+
+    // Always pass true [southWest, northEast] so MapLibre never wraps across the antimeridian
+    rawMap.fitBounds(
+      [
+        [minLng, minLat],
+        [maxLng, maxLat],
+      ],
+      {
+        padding: { top: padTop, bottom: fitBottom, left: 32, right: 32 },
+        maxZoom: 16,
+      }
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fitKey, m, mapReady]);
+
   return null;
 };
 
-const StartMarker = ({ start }: { start: GeoLocation }) => {
+const OriginDot = ({ start }: { start: GeoLocation | null }) => {
   if (!start) return null;
   return (
-    <Marker
-      longitude={start.lng}
-      latitude={start.lat}
-      anchor="bottom"
-      offset={[0, 5]}
-    >
-      <img
-        src={MARKER_ICON_URL}
-        className={`${classes.marker} start`}
-        style={{ width: 25, height: 41 }}
-        alt=""
-      />
+    <Marker longitude={start.lng} latitude={start.lat} anchor="center">
+      <Box sx={originDotSx} />
     </Marker>
   );
 };
 
-const EndMarker = ({ end }: { end: GeoLocation | null }) => {
+const DestinationPin = ({ end }: { end: GeoLocation | null }) => {
   if (!end) return null;
   return (
-    <Marker
-      longitude={end.lng}
-      latitude={end.lat}
-      anchor="bottom"
-      offset={[0, 5]}
-    >
-      <img
-        src={MARKER_ICON_URL}
-        className={`${classes.marker} end`}
-        style={{ width: 25, height: 41 }}
-        alt=""
-      />
+    <Marker longitude={end.lng} latitude={end.lat} anchor="center">
+      <Box sx={destPinSx} />
     </Marker>
   );
 };
 
-interface BusRouteProps {
-  route: SearchRoute;
+interface TransitLegLayerProps {
+  leg: SearchTransitLeg;
   lv: number;
-  stopIdx: number;
-  onMarkerClick: (routeId: string, offset: number) => void;
+  overrideOffset: number;
+  onStopClick: (legKey: string, offset: number) => void;
 }
 
-const BusRoute = ({
-  route: { routeId, on, off },
+const TransitLegLayer = ({
+  leg,
   lv,
-  stopIdx,
-  onMarkerClick,
-}: BusRouteProps) => {
+  overrideOffset,
+  onStopClick,
+}: TransitLegLayerProps) => {
   const {
     db: { routeList, stopList },
   } = useContext(DbContext);
+  const { colorMode } = useContext(AppContext);
   const language = useLanguage();
 
-  const stops = useMemo(
-    () =>
-      Object.values(routeList[routeId].stops)
-        .sort((a, b) => b.length - a.length)[0]
-        .slice(on, off + 1),
-    [routeList, routeId, on, off]
+  const route = routeList[leg.routeId];
+  const allStops = useMemo(
+    () => (route ? getRouteStopsForCompany(route.stops, leg.co) : []),
+    [route, leg.co]
   );
-  const routeNo = routeId.split("-")[0];
 
-  // One contiguous LineString through every stop on this leg.
+  const activeOnSeq = Math.min(
+    leg.off - 1,
+    Math.max(leg.on, leg.on + overrideOffset)
+  );
+
+  const visibleStops = useMemo(
+    () => allStops.slice(leg.on, leg.off + 1),
+    [allStops, leg.on, leg.off]
+  );
+
+  const companies = (route?.co ?? [leg.co]) as Company[];
+  const lineColor = getReadableLineColor(
+    companies,
+    leg.route,
+    getLineColor(companies, leg.route)
+  );
+
   const lineFeature = useMemo<Feature<LineString>>(
     () => ({
       type: "Feature",
       properties: {},
       geometry: {
         type: "LineString",
-        coordinates: stops.map((sid) => {
-          const { lng, lat } = stopList[sid].location;
-          return [lng, lat];
-        }),
+        coordinates: visibleStops
+          .map((sid) => stopList[sid]?.location)
+          .filter((loc): loc is GeoLocation => Boolean(loc))
+          .map((loc) => [loc.lng, loc.lat]),
       },
     }),
-    [stops, stopList]
+    [visibleStops, stopList]
   );
 
-  const lineColor = lv === 0 ? "#FF9090" : "#d0b708";
-  // IDs are stable across routeId changes — the BusRoute component
-  // is reused (keyed by `lv`/idx) when the user picks a different
-  // proposed route, so swapping IDs would force react-map-gl to
-  // remove the maplibre Source while its Layer still references it,
-  // which crashes. With stable IDs we only update `data` and `paint`.
-  const sourceId = `bus-route-line-${lv}`;
-  const layerId = `bus-route-line-layer-${lv}`;
+  // Stable IDs per leg slot prevent maplibre layer/source teardown crashes
+  const sourceId = `search-transit-line-${lv}`;
+  const layerId = `search-transit-line-layer-${lv}`;
+  const innerBg = colorMode === "dark" ? "#141414" : "#ffffff";
 
   return (
     <>
@@ -151,31 +217,54 @@ const BusRoute = ({
           type="line"
           paint={{
             "line-color": lineColor,
-            "line-width": 3,
+            "line-width": 4.5,
+            "line-opacity": 0.92,
           }}
           layout={{ "line-cap": "round", "line-join": "round" }}
         />
       </Source>
-      {stops.map((stopId, idx) => {
+      {visibleStops.map((stopId, idx) => {
         const stop = stopList[stopId];
-        const active = stopIdx === idx;
-        const passed = idx < stopIdx;
+        if (!stop?.location) return null;
+        const absSeq = leg.on + idx;
+        const isBoarding = absSeq === activeOnSeq;
+        const isAlighting = absSeq === leg.off;
+        const isPassed = absSeq < activeOnSeq;
+
+        // Show prominent dots for boarding/alighting; compact clickable dots in between
+        const size = isBoarding || isAlighting ? 14 : 9;
+        const border = isBoarding || isAlighting ? 3 : 2;
+        const bg = isBoarding ? lineColor : innerBg;
+        const stroke = isPassed ? "#9e9e9e" : lineColor;
+
         return (
           <Marker
-            key={`${stopId}-${idx}`}
+            key={`${leg.key}-${stopId}-${idx}`}
             longitude={stop.location.lng}
             latitude={stop.location.lat}
-            anchor="bottom"
-            offset={[0, 5]}
+            anchor="center"
           >
-            <img
-              src={MARKER_ICON_URL}
-              className={`${classes.marker} ${active ? classes.active : ""} ${
-                passed ? classes.passed : ""
-              } lv-${lv}`}
-              style={{ width: 25, height: 41, cursor: "pointer" }}
-              alt={`${idx}. ${routeNo} - ${stop.name[language]}`}
-              onClick={() => onMarkerClick(routeId, idx)}
+            <Box
+              component="button"
+              type="button"
+              aria-label={`${leg.route} - ${stop.name[language]}`}
+              onClick={() => {
+                if (absSeq < leg.off) {
+                  onStopClick(leg.key, idx);
+                }
+              }}
+              sx={{
+                width: size,
+                height: size,
+                borderRadius: "50%",
+                backgroundColor: bg,
+                border: `${border}px solid ${stroke}`,
+                boxShadow: "0 1px 4px rgba(0,0,0,0.28)",
+                p: 0,
+                cursor: absSeq < leg.off ? "pointer" : "default",
+                opacity: isPassed ? 0.6 : 1,
+                display: "block",
+              }}
             />
           </Marker>
         );
@@ -184,121 +273,212 @@ const BusRoute = ({
   );
 };
 
-interface WalklinesProps {
-  routes: SearchRoute[];
+interface WalkLinesProps {
+  itinerary: SearchItinerary | null;
   start: GeoLocation | null;
   end: GeoLocation | null;
+  stopOverrides: Record<string, number>;
 }
 
-const Walklines = ({ routes, start, end }: WalklinesProps) => {
+const WalkLines = ({
+  itinerary,
+  start,
+  end,
+  stopOverrides,
+}: WalkLinesProps) => {
   const {
     db: { routeList, stopList },
   } = useContext(DbContext);
+  const { colorMode } = useContext(AppContext);
 
   const data = useMemo<FeatureCollection | null>(() => {
-    if (!(start && end)) return null;
-
-    const points: GeoLocation[] = [start];
-    (routes || []).forEach(({ routeId, on, off }) => {
-      const stops = Object.values(routeList[routeId].stops).sort(
-        (a, b) => b.length - a.length
-      )[0];
-      points.push(stopList[stops[on]].location);
-      points.push(stopList[stops[off]].location);
-    });
-    points.push(end);
+    if (!start || !end) return null;
+    if (!itinerary) return null;
 
     const features: Feature<LineString>[] = [];
-    // Every consecutive pair (start→firstOn, firstOff→secondOn, …,
-    // lastOff→end) is one disconnected walking segment.
-    for (let i = 0; i < points.length / 2; ++i) {
-      const a = points[i * 2];
-      const b = points[i * 2 + 1];
-      if (!a || !b) continue;
+    const transitLegs = itinerary.legs.filter(
+      (l): l is SearchTransitLeg => l.type === "transit"
+    );
+    if (transitLegs.length === 0) return null;
+
+    const getLegLoc = (leg: SearchTransitLeg, seq: number): GeoLocation | null => {
+      const route = routeList[leg.routeId];
+      if (!route) return null;
+      const stops = getRouteStopsForCompany(route.stops, leg.co);
+      return stopList[stops[seq]]?.location ?? null;
+    };
+
+    const first = transitLegs[0];
+    const firstOn = Math.min(
+      first.off - 1,
+      Math.max(first.on, first.on + (stopOverrides[first.key] ?? 0))
+    );
+    const firstOnLoc = getLegLoc(first, firstOn);
+    if (firstOnLoc) {
       features.push({
         type: "Feature",
         properties: {},
         geometry: {
           type: "LineString",
           coordinates: [
-            [a.lng, a.lat],
-            [b.lng, b.lat],
+            [start.lng, start.lat],
+            [firstOnLoc.lng, firstOnLoc.lat],
           ],
         },
       });
     }
-    return { type: "FeatureCollection", features };
-  }, [routes, start, end, routeList, stopList]);
 
-  if (!data) return null;
+    for (let i = 0; i < transitLegs.length - 1; i++) {
+      const cur = transitLegs[i];
+      const next = transitLegs[i + 1];
+      const offLoc = getLegLoc(cur, cur.off);
+      const nextOn = Math.min(
+        next.off - 1,
+        Math.max(next.on, next.on + (stopOverrides[next.key] ?? 0))
+      );
+      const nextOnLoc = getLegLoc(next, nextOn);
+      if (offLoc && nextOnLoc) {
+        features.push({
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [offLoc.lng, offLoc.lat],
+              [nextOnLoc.lng, nextOnLoc.lat],
+            ],
+          },
+        });
+      }
+    }
+
+    const last = transitLegs[transitLegs.length - 1];
+    const lastOffLoc = getLegLoc(last, last.off);
+    if (lastOffLoc) {
+      features.push({
+        type: "Feature",
+        properties: {},
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [lastOffLoc.lng, lastOffLoc.lat],
+            [end.lng, end.lat],
+          ],
+        },
+      });
+    }
+
+    return { type: "FeatureCollection", features };
+  }, [itinerary, start, end, stopOverrides, routeList, stopList]);
+
+  if (!data || data.features.length === 0) return null;
 
   return (
-    <Source id="walk-lines" type="geojson" data={data}>
+    <Source id="search-walk-lines" type="geojson" data={data}>
       <Layer
-        id="walk-lines-layer"
+        id="search-walk-lines-layer"
         type="line"
         paint={{
-          "line-color": "green",
+          "line-color": colorMode === "dark" ? "#93c5fd" : "#1a73e8",
           "line-width": 3,
-          "line-dasharray": [2, 2],
+          "line-dasharray": [1.5, 2],
         }}
+        layout={{ "line-cap": "round" }}
       />
     </Source>
   );
 };
 
 interface SearchMapProps {
-  routes: SearchRoute[];
+  itinerary: SearchItinerary | null;
   start: GeoLocation;
   end: GeoLocation | null;
-  stopIdx: number[] | null;
-  onMarkerClick: (routeId: string, offset: number) => void;
+  stopOverrides: Record<string, number>;
+  onStopClick: (legKey: string, offset: number) => void;
+  /** Height in px covered by the bottom sheet so camera centers in the visible area. */
+  bottomInset?: number;
 }
 
 const SearchMap = ({
-  routes,
+  itinerary,
   start,
   end,
-  stopIdx,
-  onMarkerClick,
+  stopOverrides,
+  onStopClick,
+  bottomInset = 0,
 }: SearchMapProps) => {
+  const {
+    db: { routeList, stopList },
+  } = useContext(DbContext);
   const { geolocation, geoPermission, updateGeoPermission } =
     useContext(AppContext);
 
-  const [mapState, setMapState] = useState<{
-    center: GeoLocation | null;
-    isFollow: boolean;
-  }>({ center: null, isFollow: false });
-  const { center, isFollow } = mapState;
+  const [flyState, setFlyState] = useState<{
+    loc: GeoLocation;
+    seq: number;
+    zoom?: number;
+  } | null>(null);
+  const [isFollow, setIsFollow] = useState(false);
+  const [mapReady, setMapReady] = useState(0);
 
-  // Initial centre is computed once — `initialViewState` on `<Map>`
-  // is only consumed on the first render.
+  const transitLegs = useMemo(
+    () =>
+      itinerary
+        ? itinerary.legs.filter(
+            (l): l is SearchTransitLeg => l.type === "transit"
+          )
+        : [],
+    [itinerary]
+  );
+
+  const safeStart = checkPosition(start);
+
   const initialCenter = useMemo<GeoLocation>(() => {
-    if (start && end)
+    if (end) {
       return {
-        lat: (start.lat + end.lat) / 2,
-        lng: (start.lng + end.lng) / 2,
+        lat: (safeStart.lat + end.lat) / 2,
+        lng: (safeStart.lng + end.lng) / 2,
       };
-    return checkPosition(start);
-  }, [start, end]);
+    }
+    return safeStart;
+  }, [safeStart, end]);
 
-  const onDragEnd = useCallback((e: ViewStateChangeEvent) => {
-    const c = e.target.getCenter();
-    setMapState({ center: { lat: c.lat, lng: c.lng }, isFollow: false });
+  const boundsPoints = useMemo<GeoLocation[]>(() => {
+    if (!end) return [];
+    const pts: GeoLocation[] = [safeStart, end];
+    transitLegs.forEach((leg) => {
+      const route = routeList[leg.routeId];
+      if (!route) return;
+      const stops = getRouteStopsForCompany(route.stops, leg.co);
+      for (let i = leg.on; i <= leg.off; i++) {
+        const loc = stopList[stops[i]]?.location;
+        if (loc) pts.push(loc);
+      }
+    });
+    return pts;
+  }, [safeStart, end, transitLegs, routeList, stopList]);
+
+  const fitKey = `${safeStart.lat.toFixed(4)},${safeStart.lng.toFixed(4)}|${
+    end ? `${end.lat.toFixed(4)},${end.lng.toFixed(4)}` : "none"
+  }|${itinerary?.id ?? "none"}`;
+
+  const onDragEnd = useCallback(() => {
+    setIsFollow(false);
   }, []);
 
-  // When isFollow is true, snap the centre to the device geolocation
-  // whenever it changes (within the same render cycle).
+  const handleMapLoad = useCallback(() => {
+    setMapReady((n) => n + 1);
+  }, []);
+
   useEffect(() => {
-    if (!isFollow) return;
-    if (
-      !center ||
-      geolocation.current.lat !== center.lat ||
-      geolocation.current.lng !== center.lng
-    ) {
-      setMapState({ center: geolocation.current, isFollow: true });
-    }
-  }, [geolocation, center, isFollow]);
+    if (!isFollow || geoPermission !== "granted") return;
+    const g = checkPosition(geolocation.current);
+    setFlyState((prev) =>
+      prev && prev.loc.lat === g.lat && prev.loc.lng === g.lng
+        ? prev
+        : { loc: g, seq: (prev?.seq ?? 0) + 1 }
+    );
+  }, [geolocation, geoPermission, isFollow]);
 
   return (
     <Box sx={rootSx}>
@@ -306,42 +486,73 @@ const SearchMap = ({
         initialViewState={{
           longitude: initialCenter.lng,
           latitude: initialCenter.lat,
-          zoom: 16,
+          zoom: 15,
         }}
-        // scrollZoom enabled so trackpad pinch works on macOS (pinch is
-        // delivered as a wheel event with ctrlKey: true — disabling
-        // scrollZoom would also disable trackpad pinch). For
-        // wheel-scroll-only-on-ctrl behaviour, swap for
-        // `cooperativeGestures` instead.
+        onLoad={handleMapLoad}
         onDragEnd={onDragEnd}
         style={{ width: "100%", height: "100%" }}
       >
-        <MapEffects center={center} start={checkPosition(start)} end={end} />
-        {stopIdx !== null &&
-          (routes || []).map((route, idx) => (
-            <BusRoute
-              key={`route-${idx}`}
-              route={route}
-              lv={idx}
-              stopIdx={stopIdx[idx]}
-              onMarkerClick={onMarkerClick}
-            />
-          ))}
-        <Walklines routes={routes} start={start} end={end} />
-        <SelfCircle />
-        <StartMarker start={start} />
-        <EndMarker end={end} />
+        <MapEffects
+          flyTarget={flyState}
+          boundsPoints={boundsPoints}
+          fitKey={fitKey}
+          bottomInset={bottomInset}
+          mapReady={mapReady}
+        />
+        <WalkLines
+          itinerary={itinerary}
+          start={safeStart}
+          end={end}
+          stopOverrides={stopOverrides}
+        />
+        {transitLegs.map((leg, idx) => (
+          <TransitLegLayer
+            key={`slot-${idx}`}
+            lv={idx}
+            leg={leg}
+            overrideOffset={stopOverrides[leg.key] ?? 0}
+            onStopClick={onStopClick}
+          />
+        ))}
+        <OriginDot start={end ? safeStart : null} />
+        <DestinationPin end={end} />
+        <SelfCircle variant="dot" />
         <CenterControl
+          sx={{
+            top: 12,
+            right: 12,
+            bottom: "auto",
+            width: 38,
+            height: 38,
+            borderRadius: "50%",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.22)",
+          }}
           onClick={() => {
             if (geoPermission === "granted") {
-              setMapState({ center: geolocation.current, isFollow: true });
+              setIsFollow(true);
+              const g = checkPosition(geolocation.current);
+              setFlyState((prev) => ({
+                loc: g,
+                seq: (prev?.seq ?? 0) + 1,
+                zoom: 15,
+              }));
             } else if (geoPermission !== "denied") {
-              setMapState((prev) => ({ ...prev, isFollow: true }));
+              setIsFollow(true);
               updateGeoPermission("opening");
             }
           }}
         />
-        <CompassControl />
+        <CompassControl
+          sx={{
+            top: 58,
+            right: 12,
+            bottom: "auto",
+            width: 38,
+            height: 38,
+            borderRadius: "50%",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.22)",
+          }}
+        />
       </BaseMap>
     </Box>
   );
@@ -349,60 +560,39 @@ const SearchMap = ({
 
 export default SearchMap;
 
-// Standard blue map pin. Worth moving into /public later to drop
-// the external unpkg dependency.
-const MARKER_ICON_URL =
-  "https://unpkg.com/leaflet@1.0.1/dist/images/marker-icon-2x.png";
-
-const PREFIX = "map";
-
-const classes = {
-  mapContainer: `${PREFIX}-mapContainer`,
-  centralControl: `${PREFIX}-centralControl`,
-  marker: `${PREFIX}-marker`,
-  active: `${PREFIX}-active`,
-  passed: `${PREFIX}-passed`,
-};
-
-// Descendant selectors below match marker DOM nodes because
-// `<Marker>` mounts its children inside the map container, which is
-// itself inside this Box.
 const rootSx: SxProps<Theme> = {
-  height: "35vh",
+  width: "100%",
+  height: "100%",
   filter: (theme) =>
-    theme.palette.mode === "dark" ? "brightness(0.8)" : "none",
-  // Two layers of explicit 35vh (on the Box and on the inner map
-  // container) keeps the map sized correctly even under flex parents.
+    theme.palette.mode === "dark" ? "brightness(0.85)" : "none",
   "& .maplibregl-map": {
-    height: "35vh",
+    width: "100%",
+    height: "100%",
   },
-  [`& .${classes.marker}`]: {
-    width: "40px",
-    height: "40px",
-    zIndex: 618,
-    outline: "none",
-    "&.lv-1": {
-      filter: "hue-rotate(210deg) brightness(1.5)",
-    },
-    "&.start": {
-      filter: "hue-rotate(30deg)",
-    },
-    "&.end": {
-      filter: "hue-rotate(280deg)",
-    },
-  },
-  [`& .${classes.active}`]: {
-    animation: "blinker 2s cubic-bezier(0,1.5,1,1.5) infinite",
-  },
-  [`& .${classes.passed}`]: {
-    filter: "grayscale(100%)",
-  },
-  [`& .self-center`]: {
-    backgroundImage: "url(/img/self.svg)",
+  "& .self-center": {
+    backgroundImage: `url(${import.meta.env.BASE_URL}img/self.svg)`,
     backgroundSize: "contain",
     backgroundRepeat: "no-repeat",
     backgroundPosition: "center",
     transition: "transform 0.1s ease-out",
     transformOrigin: "center",
   },
+};
+
+const originDotSx: SxProps<Theme> = {
+  width: 14,
+  height: 14,
+  borderRadius: "50%",
+  backgroundColor: "#1a73e8",
+  border: "2.5px solid #ffffff",
+  boxShadow: "0 1px 6px rgba(0,0,0,0.35)",
+};
+
+const destPinSx: SxProps<Theme> = {
+  width: 14,
+  height: 14,
+  borderRadius: "50%",
+  backgroundColor: "#ea4335",
+  border: "2.5px solid #ffffff",
+  boxShadow: "0 1px 6px rgba(0,0,0,0.35)",
 };

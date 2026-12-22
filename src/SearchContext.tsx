@@ -1,19 +1,33 @@
 import React, { useMemo, useState } from "react";
 import { Address } from "./components/route-search/AddressInput";
+import {
+  DEFAULT_ENABLED_MODES,
+  LeaveTime,
+  SearchItinerary,
+  SearchModeFilter,
+  SearchSortBy,
+  WalkCap,
+  getDefaultLeaveTime,
+} from "./components/route-search/types";
 
-type SearchResult = Array<Array<{ routeId: string; on: number; off: number }>>;
+export type SearchStatus = "idle" | "searching" | "done";
+export type SearchPhase = "direct" | "transfer" | null;
 
-interface SearchContextState {
+export interface SearchContextState {
   locations: {
     start: Address | null;
     end: Address | null;
   };
-  status: "ready" | "rendering" | "waiting";
-  result: SearchResult;
-  resultIdx: {
-    resultIdx: number;
-    stopIdx: number[];
-  };
+  sortBy: SearchSortBy;
+  walkCap: WalkCap;
+  enabledModes: Record<SearchModeFilter, boolean>;
+  leaveTime: LeaveTime;
+  status: SearchStatus;
+  phase: SearchPhase;
+  results: SearchItinerary[];
+  selectedId: string | null;
+  view: "list" | "detail";
+  stopOverrides: Record<string, number>;
 }
 
 interface SearchContextValue extends SearchContextState {
@@ -33,7 +47,7 @@ export const SearchContextProvider = ({
       ...state,
       setState,
     }),
-    [state, setState]
+    [state]
   );
 
   return (
@@ -50,10 +64,14 @@ const DEFAULT_STATE: SearchContextState = {
     start: null,
     end: null,
   },
-  status: "ready",
-  result: [],
-  resultIdx: {
-    resultIdx: 0,
-    stopIdx: [0, 0],
-  },
+  sortBy: "best",
+  walkCap: 500,
+  enabledModes: { ...DEFAULT_ENABLED_MODES },
+  leaveTime: getDefaultLeaveTime(),
+  status: "idle",
+  phase: null,
+  results: [],
+  selectedId: null,
+  view: "list",
+  stopOverrides: {},
 };

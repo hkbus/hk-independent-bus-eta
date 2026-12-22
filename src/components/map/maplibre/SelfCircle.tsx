@@ -1,25 +1,30 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useState } from "react";
 import { Marker, Source, Layer } from "react-map-gl/maplibre";
 import useCompass, { type OrientationState } from "react-world-compass";
 import type { Location } from "hk-bus-eta";
 import type { Feature, Polygon } from "geojson";
+import { Box, type SxProps, type Theme } from "@mui/material";
 import AppContext from "../../../context/AppContext";
 import { checkPosition } from "../../../utils";
 import { buildGeodesicCirclePolygon } from "./geom";
 
+interface SelfCircleProps {
+  /**
+   * "arrow" (default): legacy 20x20 wireframe arrow (used by RouteMap).
+   * "dot": Google Maps-style blue dot with a translucent directional heading cone.
+   */
+  variant?: "arrow" | "dot";
+}
+
 /**
- * Two visual elements at the user's location:
- *   1. A 25 m accuracy circle (filled, semi-transparent). Generated
- *      as a geodesic GeoJSON polygon so it stays meter-accurate
- *      across zoom levels — MapLibre's native `circle` layer is
- *      pixel-based, which would shrink visually as you zoom out.
- *   2. A heading arrow that rotates to match the device's compass.
- *
- * Requires `.self-center` to be defined in an ancestor (used as the
- * heading arrow icon, 20×20).
+ * Visualizes the user's location:
+ *   1. A 25 m geodesic accuracy circle.
+ *   2. Either the legacy heading arrow ("arrow") or a blue dot with
+ *      directional compass beam ("dot").
  */
-const SelfCircle = () => {
+const SelfCircle = ({ variant = "arrow" }: SelfCircleProps) => {
   const { geolocation, geoPermission } = useContext(AppContext);
+  const gradientId = useId();
   const [state, setState] = useState<Location>(
     checkPosition(geolocation.current)
   );
@@ -62,6 +67,8 @@ const SelfCircle = () => {
 
   if (geoPermission !== "granted" || !state) return null;
 
+  const headingDeg = compass ? (360 - compass.degree + 360) % 360 : null;
+
   return (
     <>
       {accuracyCircle && (
@@ -84,19 +91,78 @@ const SelfCircle = () => {
           />
         </Source>
       )}
-      {compass && (
-        <Marker
-          longitude={state.lng}
-          latitude={state.lat}
-          anchor="center"
-          rotation={360 - compass.degree}
-          rotationAlignment="viewport"
-        >
-          <div className="self-center" style={{ width: 20, height: 20 }} />
-        </Marker>
+      {variant === "dot" ? (
+        <>
+          {headingDeg !== null && (
+            <Marker
+              longitude={state.lng}
+              latitude={state.lat}
+              anchor="center"
+              rotation={headingDeg}
+              rotationAlignment="map"
+              style={{ pointerEvents: "none" }}
+            >
+              <svg
+                width="72"
+                height="72"
+                viewBox="0 0 72 72"
+                aria-hidden="true"
+                style={{ display: "block", pointerEvents: "none" }}
+              >
+                <defs>
+                  <radialGradient
+                    id={gradientId}
+                    cx="36"
+                    cy="36"
+                    r="34"
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop offset="0%" stopColor="#1a73e8" stopOpacity="0.48" />
+                    <stop offset="65%" stopColor="#1a73e8" stopOpacity="0.2" />
+                    <stop offset="100%" stopColor="#1a73e8" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+                {/* 70° directional cone pointing straight North (0°) */}
+                <path
+                  d="M36 36 L16.5 8.1 A34 34 0 0 1 55.5 8.1 Z"
+                  fill={`url(#${gradientId})`}
+                />
+              </svg>
+            </Marker>
+          )}
+          <Marker
+            longitude={state.lng}
+            latitude={state.lat}
+            anchor="center"
+            style={{ pointerEvents: "none" }}
+          >
+            <Box sx={selfDotSx} />
+          </Marker>
+        </>
+      ) : (
+        headingDeg !== null && (
+          <Marker
+            longitude={state.lng}
+            latitude={state.lat}
+            anchor="center"
+            rotation={headingDeg}
+            rotationAlignment="viewport"
+          >
+            <div className="self-center" style={{ width: 20, height: 20 }} />
+          </Marker>
+        )
       )}
     </>
   );
 };
 
 export default SelfCircle;
+
+const selfDotSx: SxProps<Theme> = {
+  width: 15,
+  height: 15,
+  borderRadius: "50%",
+  backgroundColor: "#1a73e8",
+  border: "2.5px solid #ffffff",
+  boxShadow: "0 1px 6px rgba(26, 115, 232, 0.55)",
+};
