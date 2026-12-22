@@ -79,9 +79,85 @@ const parseHHMM = (hhmm: string): number => {
   return h * 60 + m;
 };
 
+const haversineMeters = (
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+): number => {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const p1 = toRad(a.lat);
+  const p2 = toRad(b.lat);
+  const dp = toRad(b.lat - a.lat);
+  const dl = toRad(b.lng - a.lng);
+  const h =
+    Math.sin(dp / 2) * Math.sin(dp / 2) +
+    Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+};
+
 /**
- * Returns upcoming scheduled terminus departure timestamps (epoch ms) >= boardMs
+ * Estimates ride time in minutes from the route's first stop (index 0) to
+ * `onSeq`, matching public/search-worker.js `estimateRideMin`.
+ */
+export const estimateStopOffsetMin = (
+  co: string,
+  route: { jt?: number | string | null } | undefined,
+  stopList: EtaDb["stopList"],
+  stops: string[],
+  onSeq: number
+): number => {
+  if (onSeq <= 0 || stops.length <= 1) return 0;
+  const targetSeq = Math.min(onSeq, stops.length - 1);
+  let dist = 0;
+  let weightedTime = 0;
+  for (let i = 0; i < targetSeq; i++) {
+    const a = stopList[stops[i]]?.location;
+    const b = stopList[stops[i + 1]]?.location;
+    if (!a || !b) continue;
+    const seg = haversineMeters(a, b);
+    dist += seg;
+    if (co === "mtr") {
+      weightedTime += seg / 800 + 0.6;
+    } else if (co === "lightRail") {
+      weightedTime += seg / 420 + 0.6;
+    } else if (co.startsWith("gmb")) {
+      const spd = seg > 1500 ? 650 : seg > 600 ? 450 : 350;
+      weightedTime += seg / spd + 0.4;
+    } else if (co === "sunferry" || co === "hkkf" || co === "fortuneferry") {
+      weightedTime += seg / 420 + 0.8;
+    } else {
+      const spd = seg > 1500 ? 750 : seg > 600 ? 460 : 300;
+      weightedTime += seg / spd + 0.6;
+    }
+  }
+
+  const jtMin = Number(route?.jt);
+  if (Number.isFinite(jtMin) && jtMin > 0) {
+    let totalDist = 0;
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stopList[stops[i]]?.location;
+      const b = stopList[stops[i + 1]]?.location;
+      if (a && b) totalDist += haversineMeters(a, b);
+    }
+    if (totalDist > 0 && dist > 0) {
+      const distRatio = dist / totalDist;
+      const stopRatio = targetSeq / (stops.length - 1);
+      return Math.max(
+        1,
+        Math.round(jtMin * (0.75 * distRatio + 0.25 * stopRatio))
+      );
+    }
+  }
+
+  if (weightedTime > 0) return Math.max(1, Math.round(weightedTime));
+  return Math.max(1, Math.round(targetSeq * 2.5));
+};
+
+/**
+ * Returns upcoming scheduled departure/arrival timestamps (epoch ms) >= boardMs
  * derived from route.freq and serviceDayMap (HKT, UTC+8).
+ * Pass `stopOffsetMin` for mid-route stops to shift terminus departures to the
+ * estimated arrival time at that stop.
  */
 export const getScheduledDepartures = (
   freq: Freq | null | undefined,
@@ -89,12 +165,14 @@ export const getScheduledDepartures = (
   holidays: string[],
   serviceDayMap: EtaDb["serviceDayMap"],
   limit: number = 3,
-  lookbackMin: number = 0
+  stopOffsetMin: number = 0
 ): number[] => {
   if (!freq || !Number.isFinite(boardMs)) return [];
-  const floorMs = boardMs - Math.max(0, lookbackMin) * 60000;
+  const offsetMin = Math.max(0, Math.round(stopOffsetMin));
+  const offsetMs = offsetMin * 60000;
+  const originFloorMs = boardMs - offsetMs;
   const HKT_OFFSET_MS = 8 * 60 * 60 * 1000;
-  const hktNow = new Date(floorMs + HKT_OFFSET_MS);
+  const hktNow = new Date(originFloorMs + HKT_OFFSET_MS);
   const hktMidnightUtcMs = Date.UTC(
     hktNow.getUTCFullYear(),
     hktNow.getUTCMonth(),
@@ -120,8 +198,8 @@ export const getScheduledDepartures = (
         const startMin = parseHHMM(startTime);
         if (startMin < 0) continue;
         if (!endSpec) {
-          const ts = dayStartEpochMs + startMin * 60000;
-          if (ts >= floorMs) candidates.add(ts);
+          const ts = dayStartEpochMs + startMin * 60000 + offsetMs;
+          if (ts >= boardMs) candidates.add(ts);
           continue;
         }
         let endMin = parseHHMM(endSpec[0]);
@@ -133,22 +211,24 @@ export const getScheduledDepartures = (
             ? Math.max(1, Math.round(rawStep / 60))
             : 0;
         if (stepMin <= 0 || endMin === startMin) {
-          const ts = dayStartEpochMs + startMin * 60000;
-          if (ts >= floorMs) candidates.add(ts);
+          const ts = dayStartEpochMs + startMin * 60000 + offsetMs;
+          if (ts >= boardMs) candidates.add(ts);
           continue;
         }
-        // Fast-forward to the first departure on or after floorMs when possible
-        const minRel = Math.floor((floorMs - dayStartEpochMs) / 60000);
+        // Fast-forward to the first departure that reaches this stop >= boardMs
+        const minOriginRel = Math.floor((originFloorMs - dayStartEpochMs) / 60000);
         const firstIdx =
-          minRel > startMin ? Math.ceil((minRel - startMin) / stepMin) : 0;
+          minOriginRel > startMin
+            ? Math.ceil((minOriginRel - startMin) / stepMin)
+            : 0;
         let emitted = 0;
         for (
           let t = startMin + firstIdx * stepMin;
           t <= endMin && emitted < limit;
           t += stepMin
         ) {
-          const ts = dayStartEpochMs + t * 60000;
-          if (ts >= floorMs) {
+          const ts = dayStartEpochMs + t * 60000 + offsetMs;
+          if (ts >= boardMs) {
             candidates.add(ts);
             emitted++;
           }

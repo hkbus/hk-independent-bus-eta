@@ -274,7 +274,7 @@ const resources = {
       "時間為估算值，未有即時預報及未計入候車時間":
         "Estimated times only — no live ETA and wait time not included",
       預定班次: "Scheduled",
-      總站預定開出: "Origin scheduled",
+      預計預定班次: "Est. scheduled",
       "部分班次為預定時間（非即時預報）":
         "Some times follow the scheduled timetable (no live ETA)",
       "以下為預定班次時間（非即時預報）":

@@ -14,7 +14,10 @@ import { useEtas } from "../../hooks/useEtas";
 import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
-import { getScheduledDepartures } from "../../timetable";
+import {
+  estimateStopOffsetMin,
+  getScheduledDepartures,
+} from "../../timetable";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
   getCachedWalkRoute,
@@ -548,14 +551,26 @@ const SearchResultList = ({
         c.off - 1,
         Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
       );
-      const lookbackMin = cSeq === 0 ? 0 : Math.min(45, Math.max(5, cSeq * 2));
+      const stops = routeList[c.routeId]
+        ? getRouteStopsForCompany(routeList[c.routeId].stops, c.co)
+        : [];
+      const stopOffsetMin =
+        cSeq === 0
+          ? 0
+          : estimateStopOffsetMin(
+              c.co,
+              routeList[c.routeId],
+              stopList,
+              stops,
+              cSeq
+            );
       const list = getScheduledDepartures(
         routeList[c.routeId]?.freq,
         stopArrivalMs,
         holidays,
         serviceDayMap,
         2,
-        lookbackMin
+        stopOffsetMin
       );
       list.forEach((ms) => merged.push({ ms, isTerminus: cSeq === 0 }));
     }
@@ -567,6 +582,7 @@ const SearchResultList = ({
     legOptions,
     stopOverrides,
     routeList,
+    stopList,
     stopArrivalMs,
     holidays,
     serviceDayMap,
@@ -757,9 +773,14 @@ const SearchResultList = ({
           ) : topScheduled.length > 0 ? (
             <>
               <Typography component="span" sx={mutedTextSx}>
-                {t(topScheduled[0].isTerminus ? "預定班次" : "總站預定開出")}{" "}
+                {t(topScheduled[0].isTerminus ? "預定班次" : "預計預定班次")}{" "}
                 {topScheduled
-                  .map((item) => formatClockTime(new Date(item.ms)))
+                  .map(
+                    (item) =>
+                      `${item.isTerminus ? "" : "~"}${formatClockTime(
+                        new Date(item.ms)
+                      )}`
+                  )
                   .join(" · ")}{" "}
                 · {transferLabel}
               </Typography>

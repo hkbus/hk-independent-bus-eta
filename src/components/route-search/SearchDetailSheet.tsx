@@ -25,7 +25,10 @@ import AppContext from "../../context/AppContext";
 import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
 import { useEtas } from "../../hooks/useEtas";
-import { getScheduledDepartures } from "../../timetable";
+import {
+  estimateStopOffsetMin,
+  getScheduledDepartures,
+} from "../../timetable";
 import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
@@ -699,6 +702,17 @@ const SearchDetailSheet = ({
                                       altLeg.co === "mtr" ? null : altRoute.freq
                                     }
                                     isTerminus={altOnSeq === 0}
+                                    stopOffsetMin={
+                                      altLeg.co === "mtr"
+                                        ? 0
+                                        : estimateStopOffsetMin(
+                                            altLeg.co,
+                                            altRoute,
+                                            stopList,
+                                            altStops,
+                                            altOnSeq
+                                          )
+                                    }
                                   />
                                   {altLeg.co === "mtr" && (
                                     <Box sx={{ mt: 0.25 }}>
@@ -792,6 +806,17 @@ const SearchDetailSheet = ({
                           onEtaList={handleLegEtas}
                           freq={leg.co === "mtr" ? null : route.freq}
                           isTerminus={onSeq === 0}
+                          stopOffsetMin={
+                            leg.co === "mtr"
+                              ? 0
+                              : estimateStopOffsetMin(
+                                  leg.co,
+                                  route,
+                                  stopList,
+                                  stops,
+                                  onSeq
+                                )
+                          }
                         />
                         {leg.co === "mtr" && (
                           <Box sx={{ mt: 0.25 }}>
@@ -940,6 +965,7 @@ const LegLiveEtas = ({
   inline = false,
   freq,
   isTerminus = false,
+  stopOffsetMin = 0,
 }: {
   legKey: string;
   routeId: string;
@@ -951,6 +977,7 @@ const LegLiveEtas = ({
   inline?: boolean;
   freq?: Freq | null;
   isTerminus?: boolean;
+  stopOffsetMin?: number;
 }) => {
   const { t } = useTranslation();
   const {
@@ -973,17 +1000,20 @@ const LegLiveEtas = ({
 
   const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, disabled);
 
-  const scheduledTimes = useMemo(() => {
-    const lookbackMin = isTerminus ? 0 : Math.min(45, Math.max(5, seq * 2));
-    return getScheduledDepartures(
-      freq,
-      departMs,
-      holidays,
-      serviceDayMap,
-      3,
-      lookbackMin
-    ).map((ms) => formatClockTime(new Date(ms)));
-  }, [freq, departMs, holidays, serviceDayMap, isTerminus, seq]);
+  const scheduledTimes = useMemo(
+    () =>
+      getScheduledDepartures(
+        freq,
+        departMs,
+        holidays,
+        serviceDayMap,
+        3,
+        stopOffsetMin
+      ).map(
+        (ms) => `${isTerminus ? "" : "~"}${formatClockTime(new Date(ms))}`
+      ),
+    [freq, departMs, holidays, serviceDayMap, isTerminus, stopOffsetMin]
+  );
 
   const renderScheduledLine = () => {
     if (scheduledTimes.length === 0) return null;
@@ -996,7 +1026,7 @@ const LegLiveEtas = ({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {t(isTerminus ? "預定班次" : "總站預定開出")}{" "}
+        {t(isTerminus ? "預定班次" : "預計預定班次")}{" "}
         {scheduledTimes.join(" · ")}
       </Typography>
     );
