@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { useTranslation } from "react-i18next";
 import { Box, SxProps, Theme } from "@mui/material";
 import {
   DirectionsBus as BusIcon,
@@ -40,6 +41,7 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
   const {
     db: { routeList },
   } = useContext(DbContext);
+  const { t } = useTranslation();
 
   // Show transit legs plus walk legs before first stop, at transfers, and after last stop
   const visible = legs.filter((leg) => {
@@ -93,7 +95,7 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
                   component="span"
                   sx={{ ...lineBadgeSx, backgroundColor: bg, color: fg }}
                 >
-                  {badgeLeg.route}
+                  {badgeLeg.co === "mtr" ? t(badgeLeg.route) : badgeLeg.route}
                 </Box>
               );
             })}

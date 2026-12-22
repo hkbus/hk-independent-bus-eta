@@ -369,7 +369,9 @@ const SearchDetailSheet = ({
                                       color: getBadgeTextColor(altColor),
                                     }}
                                   >
-                                    {altLeg.route}
+                                    {altLeg.co === "mtr"
+                                      ? t(altLeg.route)
+                                      : altLeg.route}
                                   </Box>
                                   {altLeg.fare !== null && (
                                     <Typography
@@ -428,7 +430,7 @@ const SearchDetailSheet = ({
                               color: getBadgeTextColor(lineColor),
                             }}
                           >
-                            {leg.route}
+                            {leg.co === "mtr" ? t(leg.route) : leg.route}
                           </Box>
                           <Typography
                             component="span"
