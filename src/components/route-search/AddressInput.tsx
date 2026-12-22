@@ -2,7 +2,16 @@ import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import debounce from "lodash.debounce";
 import AsyncSelect from "react-select/async";
-import type { StylesConfig } from "react-select";
+import {
+  components as selectComponents,
+  type OptionProps,
+  type StylesConfig,
+} from "react-select";
+import { Box, IconButton } from "@mui/material";
+import {
+  Close as CloseIcon,
+  History as HistoryIcon,
+} from "@mui/icons-material";
 import { styled, useTheme } from "@mui/material/styles";
 import proj4 from "proj4";
 import { Location, StopList } from "hk-bus-eta";
@@ -14,18 +23,37 @@ export interface Address {
   isCurrentLocation?: boolean;
 }
 
+interface AddressOption extends Address {
+  isRecent?: boolean;
+}
+
 interface AddressInputProps {
   placeholder?: string;
   onChange: (newValue: Address | null) => void;
   stopList: StopList;
   value: Address | null;
+  recentLocations?: Address[];
+  onRemoveRecent?: (addr: Address) => void;
 }
+
+const getOptionKey = (addr: Address): string => addr.label.trim().toLowerCase();
+
+const stripOption = (opt: AddressOption | null): Address | null => {
+  if (!opt) return null;
+  return {
+    label: opt.label,
+    location: opt.location,
+    ...(opt.isCurrentLocation ? { isCurrentLocation: true } : {}),
+  };
+};
 
 const AddressInput = ({
   placeholder = "",
   onChange,
   stopList,
   value,
+  recentLocations = [],
+  onRemoveRecent,
 }: AddressInputProps) => {
   const { t } = useTranslation();
   const language = useLanguage();
@@ -33,16 +61,42 @@ const AddressInput = ({
   const isDark = theme.palette.mode === "dark";
   const abortController = useRef<AbortController | null>(null);
 
+  const recentOptions = useMemo<AddressOption[]>(
+    () => recentLocations.map((addr) => ({ ...addr, isRecent: true })),
+    [recentLocations]
+  );
+
+  // Refs keep debounced loadOptions and stable custom Option component up to date
+  const recentRef = useRef<AddressOption[]>(recentOptions);
+  recentRef.current = recentOptions;
+
+  const recentKeySetRef = useRef<Set<string>>(new Set());
+  recentKeySetRef.current = new Set(recentOptions.map(getOptionKey));
+
+  const onRemoveRecentRef = useRef(onRemoveRecent);
+  onRemoveRecentRef.current = onRemoveRecent;
+
+  const removeLabelRef = useRef(t("移除最近搜尋"));
+  removeLabelRef.current = t("移除最近搜尋");
+
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
+
   const loadAddress = useRef(
-    debounce((addr: string, callback: (options: Address[]) => void) => {
+    debounce((addr: string, callback: (options: AddressOption[]) => void) => {
       const trimmed = addr.trim();
       if (!trimmed) {
-        callback([]);
+        callback(recentRef.current);
         return;
       }
 
       const lower = trimmed.toLowerCase();
-      const stopAddresses: Address[] = Object.values(stopList)
+      const matchingRecents = recentRef.current.filter((item) =>
+        item.label.toLowerCase().includes(lower)
+      );
+      const seenKeys = new Set(matchingRecents.map(getOptionKey));
+
+      const stopAddresses: AddressOption[] = Object.values(stopList)
         .filter(
           (stop) =>
             stop.name.zh.includes(trimmed) ||
@@ -52,6 +106,12 @@ const AddressInput = ({
           label: `${stop.name[language]} - ${t("車站")}`,
           location: stop.location,
         }))
+        .filter((opt) => {
+          const key = getOptionKey(opt);
+          if (seenKeys.has(key)) return false;
+          seenKeys.add(key);
+          return true;
+        })
         .slice(0, 10);
 
       if (abortController.current) {
@@ -65,29 +125,102 @@ const AddressInput = ({
       })
         .then((suggestions) => {
           if (controller.signal.aborted) return;
-          callback(
-            stopAddresses.concat(
-              suggestions.map(({ name, address, lat, lng }) => ({
-                label: [name[language], address[language]]
-                  .filter((e) => e)
-                  .join(" - "),
-                location: { lat, lng },
-              }))
-            )
-          );
+          const geoOptions: AddressOption[] = [];
+          suggestions.forEach(({ name, address, lat, lng }) => {
+            const opt: AddressOption = {
+              label: [name[language], address[language]]
+                .filter((e) => e)
+                .join(" - "),
+              location: { lat, lng },
+            };
+            const key = getOptionKey(opt);
+            if (!seenKeys.has(key)) {
+              seenKeys.add(key);
+              geoOptions.push(opt);
+            }
+          });
+          callback(matchingRecents.concat(stopAddresses, geoOptions));
         })
         .catch(() => {
-          // Gracefully keep local stop matches when offline or aborted
+          // Gracefully keep recent + local stop matches when offline or aborted
           if (!controller.signal.aborted) {
-            callback(stopAddresses);
+            callback(matchingRecents.concat(stopAddresses));
           }
         });
     }, 200)
   ).current;
 
+  const customComponents = useMemo(
+    () => ({
+      Option: (props: OptionProps<AddressOption, false>) => {
+        const { data } = props;
+        const canRemove = Boolean(data.isRecent && onRemoveRecentRef.current);
+        return (
+          <selectComponents.Option {...props}>
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+                width: "100%",
+                minWidth: 0,
+              }}
+            >
+              {data.isRecent && (
+                <HistoryIcon
+                  sx={{
+                    fontSize: 17,
+                    flexShrink: 0,
+                    color: isDarkRef.current ? "#a3a3a3" : "#5f6368",
+                  }}
+                />
+              )}
+              <Box sx={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>
+                {data.label}
+              </Box>
+              {canRemove && (
+                <IconButton
+                  size="small"
+                  aria-label={removeLabelRef.current}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onRemoveRecentRef.current?.(stripOption(data) ?? data);
+                  }}
+                  sx={{
+                    p: 0.5,
+                    mr: -0.5,
+                    flexShrink: 0,
+                    color: isDarkRef.current ? "#a3a3a3" : "#5f6368",
+                    "&:hover": {
+                      color: isDarkRef.current ? "#ffffff" : "#111111",
+                      backgroundColor: isDarkRef.current
+                        ? "rgba(255,255,255,0.1)"
+                        : "rgba(0,0,0,0.06)",
+                    },
+                  }}
+                >
+                  <CloseIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+              )}
+            </Box>
+          </selectComponents.Option>
+        );
+      },
+    }),
+    []
+  );
+
   // Apply menu/option colors via react-select `styles` so they follow the theme
   // even when rendered inside the document.body portal (outside styled wrapper).
-  const selectStyles = useMemo<StylesConfig<Address, false>>(
+  const selectStyles = useMemo<StylesConfig<AddressOption, false>>(
     () => ({
       control: (base, state) => ({
         ...base,
@@ -168,7 +301,7 @@ const AddressInput = ({
       option: (base, state) => ({
         ...base,
         fontSize: "0.875rem",
-        padding: "10px 12px",
+        padding: "8px 12px",
         cursor: "pointer",
         borderBottom: isDark ? "1px solid #262626" : "1px solid #eeeeee",
         backgroundColor: state.isSelected
@@ -211,13 +344,24 @@ const AddressInput = ({
     <AddressAsyncSelect
       isClearable
       value={value}
+      defaultOptions={recentOptions.length > 0 ? recentOptions : false}
       loadOptions={loadAddress}
       placeholder={placeholder}
       aria-label={placeholder}
+      filterOption={(candidate) => {
+        if (candidate.data.isRecent) {
+          return recentKeySetRef.current.has(getOptionKey(candidate.data));
+        }
+        return true;
+      }}
+      getOptionValue={(opt) =>
+        `${opt.isRecent ? "r:" : "s:"}${getOptionKey(opt)}:${opt.location.lat.toFixed(5)},${opt.location.lng.toFixed(5)}`
+      }
+      components={customComponents}
       noOptionsMessage={({ inputValue }) =>
         inputValue ? t("route-search-no-result") : null
       }
-      onChange={(newVal) => onChange(newVal ?? null)}
+      onChange={(newVal) => onChange(stripOption(newVal ?? null))}
       classNamePrefix="react-select"
       menuPortalTarget={typeof document !== "undefined" ? document.body : null}
       styles={selectStyles}
@@ -276,6 +420,6 @@ const loadAddressFromGeodata = async (
 
 export default AddressInput;
 
-const AddressAsyncSelect = styled(AsyncSelect<Address>)({
+const AddressAsyncSelect = styled(AsyncSelect<AddressOption>)({
   width: "100%",
 });

@@ -81,6 +81,9 @@ const RouteSearch = () => {
     selectedId,
     view,
     stopOverrides,
+    recentLocations,
+    addRecentLocation,
+    removeRecentLocation,
     setState,
   } = useContext(SearchContext);
 
@@ -283,6 +286,7 @@ const RouteSearch = () => {
 
   const handleStartChange = useCallback(
     (address: Address | null) => {
+      if (address) addRecentLocation(address);
       setState((prev) => ({
         ...prev,
         locations: { ...prev.locations, start: address },
@@ -294,11 +298,12 @@ const RouteSearch = () => {
         stopOverrides: {},
       }));
     },
-    [setState]
+    [setState, addRecentLocation]
   );
 
   const handleEndChange = useCallback(
     (address: Address | null) => {
+      if (address) addRecentLocation(address);
       setSheetSnap(address ? "default" : "minimized");
       setState((prev) => ({
         ...prev,
@@ -311,7 +316,7 @@ const RouteSearch = () => {
         stopOverrides: {},
       }));
     },
-    [setState]
+    [setState, addRecentLocation]
   );
 
   const handleReverseClick = useCallback(() => {
@@ -742,12 +747,16 @@ const RouteSearch = () => {
             placeholder={t("你的位置")}
             onChange={handleStartChange}
             stopList={stopList}
+            recentLocations={recentLocations}
+            onRemoveRecent={removeRecentLocation}
           />
           <AddressInput
             value={locations.end}
             placeholder={t("目的地")}
             onChange={handleEndChange}
             stopList={stopList}
+            recentLocations={recentLocations}
+            onRemoveRecent={removeRecentLocation}
           />
         </Box>
         <IconButton

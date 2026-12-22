@@ -254,6 +254,7 @@ const resources = {
       尾班車: "Last",
       今日: "Today",
       尾班車提示: "Shows routes operating around late-night service (23:30).",
+      移除最近搜尋: "Remove recent search",
     },
   },
   zh: {
