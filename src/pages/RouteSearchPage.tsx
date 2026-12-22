@@ -182,6 +182,24 @@ const RouteSearch = () => {
   const [settledEtaKeys, setSettledEtaKeys] = useState<Set<string>>(
     () => new Set()
   );
+  const [firstEtaMsByKey, setFirstEtaMsByKey] = useState<
+    Record<string, number>
+  >({});
+  const handleFirstEtaChange = useCallback(
+    (routeKey: string, firstEtaMs: number | null) => {
+      setFirstEtaMsByKey((prev) => {
+        if (firstEtaMs === null) {
+          if (!(routeKey in prev)) return prev;
+          const next = { ...prev };
+          delete next[routeKey];
+          return next;
+        }
+        if (prev[routeKey] === firstEtaMs) return prev;
+        return { ...prev, [routeKey]: firstEtaMs };
+      });
+    },
+    []
+  );
   const [etaGateOpen, setEtaGateOpen] = useState(false);
   const [etaWaitTimedOut, setEtaWaitTimedOut] = useState(false);
   const [effectiveDurations, setEffectiveDurations] = useState<
@@ -269,6 +287,7 @@ const RouteSearch = () => {
     setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
     setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
     setSettledEtaKeys((prev) => (prev.size === 0 ? prev : new Set()));
+    setFirstEtaMsByKey((prev) => (Object.keys(prev).length === 0 ? prev : {}));
     setEffectiveDurations((prev) =>
       Object.keys(prev).length === 0 ? prev : {}
     );
@@ -279,6 +298,9 @@ const RouteSearch = () => {
   useEffect(() => {
     if (status === "searching" || !locations.end) {
       setSettledEtaKeys((prev) => (prev.size === 0 ? prev : new Set()));
+      setFirstEtaMsByKey((prev) =>
+        Object.keys(prev).length === 0 ? prev : {}
+      );
       setEffectiveDurations((prev) =>
         Object.keys(prev).length === 0 ? prev : {}
       );
@@ -413,30 +435,38 @@ const RouteSearch = () => {
   const activeResults = useMemo(() => {
     const checkAllLegsActive = (it: SearchItinerary): boolean => {
       const departMs = getItineraryDepartMs(it);
-      let elapsedMin = 0;
+      let cursorMs = departMs;
       let hasTransit = false;
+      let hasPendingMtrUpstream = false;
       for (const leg of it.legs) {
         if (leg.type === "walk") {
           const routed = getCachedWalkRoute(leg.from, leg.to);
-          elapsedMin += routed ? routed.durationMin : leg.estMin;
+          cursorMs += (routed ? routed.durationMin : leg.estMin) * 60000;
           continue;
         }
         hasTransit = true;
         const route = routeList[leg.routeId];
         if (!route) return false;
-        if (unavailableRouteKeys.size > 0) {
-          const onSeq = Math.min(
-            leg.off - 1,
-            Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
-          );
-          if (
-            unavailableRouteKeys.has(`${leg.routeId.toUpperCase()}/${onSeq}`)
-          ) {
-            return false;
-          }
+        const onSeq = Math.min(
+          leg.off - 1,
+          Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
+        );
+        const legKey = `${leg.routeId.toUpperCase()}/${onSeq}`;
+        if (unavailableRouteKeys.size > 0 && unavailableRouteKeys.has(legKey)) {
+          return false;
         }
-        const boardDate = new Date(departMs + elapsedMin * 60000);
-        if (leg.co !== "mtr") {
+        const knownFirstEta = isLiveDepartWindow
+          ? firstEtaMsByKey[legKey]
+          : undefined;
+        if (knownFirstEta !== undefined && knownFirstEta >= cursorMs) {
+          cursorMs = knownFirstEta;
+        }
+        if (leg.co === "mtr") {
+          if (isOnline && isLiveDepartWindow && !settledEtaKeys.has(legKey)) {
+            hasPendingMtrUpstream = true;
+          }
+        } else if (!hasPendingMtrUpstream) {
+          const boardDate = new Date(cursorMs);
           const boardHoliday = isHoliday(holidays, boardDate);
           if (
             !isRouteAvaliable(
@@ -450,7 +480,7 @@ const RouteSearch = () => {
             return false;
           }
         }
-        elapsedMin += leg.estRideMin + 1;
+        cursorMs += (leg.estRideMin + 1) * 60000;
       }
       return hasTransit;
     };
@@ -491,8 +521,11 @@ const RouteSearch = () => {
     sortBy,
     enabledModes,
     getItineraryDepartMs,
+    isOnline,
     isLiveDepartWindow,
     unavailableRouteKeys,
+    settledEtaKeys,
+    firstEtaMsByKey,
     missedFirstLegIds,
     missedItineraryIds,
     stopOverrides,
@@ -1184,6 +1217,7 @@ const RouteSearch = () => {
                       onUnavailableRoute={handleUnavailableRoute}
                       onEtaAvailabilityChange={handleEtaAvailabilityChange}
                       onEtaSettled={handleEtaSettled}
+                      onFirstEtaChange={handleFirstEtaChange}
                       onEffectiveDurationChange={handleEffectiveDurationChange}
                       onMissedConnectionChange={handleMissedConnectionChange}
                     />

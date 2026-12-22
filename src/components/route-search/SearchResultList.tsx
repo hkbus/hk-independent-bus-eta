@@ -51,6 +51,7 @@ interface SearchResultRowProps {
   onUnavailableRoute?: (routeKey: string) => void;
   onEtaAvailabilityChange?: (routeKey: string, hasEta: boolean) => void;
   onEtaSettled?: (routeKey: string) => void;
+  onFirstEtaChange?: (routeKey: string, firstEtaMs: number | null) => void;
   onEffectiveDurationChange?: (itineraryId: string, totalMin: number) => void;
   onMissedConnectionChange?: (
     itineraryId: string,
@@ -87,6 +88,7 @@ const BusEtaProbe = ({
   onUnavailable,
   onAvailabilityChange,
   onSettled,
+  onFirstEtaChange,
 }: {
   routeKey: string;
   disabled: boolean;
@@ -97,6 +99,7 @@ const BusEtaProbe = ({
   onUnavailable?: (key: string) => void;
   onAvailabilityChange?: (key: string, hasEta: boolean) => void;
   onSettled?: (key: string) => void;
+  onFirstEtaChange?: (key: string, firstEtaMs: number | null) => void;
 }) => {
   const etas = useEtas(routeKey, disabled);
   const language = useLanguage();
@@ -153,6 +156,9 @@ const BusEtaProbe = ({
       hasRemark,
       remarkText,
     });
+    if (isLiveWindow) {
+      onFirstEtaChange?.(routeKey, allFutureMs.length > 0 ? allFutureMs[0] : null);
+    }
     onSettled?.(routeKey);
   }, [
     routeKey,
@@ -167,6 +173,7 @@ const BusEtaProbe = ({
     onUnavailable,
     onAvailabilityChange,
     onSettled,
+    onFirstEtaChange,
   ]);
 
   return null;
@@ -186,6 +193,7 @@ const SearchResultList = ({
   onUnavailableRoute,
   onEtaAvailabilityChange,
   onEtaSettled,
+  onFirstEtaChange,
   onEffectiveDurationChange,
   onMissedConnectionChange,
 }: SearchResultRowProps) => {
@@ -400,7 +408,8 @@ const SearchResultList = ({
         cursor += (routed ? routed.durationMin : leg.estMin) * 60000;
         continue;
       }
-      const legChecks = busChecks.filter((b) => b.legIdx === tIdx++);
+      const currentLegIdx = tIdx++;
+      const legChecks = busChecks.filter((b) => b.legIdx === currentLegIdx);
       const loaded = legChecks
         .map((b) => etaResults[b.key])
         .filter((res): res is EtaCheckResult => Boolean(res));
@@ -521,6 +530,7 @@ const SearchResultList = ({
             onUnavailable={onUnavailableRoute}
             onAvailabilityChange={onEtaAvailabilityChange}
             onSettled={onEtaSettled}
+            onFirstEtaChange={onFirstEtaChange}
           />
         ))}
       <Box sx={topLineSx}>
