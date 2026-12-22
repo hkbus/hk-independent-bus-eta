@@ -53,12 +53,14 @@ interface EtaCheckItem {
   key: string;
   label: string;
   legIdx: number;
+  isMtr: boolean;
 }
 
 interface EtaCheckResult {
   hasEta: boolean;
   etaMsList: number[];
   hasRemark: boolean;
+  remarkText: string;
 }
 
 const sameMsList = (a: number[], b: number[]): boolean =>
@@ -68,6 +70,7 @@ const BusEtaProbe = ({
   routeKey,
   disabled,
   isNowMode,
+  isMtr,
   minEtaMs,
   onResult,
   onUnavailable,
@@ -76,12 +79,14 @@ const BusEtaProbe = ({
   routeKey: string;
   disabled: boolean;
   isNowMode: boolean;
+  isMtr: boolean;
   minEtaMs: number | null;
   onResult: (key: string, result: EtaCheckResult) => void;
   onUnavailable?: (key: string) => void;
   onAvailabilityChange?: (key: string, hasEta: boolean) => void;
 }) => {
   const etas = useEtas(routeKey, disabled);
+  const language = useLanguage();
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -102,25 +107,34 @@ const BusEtaProbe = ({
       .sort((a, b) => a - b);
 
     const hasEta = etaMsList.length > 0;
-    const hasRemark =
-      etas.length > 0 &&
-      etas.every((e) => !e.eta) &&
-      Boolean(etas[0].remark?.zh || etas[0].remark?.en);
+    const remarkText =
+      etas.length > 0 && etas.every((e) => !e.eta)
+        ? (etas[0].remark?.[language] ||
+            etas[0].remark?.zh ||
+            etas[0].remark?.en ||
+            "")
+        : "";
+    const hasRemark = Boolean(remarkText);
 
     if (isNowMode) {
       onAvailabilityChange?.(routeKey, hasEta);
-      if (!hasEta && hasRemark) {
+      // For MTR: empty UP/DOWN from live getSchedule.php means no trains are
+      // currently operating on that direction; keep status:0 disruption messages
+      // visible instead of silently hiding the route.
+      if (!hasEta && ((isMtr && !hasRemark) || (!isMtr && hasRemark))) {
         onUnavailable?.(routeKey);
       }
     }
 
-    onResult(routeKey, { hasEta, etaMsList, hasRemark });
+    onResult(routeKey, { hasEta, etaMsList, hasRemark, remarkText });
   }, [
     routeKey,
     disabled,
     isNowMode,
+    isMtr,
     minEtaMs,
     etas,
+    language,
     tick,
     onResult,
     onUnavailable,
@@ -198,6 +212,7 @@ const SearchResultList = ({
             key,
             label: cand.co === "mtr" ? t(cand.route) : cand.route,
             legIdx: tIdx,
+            isMtr: cand.co === "mtr",
           });
         }
       });
@@ -216,6 +231,7 @@ const SearchResultList = ({
         cur &&
         cur.hasEta === result.hasEta &&
         cur.hasRemark === result.hasRemark &&
+        cur.remarkText === result.remarkText &&
         sameMsList(cur.etaMsList, result.etaMsList)
       ) {
         return prev;
@@ -223,6 +239,22 @@ const SearchResultList = ({
       return { ...prev, [key]: result };
     });
   }, []);
+
+  const mtrDisruptions = useMemo(() => {
+    if (!canFetchEta) return [];
+    const seen = new Set<string>();
+    const items: Array<{ label: string; message: string }> = [];
+    busChecks.forEach((b) => {
+      if (!b.isMtr) return;
+      const msg = etaResults[b.key]?.remarkText;
+      if (!msg) return;
+      const dedupeKey = `${b.label}|${msg}`;
+      if (seen.has(dedupeKey)) return;
+      seen.add(dedupeKey);
+      items.push({ label: b.label, message: msg });
+    });
+    return items;
+  }, [canFetchEta, busChecks, etaResults]);
 
   const firstLegChecks = useMemo(
     () => busChecks.filter((b) => b.legIdx === 0),
@@ -404,6 +436,7 @@ const SearchResultList = ({
             routeKey={b.key}
             disabled={false}
             isNowMode={isNowMode}
+            isMtr={b.isMtr}
             minEtaMs={isNowMode ? null : targetDepartMs}
             onResult={handleEtaResult}
             onUnavailable={onUnavailableRoute}
@@ -554,6 +587,41 @@ const SearchResultList = ({
           </Typography>
         </Box>
       )}
+
+      {isActive &&
+        isOnline &&
+        mtrDisruptions.map((d) => (
+          <Box
+            key={`${d.label}|${d.message}`}
+            sx={{
+              display: "flex",
+              alignItems: "flex-start",
+              gap: "4px",
+            }}
+          >
+            <WarningIcon
+              sx={{
+                fontSize: 14,
+                mt: "2px",
+                flexShrink: 0,
+                color: (theme) =>
+                  theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
+              }}
+            />
+            <Typography
+              component="span"
+              sx={{
+                fontSize: "0.76rem",
+                fontWeight: 600,
+                lineHeight: 1.3,
+                color: (theme) =>
+                  theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
+              }}
+            >
+              {d.label}: {d.message}
+            </Typography>
+          </Box>
+        ))}
 
       <Box sx={bottomLineSx}>
         <Typography component="span" sx={fromSx}>

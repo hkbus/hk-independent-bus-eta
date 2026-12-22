@@ -307,6 +307,7 @@ const SearchDetailSheet = ({
                             sx={{
                               ...dottedLineSx,
                               minHeight: 24,
+                              mt: 0,
                               mb: "-3px",
                             }}
                           />
@@ -669,7 +670,17 @@ const SearchDetailSheet = ({
                   </Typography>
                   <Box sx={spineColSx}>
                     <Box sx={transitDotSx(lineColor)} />
-                    <Box sx={dottedLineSx} />
+                    <Box
+                      sx={(() => {
+                        const nextLeg = itinerary.legs[idx + 1];
+                        return nextLeg &&
+                          nextLeg.type === "walk" &&
+                          idx + 1 === itinerary.legs.length - 1 &&
+                          nextLeg.distanceMeters > 0
+                          ? { ...dottedLineSx, mb: 0 }
+                          : dottedLineSx;
+                      })()}
+                    />
                   </Box>
                   <Typography sx={{ ...stopTitleSx, pb: 1.5 }}>
                     {offName}
