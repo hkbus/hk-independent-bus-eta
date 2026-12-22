@@ -11,11 +11,20 @@ import {
 import type { Company } from "hk-bus-eta";
 import DbContext from "../../context/DbContext";
 import { getLineColor } from "../../utils";
-import { SearchLeg, getBadgeTextColor, getReadableLineColor } from "./types";
+import {
+  SearchLeg,
+  SearchTransitLeg,
+  getBadgeTextColor,
+  getReadableLineColor,
+} from "./types";
 
 interface RouteBadgeChainProps {
   legs: SearchLeg[];
+  /** Optional grouped alternative legs per transit leg index. */
+  legOptions?: SearchTransitLeg[][];
 }
+
+const MAX_GROUP_BADGES = 4;
 
 const isFerry = (co: Company) =>
   co === "sunferry" || co === "hkkf" || co === "fortuneferry";
@@ -27,7 +36,7 @@ export const ModeIcon = ({ co, sx }: { co: Company; sx?: SxProps<Theme> }) => {
   return <BusIcon sx={sx} />;
 };
 
-const RouteBadgeChain = ({ legs }: RouteBadgeChainProps) => {
+const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
   const {
     db: { routeList },
   } = useContext(DbContext);
@@ -37,6 +46,8 @@ const RouteBadgeChain = ({ legs }: RouteBadgeChainProps) => {
     if (leg.type === "transit") return true;
     return leg.distanceMeters >= 30;
   });
+
+  let transitIdx = 0;
 
   return (
     <Box sx={chainSx}>
@@ -53,13 +64,11 @@ const RouteBadgeChain = ({ legs }: RouteBadgeChainProps) => {
           );
         }
 
-        const companies = (routeList[leg.routeId]?.co ?? [leg.co]) as Company[];
-        const bg = getReadableLineColor(
-          companies,
-          leg.route,
-          getLineColor(companies, leg.route)
-        );
-        const fg = getBadgeTextColor(bg);
+        const currentTransitIdx = transitIdx++;
+        const groupLegs = legOptions?.[currentTransitIdx];
+        const badges = groupLegs && groupLegs.length > 0 ? groupLegs : [leg];
+        const shownBadges = badges.slice(0, MAX_GROUP_BADGES);
+        const extraCount = badges.length - shownBadges.length;
 
         return (
           <Box key={leg.key} sx={stepSx}>
@@ -68,12 +77,31 @@ const RouteBadgeChain = ({ legs }: RouteBadgeChainProps) => {
               co={leg.co}
               sx={{ fontSize: 16, color: "text.secondary" }}
             />
-            <Box
-              component="span"
-              sx={{ ...lineBadgeSx, backgroundColor: bg, color: fg }}
-            >
-              {leg.route}
-            </Box>
+            {shownBadges.map((badgeLeg) => {
+              const companies = (routeList[badgeLeg.routeId]?.co ?? [
+                badgeLeg.co,
+              ]) as Company[];
+              const bg = getReadableLineColor(
+                companies,
+                badgeLeg.route,
+                getLineColor(companies, badgeLeg.route)
+              );
+              const fg = getBadgeTextColor(bg);
+              return (
+                <Box
+                  key={badgeLeg.key}
+                  component="span"
+                  sx={{ ...lineBadgeSx, backgroundColor: bg, color: fg }}
+                >
+                  {badgeLeg.route}
+                </Box>
+              );
+            })}
+            {extraCount > 0 && (
+              <Box component="span" sx={moreBadgeSx}>
+                +{extraCount}
+              </Box>
+            )}
           </Box>
         );
       })}
@@ -87,13 +115,14 @@ const chainSx: SxProps<Theme> = {
   display: "flex",
   alignItems: "center",
   flexWrap: "wrap",
-  gap: "2px",
+  gap: "3px",
   minWidth: 0,
 };
 
 const stepSx: SxProps<Theme> = {
   display: "inline-flex",
   alignItems: "center",
+  flexWrap: "wrap",
   gap: "3px",
 };
 
@@ -114,6 +143,18 @@ const lineBadgeSx: SxProps<Theme> = {
   letterSpacing: "-0.01em",
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
+};
+
+const moreBadgeSx: SxProps<Theme> = {
+  px: "5px",
+  py: "2px",
+  borderRadius: "4px",
+  fontSize: "0.7rem",
+  fontWeight: 600,
+  lineHeight: 1.2,
+  color: "text.secondary",
+  backgroundColor: (t) => (t.palette.mode === "dark" ? "#2a2a2a" : "#f1f3f4"),
+  fontVariantNumeric: "tabular-nums",
 };
 
 const walkBadgeSx: SxProps<Theme> = {

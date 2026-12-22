@@ -34,7 +34,8 @@ import DbContext from "../context/DbContext";
 import SearchContext from "../SearchContext";
 import useLanguage from "../hooks/useTranslation";
 import useOnline from "../hooks/useOnline";
-import { setSeoHeader, vibrate } from "../utils";
+import { setSeoHeader, vibrate, getLineColor } from "../utils";
+import type { Company } from "hk-bus-eta";
 import { isHoliday, isRouteAvaliable } from "../timetable";
 import AddressInput, { Address } from "../components/route-search/AddressInput";
 import SearchMap from "../components/map/maplibre/SearchMap";
@@ -51,12 +52,16 @@ import {
   SearchItinerary,
   SearchModeFilter,
   SearchSortBy,
+  SearchTransitLeg,
   WalkCap,
   formatClockTime,
   formatFare,
+  getBadgeTextColor,
   getDefaultLeaveTime,
   getLeaveDate,
   getModeCategory,
+  getReadableLineColor,
+  groupItineraries,
 } from "../components/route-search/types";
 
 const RouteSearch = () => {
@@ -294,6 +299,21 @@ const RouteSearch = () => {
     [selectedId, activeResults]
   );
 
+  const groupedResults = useMemo(
+    () => groupItineraries(activeResults, routeList),
+    [activeResults, routeList]
+  );
+
+  const selectedGroup = useMemo(
+    () =>
+      selectedItinerary
+        ? (groupedResults.find((g) =>
+            g.items.some((item) => item.id === selectedItinerary.id)
+          ) ?? null)
+        : null,
+    [groupedResults, selectedItinerary]
+  );
+
   const handleStartChange = useCallback(
     (address: Address | null) => {
       if (address) addRecentLocation(address);
@@ -519,6 +539,68 @@ const RouteSearch = () => {
       </Box>
     );
 
+    const groupSwitcher =
+      selectedGroup && selectedGroup.items.length > 1 ? (
+        <Box sx={groupSwitcherSx}>
+          {selectedGroup.items.map((item) => {
+            const isCurrent = item.id === selectedItinerary.id;
+            const tLegs = item.legs.filter(
+              (l): l is SearchTransitLeg => l.type === "transit"
+            );
+            const itemFare = formatFare(item.totalFare);
+            return (
+              <ButtonBase
+                key={item.id}
+                onClick={() => handleSelectItinerary(item.id)}
+                sx={groupChipSx(isCurrent)}
+              >
+                {tLegs.map((leg, idx) => {
+                  const companies = (routeList[leg.routeId]?.co ?? [
+                    leg.co,
+                  ]) as Company[];
+                  const bg = getReadableLineColor(
+                    companies,
+                    leg.route,
+                    getLineColor(companies, leg.route)
+                  );
+                  const fg = getBadgeTextColor(bg);
+                  return (
+                    <Box
+                      key={leg.key}
+                      component="span"
+                      sx={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "3px",
+                      }}
+                    >
+                      {idx > 0 && (
+                        <Box
+                          component="span"
+                          sx={{ fontSize: "0.65rem", color: "text.disabled" }}
+                        >
+                          ›
+                        </Box>
+                      )}
+                      <Box
+                        component="span"
+                        sx={{ ...chipBadgeSx, backgroundColor: bg, color: fg }}
+                      >
+                        {leg.route}
+                      </Box>
+                    </Box>
+                  );
+                })}
+                <Box component="span" sx={chipMetaSx}>
+                  {item.estTotalMin} {t("分鐘")}
+                  {itemFare ? ` · ${itemFare}` : ""}
+                </Box>
+              </ButtonBase>
+            );
+          })}
+        </Box>
+      ) : null;
+
     if (energyMode) {
       return (
         <Paper sx={rootSx} square elevation={0}>
@@ -534,6 +616,7 @@ const RouteSearch = () => {
               </Button>
             </Box>
             <Box sx={scrollAreaSx}>
+              {groupSwitcher}
               <SearchDetailSheet
                 itinerary={selectedItinerary}
                 startLocation={startLocation}
@@ -589,6 +672,7 @@ const RouteSearch = () => {
             header={detailHeader}
           >
             <Box sx={scrollAreaSx}>
+              {groupSwitcher}
               <SearchDetailSheet
                 itinerary={selectedItinerary}
                 startLocation={startLocation}
@@ -724,15 +808,19 @@ const RouteSearch = () => {
           </Box>
         ) : (
           <>
-            {activeResults.map((it, idx) => (
+            {groupedResults.map((group, idx) => (
               <SearchResultList
-                key={it.id}
-                itinerary={it}
-                selected={it.id === selectedItinerary?.id}
+                key={group.key}
+                itinerary={group.primary}
+                group={group.items}
+                legOptions={group.legOptions}
+                selected={group.items.some(
+                  (it) => it.id === selectedItinerary?.id
+                )}
                 isActive={true}
                 // Lazily fetch live ETAs only for the top 8 visible active cards
                 fetchLiveEta={idx < 8}
-                baseTimestamp={getItineraryDepartMs(it)}
+                baseTimestamp={getItineraryDepartMs(group.primary)}
                 isFutureDeparture={isFutureDeparture}
                 onSelect={handleSelectItinerary}
                 stopOverrides={stopOverrides}
@@ -1057,4 +1145,64 @@ const externalLinkSx: SxProps<Theme> = {
 const descriptionSx: SxProps<Theme> = {
   px: 2.5,
   py: 2.5,
+};
+
+const groupSwitcherSx: SxProps<Theme> = {
+  display: "flex",
+  alignItems: "center",
+  gap: 0.75,
+  px: 2,
+  py: 1.25,
+  overflowX: "auto",
+  flexShrink: 0,
+  scrollbarWidth: "none",
+  "&::-webkit-scrollbar": { display: "none" },
+  borderBottomWidth: "1px",
+  borderBottomStyle: "solid",
+  borderBottomColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
+};
+
+const groupChipSx = (active: boolean): SxProps<Theme> => ({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 0.75,
+  px: 1.1,
+  py: 0.65,
+  borderRadius: "10px",
+  flexShrink: 0,
+  whiteSpace: "nowrap",
+  border: "1px solid",
+  borderColor: (t) =>
+    active
+      ? t.palette.mode === "dark"
+        ? t.palette.primary.main
+        : "#1967d2"
+      : t.palette.mode === "dark"
+        ? "#333333"
+        : "rgba(0,0,0,0.12)",
+  backgroundColor: (t) =>
+    active
+      ? t.palette.mode === "dark"
+        ? "#2e2a00"
+        : "#e8f0fe"
+      : t.palette.mode === "dark"
+        ? "#1c1c1c"
+        : "#f8f9fa",
+});
+
+const chipBadgeSx: SxProps<Theme> = {
+  px: "6px",
+  py: "2px",
+  borderRadius: "4px",
+  fontSize: "0.72rem",
+  fontWeight: 700,
+  lineHeight: 1.2,
+  fontVariantNumeric: "tabular-nums",
+};
+
+const chipMetaSx: SxProps<Theme> = {
+  fontSize: "0.72rem",
+  fontWeight: 500,
+  color: "text.secondary",
+  fontVariantNumeric: "tabular-nums",
 };

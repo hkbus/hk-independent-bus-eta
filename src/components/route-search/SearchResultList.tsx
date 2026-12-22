@@ -17,6 +17,8 @@ import {
 
 interface SearchResultRowProps {
   itinerary: SearchItinerary;
+  group?: SearchItinerary[];
+  legOptions?: SearchTransitLeg[][];
   selected: boolean;
   isActive: boolean;
   fetchLiveEta: boolean;
@@ -28,6 +30,8 @@ interface SearchResultRowProps {
 
 const SearchResultList = ({
   itinerary,
+  group,
+  legOptions,
   selected,
   isActive,
   fetchLiveEta,
@@ -95,7 +99,19 @@ const SearchResultList = ({
     return `${formatClockTime(depart)} – ${formatClockTime(arrive)}`;
   }, [isActive, baseTimestamp, nextWaitMin, itinerary.estTotalMin, t]);
 
-  const fareText = formatFare(itinerary.totalFare);
+  const fareText = useMemo(() => {
+    const items = group && group.length > 0 ? group : [itinerary];
+    const fares = items
+      .map((item) => item.totalFare)
+      .filter((f): f is number => f !== null && Number.isFinite(f));
+    if (fares.length === 0) return "";
+    const min = Math.min(...fares);
+    const max = Math.max(...fares);
+    return min === max
+      ? formatFare(min)
+      : `${formatFare(min)}–${formatFare(max)}`;
+  }, [group, itinerary]);
+
   const transferLabel =
     itinerary.transfers === 0
       ? t("直達")
@@ -108,7 +124,7 @@ const SearchResultList = ({
       focusRipple
     >
       <Box sx={topLineSx}>
-        <RouteBadgeChain legs={itinerary.legs} />
+        <RouteBadgeChain legs={itinerary.legs} legOptions={legOptions} />
         <Typography component="span" sx={durationSx}>
           {itinerary.estTotalMin} {t("分鐘")}
         </Typography>

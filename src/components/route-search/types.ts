@@ -174,3 +174,66 @@ export const formatFare = (fare: number | null): string => {
   if (fare === null || !Number.isFinite(fare)) return "";
   return `$${fare % 1 === 0 ? fare.toFixed(0) : fare.toFixed(1)}`;
 };
+
+export interface ItineraryGroup {
+  key: string;
+  primary: SearchItinerary;
+  items: SearchItinerary[];
+  /** Unique route alternatives at each transit leg index across items in the group. */
+  legOptions: SearchTransitLeg[][];
+}
+
+export const getItineraryStopSignature = (
+  it: SearchItinerary,
+  routeList: Record<string, { stops: Record<string, string[]> }>
+): string => {
+  const parts: string[] = [];
+  for (const leg of it.legs) {
+    if (leg.type !== "transit") continue;
+    const route = routeList[leg.routeId];
+    const stops = route ? getRouteStopsForCompany(route.stops, leg.co) : [];
+    const onStopId = stops[leg.on] ?? `${leg.routeId}:${leg.on}`;
+    const offStopId = stops[leg.off] ?? `${leg.routeId}:${leg.off}`;
+    parts.push(`${onStopId}->${offStopId}`);
+  }
+  return parts.join("|");
+};
+
+export const groupItineraries = (
+  itineraries: SearchItinerary[],
+  routeList: Record<string, { stops: Record<string, string[]> }>
+): ItineraryGroup[] => {
+  const map = new Map<string, ItineraryGroup>();
+  for (const it of itineraries) {
+    const key = getItineraryStopSignature(it, routeList);
+    if (!key) continue;
+    let group = map.get(key);
+    const transitLegs = it.legs.filter(
+      (l): l is SearchTransitLeg => l.type === "transit"
+    );
+    if (!group) {
+      group = {
+        key,
+        primary: it,
+        items: [it],
+        legOptions: transitLegs.map((leg) => [leg]),
+      };
+      map.set(key, group);
+      continue;
+    }
+    group.items.push(it);
+    transitLegs.forEach((leg, idx) => {
+      if (!group!.legOptions[idx]) {
+        group!.legOptions[idx] = [leg];
+        return;
+      }
+      const exists = group!.legOptions[idx].some(
+        (existing) => existing.route === leg.route && existing.co === leg.co
+      );
+      if (!exists) {
+        group!.legOptions[idx].push(leg);
+      }
+    });
+  }
+  return Array.from(map.values());
+};
