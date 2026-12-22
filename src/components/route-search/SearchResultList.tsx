@@ -109,10 +109,10 @@ const BusEtaProbe = ({
     const hasEta = etaMsList.length > 0;
     const remarkText =
       etas.length > 0 && etas.every((e) => !e.eta)
-        ? (etas[0].remark?.[language] ||
-            etas[0].remark?.zh ||
-            etas[0].remark?.en ||
-            "")
+        ? etas[0].remark?.[language] ||
+          etas[0].remark?.zh ||
+          etas[0].remark?.en ||
+          ""
         : "";
     const hasRemark = Boolean(remarkText);
 
