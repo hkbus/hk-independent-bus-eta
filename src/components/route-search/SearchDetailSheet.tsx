@@ -95,22 +95,24 @@ const SearchDetailSheet = ({
   const [routedWalks, setRoutedWalks] = useState<
     Record<string, WalkRouteResult>
   >({});
-  const [earliestEtas, setEarliestEtas] = useState<
-    Record<string, number | null>
-  >({});
+  const [legEtaLists, setLegEtaLists] = useState<Record<string, number[]>>({});
 
-  const handleEarliestEta = useCallback(
-    (legKey: string, etaMs: number | null) => {
-      setEarliestEtas((prev) => {
-        if (prev[legKey] === etaMs) return prev;
-        return { ...prev, [legKey]: etaMs };
-      });
-    },
-    []
-  );
+  const handleLegEtas = useCallback((legKey: string, etaList: number[]) => {
+    setLegEtaLists((prev) => {
+      const cur = prev[legKey];
+      if (
+        cur &&
+        cur.length === etaList.length &&
+        cur.every((v, i) => v === etaList[i])
+      ) {
+        return prev;
+      }
+      return { ...prev, [legKey]: etaList };
+    });
+  }, []);
 
   useEffect(() => {
-    setEarliestEtas({});
+    setLegEtaLists({});
   }, [itinerary.id]);
 
   useEffect(() => {
@@ -152,7 +154,9 @@ const SearchDetailSheet = ({
     };
   }, [itinerary]);
 
-  // Build cumulative clock schedule aligned to each ride's earliest live ETA
+  // Build cumulative clock schedule aligned to the earliest catchable live ETA
+  // (>= arrival time at each stop). Never fabricate wait time when none match,
+  // and flag legs where all live ETAs leave before the rider arrives.
   const legTimes = useMemo(() => {
     let cursor = baseTimestamp ?? Date.now();
     let tIdx = 0;
@@ -170,6 +174,8 @@ const SearchDetailSheet = ({
           startMs: start.getTime(),
           endMs: end.getTime(),
           waitMin: 0,
+          missedConnection: false,
+          lastMissedEtaMs: null as number | null,
           start: formatClockTime(start),
           end: formatClockTime(end),
         };
@@ -177,16 +183,21 @@ const SearchDetailSheet = ({
 
       const alts = legOptions?.[tIdx++];
       const candidates = alts && alts.length > 0 ? alts : [leg];
-      const liveMs = candidates
-        .map((c) => earliestEtas[c.key])
-        .filter(
-          (ms): ms is number => typeof ms === "number" && ms >= rawStartMs
-        );
-      const boardMs = liveMs.length > 0 ? Math.min(...liveMs) : rawStartMs;
-      const waitMin =
-        liveMs.length > 0
-          ? Math.max(0, Math.round((boardMs - rawStartMs) / 60000))
-          : 0;
+      const loadedLists = candidates
+        .map((c) => legEtaLists[c.key])
+        .filter((arr): arr is number[] => Array.isArray(arr));
+      const allLoaded = loadedLists.length === candidates.length;
+      const allLiveMs = loadedLists.flat();
+      const catchableMs = allLiveMs.filter((ms) => ms >= rawStartMs);
+      const hasCatchable = catchableMs.length > 0;
+      const missedConnection =
+        allLoaded && allLiveMs.length > 0 && !hasCatchable;
+      const lastMissedEtaMs = missedConnection ? Math.max(...allLiveMs) : null;
+
+      const boardMs = hasCatchable ? Math.min(...catchableMs) : rawStartMs;
+      const waitMin = hasCatchable
+        ? Math.max(0, Math.round((boardMs - rawStartMs) / 60000))
+        : 0;
 
       const start = new Date(boardMs);
       cursor = boardMs + leg.estRideMin * 60000;
@@ -197,11 +208,13 @@ const SearchDetailSheet = ({
         startMs: boardMs,
         endMs: end.getTime(),
         waitMin,
+        missedConnection,
+        lastMissedEtaMs,
         start: formatClockTime(start),
         end: formatClockTime(end),
       };
     });
-  }, [itinerary.legs, legOptions, baseTimestamp, routedWalks, earliestEtas]);
+  }, [itinerary.legs, legOptions, baseTimestamp, routedWalks, legEtaLists]);
 
   const fareText = formatFare(itinerary.totalFare);
   const firstTime = legTimes[0]?.start ?? "";
@@ -341,6 +354,28 @@ const SearchDetailSheet = ({
                         </span>
                       </Box>
                     )}
+                    {legTimes[idx + 1]?.missedConnection &&
+                      legTimes[idx + 1].lastMissedEtaMs !== null && (
+                        <Box
+                          sx={{
+                            ...walkInfoSx,
+                            color: (theme) =>
+                              theme.palette.mode === "dark"
+                                ? "#fca5a5"
+                                : "#b91c1c",
+                            fontWeight: 600,
+                          }}
+                        >
+                          <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
+                          <span>
+                            {t("趕不上轉乘")} — {t("最後即時預報")}{" "}
+                            {formatClockTime(
+                              new Date(legTimes[idx + 1].lastMissedEtaMs!)
+                            )}
+                            （{t("早於到達時間")} {legTimes[idx + 1].start}）
+                          </span>
+                        </Box>
+                      )}
                   </Box>
                 </Box>
               );
@@ -503,7 +538,7 @@ const SearchDetailSheet = ({
                                     seq={altOnSeq}
                                     leaveTimeMode={leaveTimeMode}
                                     targetDepartMs={times.rawStartMs}
-                                    onEarliestEta={handleEarliestEta}
+                                    onEtaList={handleLegEtas}
                                     inline={true}
                                   />
                                 </Box>
@@ -566,7 +601,7 @@ const SearchDetailSheet = ({
                           seq={onSeq}
                           leaveTimeMode={leaveTimeMode}
                           targetDepartMs={times.rawStartMs}
-                          onEarliestEta={handleEarliestEta}
+                          onEtaList={handleLegEtas}
                         />
                       </Box>
                     )}
@@ -670,7 +705,7 @@ const LegLiveEtas = ({
   seq,
   leaveTimeMode = "now",
   targetDepartMs,
-  onEarliestEta,
+  onEtaList,
   inline = false,
 }: {
   legKey: string;
@@ -678,7 +713,7 @@ const LegLiveEtas = ({
   seq: number;
   leaveTimeMode?: LeaveTimeMode;
   targetDepartMs?: number;
-  onEarliestEta?: (legKey: string, etaMs: number | null) => void;
+  onEtaList?: (legKey: string, etaList: number[]) => void;
   inline?: boolean;
 }) => {
   const { t } = useTranslation();
@@ -699,6 +734,15 @@ const LegLiveEtas = ({
 
   const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, disabled);
 
+  const allFutureMs = useMemo(() => {
+    if (!etas) return [];
+    return etas
+      .filter((e) => e.eta)
+      .map((e) => new Date(e.eta).getTime())
+      .filter((ms) => Number.isFinite(ms) && ms >= nowMs)
+      .sort((a, b) => a - b);
+  }, [etas, nowMs]);
+
   const validMs = useMemo(() => {
     if (!etas) return [];
     const floorMs = isNowMode ? nowMs : Math.max(nowMs, departMs);
@@ -706,13 +750,14 @@ const LegLiveEtas = ({
       .filter((e) => e.eta)
       .map((e) => ({ co: e.co, etaMs: new Date(e.eta).getTime() }))
       .filter(({ etaMs }) => Number.isFinite(etaMs) && etaMs >= floorMs)
+      .sort((a, b) => a.etaMs - b.etaMs)
       .slice(0, 3);
   }, [etas, isNowMode, nowMs, departMs]);
 
   useEffect(() => {
     if (disabled || etas === null) return;
-    onEarliestEta?.(legKey, validMs[0]?.etaMs ?? null);
-  }, [disabled, etas, legKey, validMs, onEarliestEta]);
+    onEtaList?.(legKey, allFutureMs);
+  }, [disabled, etas, legKey, allFutureMs, onEtaList]);
 
   if (!nearEnough) return null;
   if (!isOnline) {

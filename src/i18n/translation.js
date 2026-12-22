@@ -259,6 +259,9 @@ const resources = {
       "暫無即時到站資料 — 或非服務／暫停班次":
         "No current ETA — may be out of schedule",
       候車約: "Wait",
+      趕不上轉乘: "May miss connection",
+      最後即時預報: "last ETA",
+      早於到達時間: "before arrival",
     },
   },
   zh: {

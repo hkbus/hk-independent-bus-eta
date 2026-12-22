@@ -34,6 +34,7 @@ interface SearchResultRowProps {
   stopOverrides: Record<string, number>;
   onUnavailableRoute?: (routeKey: string) => void;
   onEtaAvailabilityChange?: (routeKey: string, hasEta: boolean) => void;
+  onMissedConnectionChange?: (itineraryId: string, missed: boolean) => void;
 }
 
 interface EtaCheckItem {
@@ -86,8 +87,7 @@ const BusEtaProbe = ({
       .filter((e) => e.eta)
       .map((e) => new Date(e.eta).getTime())
       .filter((ms) => Number.isFinite(ms) && ms >= floorMs)
-      .sort((a, b) => a - b)
-      .slice(0, 2);
+      .sort((a, b) => a - b);
 
     const hasEta = etaMsList.length > 0;
     const hasRemark =
@@ -131,6 +131,7 @@ const SearchResultList = ({
   stopOverrides,
   onUnavailableRoute,
   onEtaAvailabilityChange,
+  onMissedConnectionChange,
 }: SearchResultRowProps) => {
   const {
     db: { routeList, stopList },
@@ -262,6 +263,40 @@ const SearchResultList = ({
     busChecks.length > 1 && missingRoutes.length > 0
       ? `${t("暫無即時預報")} (${missingRoutes.join(", ")})`
       : t("暫無即時預報");
+
+  // Forward-check every leg against arrival time to detect missed last-bus connections
+  const missedConnection = useMemo(() => {
+    if (!canFetchEta) return null;
+    let cursor = baseTimestamp ?? nowMs;
+    let tIdx = 0;
+    for (const leg of itinerary.legs) {
+      if (leg.type === "walk") {
+        cursor += leg.estMin * 60000;
+        continue;
+      }
+      const legChecks = busChecks.filter((b) => b.legIdx === tIdx++);
+      const loaded = legChecks
+        .map((b) => etaResults[b.key])
+        .filter((res): res is EtaCheckResult => Boolean(res));
+      const allLoaded =
+        legChecks.length > 0 && loaded.length === legChecks.length;
+      const allLiveMs = loaded.flatMap((res) => res.etaMsList);
+      const catchableMs = allLiveMs.filter((ms) => ms >= cursor);
+      if (allLoaded && allLiveMs.length > 0 && catchableMs.length === 0) {
+        return {
+          labels: legChecks.map((b) => b.label),
+          lastEtaMs: Math.max(...allLiveMs),
+        };
+      }
+      const boardMs = catchableMs.length > 0 ? Math.min(...catchableMs) : cursor;
+      cursor = boardMs + (leg.estRideMin + 1) * 60000;
+    }
+    return null;
+  }, [canFetchEta, baseTimestamp, nowMs, itinerary.legs, busChecks, etaResults]);
+
+  useEffect(() => {
+    onMissedConnectionChange?.(itinerary.id, Boolean(missedConnection));
+  }, [onMissedConnectionChange, itinerary.id, missedConnection]);
 
   const fromStopName = useMemo(() => {
     if (!firstLeg) return "";
@@ -443,6 +478,37 @@ const SearchResultList = ({
           <WarningIcon sx={noEtaWarnIconSx} />
           <Typography component="span" sx={noEtaWarnTextSx}>
             {noEtaLabel}
+          </Typography>
+        </Box>
+      )}
+
+      {isActive && isOnline && missedConnection && (
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+          }}
+        >
+          <WarningIcon
+            sx={{
+              fontSize: 14,
+              color: (theme) =>
+                theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
+            }}
+          />
+          <Typography
+            component="span"
+            sx={{
+              fontSize: "0.78rem",
+              fontWeight: 600,
+              color: (theme) =>
+                theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
+            }}
+          >
+            {t("趕不上轉乘")} ({missedConnection.labels.join("/")} ·{" "}
+            {t("最後即時預報")}{" "}
+            {formatClockTime(new Date(missedConnection.lastEtaMs))})
           </Typography>
         </Box>
       )}

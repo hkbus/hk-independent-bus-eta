@@ -156,6 +156,22 @@ const RouteSearch = () => {
   const [noEtaRouteKeys, setNoEtaRouteKeys] = useState<Set<string>>(
     () => new Set()
   );
+  const [missedItineraryIds, setMissedItineraryIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const handleMissedConnectionChange = useCallback(
+    (itineraryId: string, missed: boolean) => {
+      setMissedItineraryIds((prev) => {
+        if (missed && prev.has(itineraryId)) return prev;
+        if (!missed && !prev.has(itineraryId)) return prev;
+        const next = new Set(prev);
+        if (missed) next.add(itineraryId);
+        else next.delete(itineraryId);
+        return next;
+      });
+    },
+    []
+  );
   const [detailSchedule, setDetailSchedule] = useState<ScheduleSummary | null>(
     null
   );
@@ -196,6 +212,7 @@ const RouteSearch = () => {
     if (isFutureDeparture) {
       setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
       setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
+      setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
     }
   }, [isFutureDeparture]);
 
@@ -232,6 +249,7 @@ const RouteSearch = () => {
     lastSearchedAtRef.current = Date.now();
     setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
+    setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
     setSheetSnap((prev) => (prev === "minimized" ? "default" : prev));
     if (typeof window.Worker === "undefined") {
       setState((prev) => ({ ...prev, status: "done", phase: null }));
@@ -389,7 +407,11 @@ const RouteSearch = () => {
       stopList,
       stopMap
     );
-    if (isFutureDeparture || noEtaRouteKeys.size === 0) return groups;
+    if (
+      isFutureDeparture ||
+      (noEtaRouteKeys.size === 0 && missedItineraryIds.size === 0)
+    )
+      return groups;
 
     const legHasNoEta = (leg: {
       routeId: string;
@@ -404,10 +426,14 @@ const RouteSearch = () => {
       return noEtaRouteKeys.has(`${leg.routeId.toUpperCase()}/${onSeq}`);
     };
 
-    const getGroupTier = (g: (typeof groups)[number]): number =>
-      g.legOptions.some((alts) => alts.length > 0 && alts.every(legHasNoEta))
-        ? 1
-        : 0;
+    const getGroupTier = (g: (typeof groups)[number]): number => {
+      if (g.items.some((it) => missedItineraryIds.has(it.id))) return 2;
+      if (
+        g.legOptions.some((alts) => alts.length > 0 && alts.every(legHasNoEta))
+      )
+        return 1;
+      return 0;
+    };
 
     return [...groups].sort((a, b) => getGroupTier(a) - getGroupTier(b));
   }, [
@@ -417,6 +443,7 @@ const RouteSearch = () => {
     stopMap,
     isFutureDeparture,
     noEtaRouteKeys,
+    missedItineraryIds,
     stopOverrides,
   ]);
 
@@ -946,6 +973,7 @@ const RouteSearch = () => {
                 stopOverrides={stopOverrides}
                 onUnavailableRoute={handleUnavailableRoute}
                 onEtaAvailabilityChange={handleEtaAvailabilityChange}
+                onMissedConnectionChange={handleMissedConnectionChange}
               />
             ))}
           </>
