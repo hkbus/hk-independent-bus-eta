@@ -106,10 +106,10 @@ export const SearchContextProvider = ({
       location: { lat: addr.location.lat, lng: addr.location.lng },
     };
     setRecentLocations((prev) => {
-      const next = [clean, ...prev.filter((item) => !isSameLocation(item, clean))].slice(
-        0,
-        MAX_RECENT_LOCATIONS
-      );
+      const next = [
+        clean,
+        ...prev.filter((item) => !isSameLocation(item, clean)),
+      ].slice(0, MAX_RECENT_LOCATIONS);
       saveRecentLocations(next);
       return next;
     });
