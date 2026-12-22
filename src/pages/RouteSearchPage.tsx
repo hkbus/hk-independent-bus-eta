@@ -261,7 +261,9 @@ const RouteSearch = () => {
             leg.off - 1,
             Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
           );
-          if (unavailableRouteKeys.has(`${leg.routeId.toUpperCase()}/${onSeq}`)) {
+          if (
+            unavailableRouteKeys.has(`${leg.routeId.toUpperCase()}/${onSeq}`)
+          ) {
             return false;
           }
         }

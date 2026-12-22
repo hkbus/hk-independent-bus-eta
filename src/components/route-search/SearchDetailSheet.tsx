@@ -586,8 +586,7 @@ const LegLiveEtas = ({
 
   const valid = etas.filter((e) => e.eta).slice(0, 3);
   if (valid.length === 0) {
-    const remark =
-      etas.length > 0 ? etas[0].remark[language] || "" : "";
+    const remark = etas.length > 0 ? etas[0].remark[language] || "" : "";
     return (
       <Box
         component="span"
