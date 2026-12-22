@@ -8,7 +8,9 @@ import {
 } from "react";
 import { Marker, Source, Layer } from "react-map-gl/maplibre";
 import type { Feature, FeatureCollection, LineString } from "geojson";
+import { useTranslation } from "react-i18next";
 import { Box, type SxProps, type Theme } from "@mui/material";
+import { SwapHoriz as SwapHorizIcon } from "@mui/icons-material";
 import type {
   Company,
   Location as GeoLocation,
@@ -24,7 +26,7 @@ import {
   flattenRouteGeoJson,
   snapStopSequenceToAlignment,
 } from "../../../routeAlignment";
-import { checkPosition, getLineColor } from "../../../utils";
+import { checkPosition, getDistance, getLineColor } from "../../../utils";
 import BaseMap from "./BaseMap";
 import { ROUTE_ARROW_ID, makeRouteArrow } from "./RouteMap";
 import SelfCircle from "./SelfCircle";
@@ -37,6 +39,7 @@ import { useImperativeMap } from "./useImperativeMap";
 import {
   SearchItinerary,
   SearchTransitLeg,
+  getBadgeTextColor,
   getReadableLineColor,
   getRouteStopsForCompany,
 } from "../../route-search/types";
@@ -335,6 +338,8 @@ interface TransitLegLayerProps {
   leg: SearchTransitLeg;
   lv: number;
   overrideOffset: number;
+  isTransferAlight?: boolean;
+  isTransferBoard?: boolean;
   onStopClick: (legKey: string, offset: number) => void;
   onEndpointsChange: (
     legKey: string,
@@ -346,6 +351,8 @@ const TransitLegLayer = ({
   leg,
   lv,
   overrideOffset,
+  isTransferAlight = false,
+  isTransferBoard = false,
   onStopClick,
   onEndpointsChange,
 }: TransitLegLayerProps) => {
@@ -476,8 +483,15 @@ const TransitLegLayer = ({
         const markerLoc =
           (isPassed ? null : snapped?.stopCoords.get(absSeq)) ?? stop.location;
 
-        // Show prominent dots for boarding/alighting; compact clickable dots in between
-        const size = isBoarding || isAlighting ? 14 : 9;
+        const isTransferStop =
+          (isBoarding && isTransferBoard) || (isAlighting && isTransferAlight);
+
+        // Show prominent dots for boarding/alighting (larger double-halo for transfers); compact clickable dots in between
+        const size = isTransferStop
+          ? 16
+          : isBoarding || isAlighting
+            ? 14
+            : 9;
         const border = isBoarding || isAlighting ? 3 : 2;
         const bg = isBoarding ? lineColor : innerBg;
         const stroke = isPassed ? "#9e9e9e" : lineColor;
@@ -488,6 +502,7 @@ const TransitLegLayer = ({
             longitude={markerLoc.lng}
             latitude={markerLoc.lat}
             anchor="center"
+            style={isTransferStop ? { zIndex: 3 } : undefined}
           >
             <Box
               component="button"
@@ -504,7 +519,9 @@ const TransitLegLayer = ({
                 borderRadius: "50%",
                 backgroundColor: bg,
                 border: `${border}px solid ${stroke}`,
-                boxShadow: "0 1px 4px rgba(0,0,0,0.28)",
+                boxShadow: isTransferStop
+                  ? `0 0 0 2px ${innerBg}, 0 0 0 3.5px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.35)`
+                  : "0 1px 4px rgba(0,0,0,0.28)",
                 p: 0,
                 cursor: absSeq < leg.off ? "pointer" : "default",
                 opacity: isPassed ? 0.6 : 1,
@@ -668,6 +685,171 @@ const WalkLines = ({
   );
 };
 
+const TRANSFER_MERGE_METERS = 120;
+
+interface TransferMarkersProps {
+  transitLegs: SearchTransitLeg[];
+  stopOverrides: Record<string, number>;
+  snappedEndpoints: Record<string, SnappedEndpoints>;
+}
+
+const TransferMarkers = ({
+  transitLegs,
+  stopOverrides,
+  snappedEndpoints,
+}: TransferMarkersProps) => {
+  const {
+    db: { routeList, stopList },
+  } = useContext(DbContext);
+  const { colorMode } = useContext(AppContext);
+  const { t } = useTranslation();
+
+  const transfers = useMemo(() => {
+    if (transitLegs.length < 2) return [];
+
+    const getLegLoc = (
+      leg: SearchTransitLeg,
+      seq: number,
+      kind: "on" | "off"
+    ): GeoLocation | null => {
+      const snapped = snappedEndpoints[leg.key]?.[kind];
+      if (snapped) return snapped;
+      const route = routeList[leg.routeId];
+      if (!route) return null;
+      const stops = getRouteStopsForCompany(route.stops, leg.co);
+      return stopList[stops[seq]]?.location ?? null;
+    };
+
+    const items: Array<{
+      key: string;
+      offLoc: GeoLocation;
+      onLoc: GeoLocation;
+      merged: boolean;
+      nextLabel: string;
+      nextColor: string;
+    }> = [];
+
+    for (let i = 0; i < transitLegs.length - 1; i++) {
+      const cur = transitLegs[i];
+      const next = transitLegs[i + 1];
+      const nextOnSeq = Math.min(
+        next.off - 1,
+        Math.max(next.on, next.on + (stopOverrides[next.key] ?? 0))
+      );
+      const offLoc = getLegLoc(cur, cur.off, "off");
+      const onLoc = getLegLoc(next, nextOnSeq, "on");
+      if (!offLoc || !onLoc) continue;
+
+      const nextRoute = routeList[next.routeId];
+      const nextCos = (nextRoute?.co ?? [next.co]) as Company[];
+      const nextColor = getReadableLineColor(
+        nextCos,
+        next.route,
+        getLineColor(nextCos, next.route)
+      );
+      items.push({
+        key: `${cur.key}->${next.key}`,
+        offLoc,
+        onLoc,
+        merged: getDistance(offLoc, onLoc) <= TRANSFER_MERGE_METERS,
+        nextLabel: next.co === "mtr" ? t(next.route) : next.route,
+        nextColor,
+      });
+    }
+
+    return items;
+  }, [transitLegs, stopOverrides, snappedEndpoints, routeList, stopList, t]);
+
+  if (transfers.length === 0) return null;
+  const pillBg = colorMode === "dark" ? "#1e1e1e" : "#ffffff";
+  const pillBorder = colorMode === "dark" ? "#4b5563" : "#d1d5db";
+  const iconColor = colorMode === "dark" ? "#f9fafb" : "#111827";
+
+  return (
+    <>
+      {transfers.map((tr) => {
+        const pillLoc = tr.merged
+          ? {
+              lat: (tr.offLoc.lat + tr.onLoc.lat) / 2,
+              lng: (tr.offLoc.lng + tr.onLoc.lng) / 2,
+            }
+          : tr.onLoc;
+
+        return (
+          <div key={tr.key}>
+            {!tr.merged && (
+              <Marker
+                longitude={tr.offLoc.lng}
+                latitude={tr.offLoc.lat}
+                anchor="bottom"
+                offset={[0, -10]}
+                style={{ zIndex: 5, pointerEvents: "none" }}
+              >
+                <Box
+                  sx={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: "50%",
+                    backgroundColor: pillBg,
+                    border: `1.5px solid ${pillBorder}`,
+                    boxShadow: "0 2px 6px rgba(0,0,0,0.32)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: iconColor,
+                  }}
+                >
+                  <SwapHorizIcon sx={{ fontSize: 14 }} />
+                </Box>
+              </Marker>
+            )}
+            <Marker
+              longitude={pillLoc.lng}
+              latitude={pillLoc.lat}
+              anchor="bottom"
+              offset={[0, -10]}
+              style={{ zIndex: 5, pointerEvents: "none" }}
+            >
+              <Box
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "4px",
+                  px: "6px",
+                  py: "2px",
+                  borderRadius: "999px",
+                  backgroundColor: pillBg,
+                  border: `1.5px solid ${pillBorder}`,
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.32)",
+                  color: iconColor,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <SwapHorizIcon sx={{ fontSize: 14, flexShrink: 0 }} />
+                <Box
+                  component="span"
+                  sx={{
+                    px: "5px",
+                    py: "1px",
+                    borderRadius: "4px",
+                    backgroundColor: tr.nextColor,
+                    color: getBadgeTextColor(tr.nextColor),
+                    fontSize: "0.7rem",
+                    fontWeight: 700,
+                    lineHeight: 1.25,
+                  }}
+                >
+                  {tr.nextLabel}
+                </Box>
+              </Box>
+            </Marker>
+          </div>
+        );
+      })}
+    </>
+  );
+};
+
 interface SearchMapProps {
   itinerary: SearchItinerary | null;
   start: GeoLocation;
@@ -819,16 +1001,23 @@ const SearchMap = ({
         />
         {transitLegs
           .filter((leg) => Boolean(routeList[leg.routeId]))
-          .map((leg, idx) => (
+          .map((leg, idx, arr) => (
             <TransitLegLayer
               key={`slot-${idx}`}
               lv={idx}
               leg={leg}
               overrideOffset={stopOverrides[leg.key] ?? 0}
+              isTransferBoard={idx > 0}
+              isTransferAlight={idx < arr.length - 1}
               onStopClick={onStopClick}
               onEndpointsChange={handleEndpointsChange}
             />
           ))}
+        <TransferMarkers
+          transitLegs={transitLegs}
+          stopOverrides={stopOverrides}
+          snappedEndpoints={snappedEndpoints}
+        />
         <OriginDot
           start={end ? safeStart : null}
           isCurrentLocation={(() => {
