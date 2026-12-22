@@ -88,6 +88,7 @@ export const getLeaveDate = (leaveTime: LeaveTime): Date => {
 };
 
 export const ETA_FETCH_HORIZON_MS = 90 * 60 * 1000;
+export const ETA_FETCH_PAST_GRACE_MS = 10 * 60 * 1000;
 export const ETA_EXACT_TIME_THRESHOLD_MIN = 30;
 
 export const isNearEnoughForLiveEta = (
@@ -96,7 +97,28 @@ export const isNearEnoughForLiveEta = (
   nowMs: number = Date.now()
 ): boolean => {
   if (leaveMode === "now") return true;
-  return departMs - nowMs <= ETA_FETCH_HORIZON_MS;
+  const diffMs = departMs - nowMs;
+  return diffMs >= -ETA_FETCH_PAST_GRACE_MS && diffMs <= ETA_FETCH_HORIZON_MS;
+};
+
+export const isLastBusPassedRemark = (text: string): boolean =>
+  /最後班次|尾班車|末班車|尾班列車|末班列車|final (?:bus|train)|last (?:bus|train)/i.test(
+    text
+  );
+
+export const isSameNightWindow = (
+  targetMs: number,
+  nowMs: number = Date.now()
+): boolean => {
+  const diffMs = targetMs - nowMs;
+  if (diffMs < -ETA_FETCH_PAST_GRACE_MS || diffMs > ETA_FETCH_HORIZON_MS) {
+    return false;
+  }
+  const nowHkt = new Date(nowMs + 8 * 60 * 60 * 1000).getUTCHours();
+  const targetHkt = new Date(targetMs + 8 * 60 * 60 * 1000).getUTCHours();
+  // Don't let tonight's late-night "last bus/train passed" affect tomorrow's 05:00+ service
+  if (nowHkt < 5 && targetHkt >= 5) return false;
+  return true;
 };
 
 export const shouldUseExactEtaFormat = (

@@ -39,7 +39,9 @@ import {
   getBadgeTextColor,
   getReadableLineColor,
   getRouteStopsForCompany,
+  isLastBusPassedRemark,
   isNearEnoughForLiveEta,
+  isSameNightWindow,
   shouldUseExactEtaFormat,
 } from "./types";
 import {
@@ -847,7 +849,14 @@ const LegLiveEtas = ({
       etas.length > 0 && etas.every((e) => !e.eta)
         ? etas[0].remark[language] || ""
         : "";
-    if (!isNowMode && !remark) return null;
+    if (!isNowMode) {
+      if (
+        !remark ||
+        (isLastBusPassedRemark(remark) && !isSameNightWindow(departMs, nowMs))
+      ) {
+        return null;
+      }
+    }
     return (
       <Box
         component="span"
