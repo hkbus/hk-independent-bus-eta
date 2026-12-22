@@ -133,7 +133,10 @@ const BusEtaProbe = ({
       // For MTR: empty UP/DOWN from live getSchedule.php means no trains are
       // currently operating on that direction; keep status:0 disruption messages
       // visible instead of silently hiding the route.
-      if (!hasAnyFutureEta && ((isMtr && !hasRemark) || (!isMtr && hasRemark))) {
+      if (
+        !hasAnyFutureEta &&
+        ((isMtr && !hasRemark) || (!isMtr && hasRemark))
+      ) {
         onUnavailable?.(routeKey);
       }
     }
