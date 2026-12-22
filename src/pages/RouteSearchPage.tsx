@@ -1040,7 +1040,9 @@ const RouteSearch = () => {
                 <Typography sx={{ fontSize: "0.95rem", fontWeight: 600 }}>
                   {t("找不到符合條件的路線")}
                 </Typography>
-                <Typography sx={{ fontSize: "0.8rem", color: "text.secondary" }}>
+                <Typography
+                  sx={{ fontSize: "0.8rem", color: "text.secondary" }}
+                >
                   {t("可以放寬步行距離，或改用外部地圖。")}
                 </Typography>
                 <Box

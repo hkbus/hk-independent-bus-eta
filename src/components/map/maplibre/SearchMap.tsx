@@ -538,57 +538,58 @@ const TransitLegLayer = ({
       </Source>
       {visible &&
         visibleStops.map((stopId, idx) => {
-        const stop = stopList[stopId];
-        if (!stop?.location) return null;
-        const absSeq = leg.on + idx;
-        const isBoarding = absSeq === activeOnSeq;
-        const isAlighting = absSeq === leg.off;
-        // Hide intermediate waypoint dots so users don't confuse them with transfer stops
-        if (!isBoarding && !isAlighting) return null;
-        const markerLoc = snapped?.stopCoords.get(absSeq) ?? stop.location;
+          const stop = stopList[stopId];
+          if (!stop?.location) return null;
+          const absSeq = leg.on + idx;
+          const isBoarding = absSeq === activeOnSeq;
+          const isAlighting = absSeq === leg.off;
+          // Hide intermediate waypoint dots so users don't confuse them with transfer stops
+          if (!isBoarding && !isAlighting) return null;
+          const markerLoc = snapped?.stopCoords.get(absSeq) ?? stop.location;
 
-        const isTransferStop =
-          (isBoarding && isTransferBoard) || (isAlighting && isTransferAlight);
+          const isTransferStop =
+            (isBoarding && isTransferBoard) ||
+            (isAlighting && isTransferAlight);
 
-        const size = isTransferStop ? 16 : 14;
-        const border = 3;
-        const bg = isBoarding ? lineColor : innerBg;
-        const stroke = lineColor;
+          const size = isTransferStop ? 16 : 14;
+          const border = 3;
+          const bg = isBoarding ? lineColor : innerBg;
+          const stroke = lineColor;
 
-        return (
-          <Marker
-            key={`${leg.key}-${stopId}-${idx}`}
-            longitude={markerLoc.lng}
-            latitude={markerLoc.lat}
-            anchor="center"
-            style={isTransferStop ? { zIndex: 3 } : undefined}
-          >
-            <Box
-              component="button"
-              type="button"
-              aria-label={`${leg.route} - ${stop.name[language]}`}
-              onClick={() => {
-                if (absSeq < leg.off) {
-                  onStopClick(leg.key, idx);
-                }
-              }}
-              sx={{
-                width: size,
-                height: size,
-                borderRadius: "50%",
-                backgroundColor: bg,
-                border: `${border}px solid ${stroke}`,
-                boxShadow: isTransferStop
-                  ? `0 0 0 2px ${innerBg}, 0 0 0 3.5px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.35)`
-                  : "0 1px 4px rgba(0,0,0,0.28)",
-                p: 0,
-                cursor: absSeq < leg.off ? "pointer" : "default",
-                display: "block",
-              }}
-            />
-          </Marker>
-        );
-      })}
+          return (
+            <Marker
+              key={`${leg.key}-${stopId}-${idx}`}
+              longitude={markerLoc.lng}
+              latitude={markerLoc.lat}
+              anchor="center"
+              style={isTransferStop ? { zIndex: 3 } : undefined}
+            >
+              <Box
+                component="button"
+                type="button"
+                aria-label={`${leg.route} - ${stop.name[language]}`}
+                onClick={() => {
+                  if (absSeq < leg.off) {
+                    onStopClick(leg.key, idx);
+                  }
+                }}
+                sx={{
+                  width: size,
+                  height: size,
+                  borderRadius: "50%",
+                  backgroundColor: bg,
+                  border: `${border}px solid ${stroke}`,
+                  boxShadow: isTransferStop
+                    ? `0 0 0 2px ${innerBg}, 0 0 0 3.5px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.35)`
+                    : "0 1px 4px rgba(0,0,0,0.28)",
+                  p: 0,
+                  cursor: absSeq < leg.off ? "pointer" : "default",
+                  display: "block",
+                }}
+              />
+            </Marker>
+          );
+        })}
     </>
   );
 };
