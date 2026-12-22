@@ -6,8 +6,11 @@ export interface WalkRouteResult {
   durationMin: number;
 }
 
+const LANDSD_PEDROUTE_URL =
+  "https://mapapi.hkmapservice.gov.hk/PedRoute/NAServer/route/solve";
 const DEFAULT_OSRM_FOOT_BASE = "https://routing.openstreetmap.de/routed-foot";
 const VALHALLA_ROUTE_URL = "https://valhalla1.openstreetmap.de/route";
+const HK_WALK_METERS_PER_MIN = 75;
 const REQUEST_TIMEOUT_MS = 8000;
 const RATE_LIMIT_COOLDOWN_MS = 20000;
 const PRIORITY_RETRY_DELAYS_MS = [500, 1000, 2000, 3000];
@@ -21,6 +24,7 @@ const inFlight = new Map<string, Promise<WalkRouteResult | null>>();
 const listeners = new Set<() => void>();
 let cacheVersion = 0;
 
+let landsdCooldownUntil = 0;
 let osrmCooldownUntil = 0;
 let valhallaCooldownUntil = 0;
 
@@ -176,6 +180,113 @@ interface RequestOutcome {
   retryable: boolean;
 }
 
+/**
+ * Official HK Lands Department 3D Pedestrian Route Search API (CSDI open data).
+ * Uses `travelMode=5` (Unpaid Area Preferable Path) to favor public streets,
+ * footbridges, and subways while avoiding paid-area MTR concourse shortcuts.
+ */
+const requestLandsD = (
+  from: Location,
+  to: Location
+): Promise<RequestOutcome> => {
+  const stops = {
+    features: [
+      {
+        attributes: { Name: "Start" },
+        geometry: {
+          spatialReference: { latestWkid: 4326 },
+          x: from.lng,
+          y: from.lat,
+        },
+      },
+      {
+        attributes: { Name: "End" },
+        geometry: {
+          spatialReference: { latestWkid: 4326 },
+          x: to.lng,
+          y: to.lat,
+        },
+      },
+    ],
+  };
+  const url = `${LANDSD_PEDROUTE_URL}?stops=${encodeURIComponent(
+    JSON.stringify(stops)
+  )}&travelMode=5&directionsLanguage=en&directionsLengthUnits=esriNAUMeters&outSR=4326&f=json&returnZ=false`;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(
+    () => controller.abort(),
+    REQUEST_TIMEOUT_MS
+  );
+  return fetch(url, { signal: controller.signal })
+    .then(async (res): Promise<RequestOutcome> => {
+      if (res.status === 429) {
+        landsdCooldownUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+        return { result: null, retryable: true };
+      }
+      if (res.status >= 500) {
+        return { result: null, retryable: true };
+      }
+      if (!res.ok) return { result: null, retryable: false };
+      const json = (await res.json()) as {
+        error?: { code?: number };
+        routes?: {
+          features?: Array<{
+            attributes?: { Total_Length?: number };
+            geometry?: { paths?: number[][][] };
+          }>;
+        };
+        directions?: Array<{
+          summary?: { totalLength?: number };
+        }>;
+      };
+      if (json?.error) {
+        return { result: null, retryable: false };
+      }
+      const feature = json?.routes?.features?.[0];
+      const paths = feature?.geometry?.paths;
+      if (!Array.isArray(paths) || paths.length === 0) {
+        return { result: null, retryable: false };
+      }
+      const coords: [number, number][] = [];
+      for (const path of paths) {
+        for (const pt of path) {
+          if (
+            Array.isArray(pt) &&
+            typeof pt[0] === "number" &&
+            typeof pt[1] === "number" &&
+            Number.isFinite(pt[0]) &&
+            Number.isFinite(pt[1])
+          ) {
+            coords.push([pt[0], pt[1]]);
+          }
+        }
+      }
+      const rawLength =
+        feature?.attributes?.Total_Length ??
+        json?.directions?.[0]?.summary?.totalLength;
+      if (coords.length < 2 || typeof rawLength !== "number") {
+        return { result: null, retryable: false };
+      }
+      const distanceMeters = Math.round(rawLength);
+      return {
+        result: {
+          coordinates: coords,
+          distanceMeters,
+          // Match search-worker.js HK pedestrian pace (~4.5 km/h = 75 m/min)
+          durationMin: Math.max(
+            1,
+            Math.round(distanceMeters / HK_WALK_METERS_PER_MIN)
+          ),
+        },
+        retryable: false,
+      };
+    })
+    .catch(() => ({ result: null, retryable: true }))
+    .finally(() => {
+      window.clearTimeout(timeout);
+    });
+};
+
 const requestOsrm = (
   base: string,
   from: Location,
@@ -302,13 +413,13 @@ const sleep = (ms: number) =>
   });
 
 /**
- * Fetches pedestrian footpath geometry + distance/duration using two free
- * open-data OSM pedestrian routers with automatic failover and cooldowns:
- * - Priority calls (active map / detail view) prefer OSRM routed-foot and
- *   fail over immediately to Valhalla pedestrian on 429/error/timeout.
- * - Background calls (list walk times) prefer Valhalla pedestrian so they
- *   never starve or rate-limit the map's OSRM requests, failing over to OSRM
- *   if Valhalla is busy.
+ * Fetches pedestrian footpath geometry + distance/duration using open-data
+ * routers with automatic failover and per-provider cooldowns:
+ * - Priority calls (active map / detail view) use HK Lands Department's
+ *   3D Pedestrian Route Search API first, failing over to OSRM routed-foot
+ *   and Valhalla pedestrian.
+ * - Background calls (list walk times) use Valhalla → OSRM so they never
+ *   send burst traffic to the LandsD Map API.
  */
 export const fetchWalkRoute = async (
   from: Location,
@@ -349,6 +460,9 @@ export const fetchWalkRoute = async (
         if (customBase) {
           providers.push(() => requestOsrm(customBase, from, to));
         } else if (isHigh) {
+          if (now >= landsdCooldownUntil) {
+            providers.push(() => requestLandsD(from, to));
+          }
           if (now >= osrmCooldownUntil) {
             providers.push(() => requestOsrm(osrmBase, from, to));
           }
@@ -363,8 +477,9 @@ export const fetchWalkRoute = async (
             providers.push(() => requestOsrm(osrmBase, from, to));
           }
         }
-        // If both are in cooldown, still try both so we recover as soon as allowed
+        // If all providers are in cooldown, still try fallbacks to recover promptly
         if (providers.length === 0) {
+          if (isHigh) providers.push(() => requestLandsD(from, to));
           providers.push(
             () => requestValhalla(from, to),
             () => requestOsrm(osrmBase, from, to)
