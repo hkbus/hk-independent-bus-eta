@@ -46,10 +46,7 @@ import {
   isSameNightWindow,
   shouldUseExactEtaFormat,
 } from "./types";
-import {
-  getMtrJourneyPlannerUrl,
-  preloadMtrStationIds,
-} from "./mtrStationIds";
+import { getMtrJourneyPlannerUrl, preloadMtrStationIds } from "./mtrStationIds";
 import {
   WalkRouteResult,
   fetchWalkRoute,
