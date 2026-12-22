@@ -1,9 +1,9 @@
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import debounce from "lodash.debounce";
-import AsyncSelect from "react-select/async";
-import {
+import Select, {
   components as selectComponents,
+  type InputActionMeta,
   type OptionProps,
   type StylesConfig,
 } from "react-select";
@@ -60,19 +60,16 @@ const AddressInput = ({
   const theme = useTheme();
   const isDark = theme.palette.mode === "dark";
   const abortController = useRef<AbortController | null>(null);
+  const [inputValue, setInputValue] = useState("");
+  const [geoSuggestions, setGeoSuggestions] = useState<AddressOption[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
 
   const recentOptions = useMemo<AddressOption[]>(
     () => recentLocations.map((addr) => ({ ...addr, isRecent: true })),
     [recentLocations]
   );
 
-  // Refs keep debounced loadOptions and stable custom Option component up to date
-  const recentRef = useRef<AddressOption[]>(recentOptions);
-  recentRef.current = recentOptions;
-
-  const recentKeySetRef = useRef<Set<string>>(new Set());
-  recentKeySetRef.current = new Set(recentOptions.map(getOptionKey));
-
+  // Refs keep the stable custom Option component up to date without losing focus
   const onRemoveRecentRef = useRef(onRemoveRecent);
   onRemoveRecentRef.current = onRemoveRecent;
 
@@ -82,73 +79,109 @@ const AddressInput = ({
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
 
-  const loadAddress = useRef(
-    debounce((addr: string, callback: (options: AddressOption[]) => void) => {
-      const trimmed = addr.trim();
-      if (!trimmed) {
-        callback(recentRef.current);
-        return;
-      }
-
-      const lower = trimmed.toLowerCase();
-      const matchingRecents = recentRef.current.filter((item) =>
-        item.label.toLowerCase().includes(lower)
-      );
-      const seenKeys = new Set(matchingRecents.map(getOptionKey));
-
-      const stopAddresses: AddressOption[] = Object.values(stopList)
-        .filter(
-          (stop) =>
-            stop.name.zh.includes(trimmed) ||
-            stop.name.en.toLowerCase().includes(lower)
-        )
-        .map((stop) => ({
-          label: `${stop.name[language]} - ${t("車站")}`,
-          location: stop.location,
-        }))
-        .filter((opt) => {
-          const key = getOptionKey(opt);
-          if (seenKeys.has(key)) return false;
-          seenKeys.add(key);
-          return true;
-        })
-        .slice(0, 10);
-
+  const fetchGeodata = useRef(
+    debounce((trimmed: string, lang: "zh" | "en") => {
       if (abortController.current) {
         abortController.current.abort();
       }
+      if (!trimmed) {
+        setGeoSuggestions([]);
+        setIsLoading(false);
+        return;
+      }
+
       const controller = new AbortController();
       abortController.current = controller;
+      setIsLoading(true);
 
       loadAddressFromGeodata(trimmed, {
         signal: controller.signal,
       })
         .then((suggestions) => {
           if (controller.signal.aborted) return;
-          const geoOptions: AddressOption[] = [];
-          suggestions.forEach(({ name, address, lat, lng }) => {
-            const opt: AddressOption = {
-              label: [name[language], address[language]]
-                .filter((e) => e)
-                .join(" - "),
+          setGeoSuggestions(
+            suggestions.map(({ name, address, lat, lng }) => ({
+              label: [name[lang], address[lang]].filter((e) => e).join(" - "),
               location: { lat, lng },
-            };
-            const key = getOptionKey(opt);
-            if (!seenKeys.has(key)) {
-              seenKeys.add(key);
-              geoOptions.push(opt);
-            }
-          });
-          callback(matchingRecents.concat(stopAddresses, geoOptions));
+            }))
+          );
+          setIsLoading(false);
         })
         .catch(() => {
-          // Gracefully keep recent + local stop matches when offline or aborted
           if (!controller.signal.aborted) {
-            callback(matchingRecents.concat(stopAddresses));
+            setGeoSuggestions([]);
+            setIsLoading(false);
           }
         });
     }, 200)
   ).current;
+
+  const handleInputChange = useCallback(
+    (next: string, meta: InputActionMeta) => {
+      if (meta.action === "input-change") {
+        setInputValue(next);
+        const trimmed = next.trim();
+        if (!trimmed) {
+          fetchGeodata.cancel();
+          if (abortController.current) abortController.current.abort();
+          setGeoSuggestions([]);
+          setIsLoading(false);
+        } else {
+          fetchGeodata(trimmed, language);
+        }
+      } else if (
+        meta.action === "menu-close" ||
+        meta.action === "input-blur" ||
+        meta.action === "set-value"
+      ) {
+        fetchGeodata.cancel();
+        if (abortController.current) abortController.current.abort();
+        setInputValue("");
+        setGeoSuggestions([]);
+        setIsLoading(false);
+      }
+    },
+    [fetchGeodata, language]
+  );
+
+  // Always reactive: show all recents when empty, or matching recents on top while typing
+  const visibleOptions = useMemo<AddressOption[]>(() => {
+    const trimmed = inputValue.trim();
+    if (!trimmed) return recentOptions;
+
+    const lower = trimmed.toLowerCase();
+    const matchingRecents = recentOptions.filter((item) =>
+      item.label.toLowerCase().includes(lower)
+    );
+    const seenKeys = new Set(matchingRecents.map(getOptionKey));
+
+    const stopAddresses: AddressOption[] = Object.values(stopList)
+      .filter(
+        (stop) =>
+          stop.name.zh.includes(trimmed) ||
+          stop.name.en.toLowerCase().includes(lower)
+      )
+      .map((stop) => ({
+        label: `${stop.name[language]} - ${t("車站")}`,
+        location: stop.location,
+      }))
+      .filter((opt) => {
+        const key = getOptionKey(opt);
+        if (seenKeys.has(key)) return false;
+        seenKeys.add(key);
+        return true;
+      })
+      .slice(0, 10);
+
+    const dedupedGeo = geoSuggestions.filter((opt) => {
+      const key = getOptionKey(opt);
+      if (seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    });
+
+    return matchingRecents.concat(stopAddresses, dedupedGeo);
+  }, [inputValue, recentOptions, stopList, language, t, geoSuggestions]);
 
   const customComponents = useMemo(
     () => ({
@@ -341,25 +374,27 @@ const AddressInput = ({
   );
 
   return (
-    <AddressAsyncSelect
+    <AddressSelect
       isClearable
       value={value}
-      defaultOptions={recentOptions.length > 0 ? recentOptions : false}
-      loadOptions={loadAddress}
+      inputValue={inputValue}
+      onInputChange={handleInputChange}
+      options={visibleOptions}
+      isLoading={isLoading}
+      menuIsOpen={
+        inputValue.trim().length === 0 && recentOptions.length === 0
+          ? false
+          : undefined
+      }
       placeholder={placeholder}
       aria-label={placeholder}
-      filterOption={(candidate) => {
-        if (candidate.data.isRecent) {
-          return recentKeySetRef.current.has(getOptionKey(candidate.data));
-        }
-        return true;
-      }}
+      filterOption={() => true}
       getOptionValue={(opt) =>
         `${opt.isRecent ? "r:" : "s:"}${getOptionKey(opt)}:${opt.location.lat.toFixed(5)},${opt.location.lng.toFixed(5)}`
       }
       components={customComponents}
-      noOptionsMessage={({ inputValue }) =>
-        inputValue ? t("route-search-no-result") : null
+      noOptionsMessage={({ inputValue: q }) =>
+        q.trim() ? t("route-search-no-result") : null
       }
       onChange={(newVal) => onChange(stripOption(newVal ?? null))}
       classNamePrefix="react-select"
@@ -420,6 +455,6 @@ const loadAddressFromGeodata = async (
 
 export default AddressInput;
 
-const AddressAsyncSelect = styled(AsyncSelect<AddressOption>)({
+const AddressSelect = styled(Select<AddressOption>)({
   width: "100%",
 });
