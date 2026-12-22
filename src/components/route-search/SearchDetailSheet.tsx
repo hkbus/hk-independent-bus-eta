@@ -437,7 +437,8 @@ const SearchDetailSheet = ({
                   </Box>
                   {hasWaitStep &&
                     (() => {
-                      const isLongWait = nextTimes.waitMin >= LONG_WAIT_WARN_MIN;
+                      const isLongWait =
+                        nextTimes.waitMin >= LONG_WAIT_WARN_MIN;
                       return (
                         <Box sx={stepRowSx}>
                           <Typography component="span" sx={timeGutterSx}>
