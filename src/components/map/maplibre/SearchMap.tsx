@@ -666,7 +666,7 @@ const WalkLines = ({
     if (toFetch.length === 0) return;
 
     toFetch.forEach((seg) => {
-      fetchWalkRoute(seg.from, seg.to).then((res) => {
+      fetchWalkRoute(seg.from, seg.to, true).then((res) => {
         if (cancelled || !res) return;
         setRoutedCoords((prev) =>
           prev[seg.key] === res.coordinates

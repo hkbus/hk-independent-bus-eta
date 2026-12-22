@@ -141,7 +141,7 @@ const SearchDetailSheet = ({
 
     toFetch.forEach((leg) => {
       const key = getWalkCacheKey(leg.from, leg.to);
-      fetchWalkRoute(leg.from, leg.to).then((res) => {
+      fetchWalkRoute(leg.from, leg.to, true).then((res) => {
         if (cancelled || !res) return;
         setRoutedWalks((prev) =>
           prev[key] === res ? prev : { ...prev, [key]: res }

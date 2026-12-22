@@ -9,7 +9,7 @@ export interface WalkRouteResult {
 const DEFAULT_WALK_ROUTER_BASE = "https://routing.openstreetmap.de/routed-foot";
 const REQUEST_TIMEOUT_MS = 4500;
 const MAX_CACHE_ENTRIES = 300;
-const MAX_CONCURRENT_REQUESTS = 3;
+const MAX_CONCURRENT_REQUESTS = 4;
 
 const walkCache = new Map<string, WalkRouteResult>();
 const inFlight = new Map<string, Promise<WalkRouteResult | null>>();
@@ -19,7 +19,10 @@ let cacheVersion = 0;
 let activeRequests = 0;
 const pendingQueue: Array<() => void> = [];
 
-const runWithLimit = <T>(fn: () => Promise<T>): Promise<T> =>
+const runWithLimit = <T>(
+  fn: () => Promise<T>,
+  priority: boolean = false
+): Promise<T> =>
   new Promise<T>((resolve, reject) => {
     const start = () => {
       activeRequests++;
@@ -33,6 +36,8 @@ const runWithLimit = <T>(fn: () => Promise<T>): Promise<T> =>
     };
     if (activeRequests < MAX_CONCURRENT_REQUESTS) {
       start();
+    } else if (priority) {
+      pendingQueue.unshift(start);
     } else {
       pendingQueue.push(start);
     }
@@ -90,7 +95,8 @@ const remember = (key: string, result: WalkRouteResult) => {
  */
 export const fetchWalkRoute = async (
   from: Location,
-  to: Location
+  to: Location,
+  priority: boolean = false
 ): Promise<WalkRouteResult | null> => {
   if (typeof navigator !== "undefined" && !navigator.onLine) return null;
   if (approxMeters(from, to) < 25) return null;
@@ -146,7 +152,7 @@ export const fetchWalkRoute = async (
       .finally(() => {
         window.clearTimeout(timeout);
       });
-  }).finally(() => {
+  }, priority).finally(() => {
     inFlight.delete(key);
   });
 
