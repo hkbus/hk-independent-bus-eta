@@ -346,6 +346,19 @@ const SearchResultList = ({
                       {" · "}
                     </Typography>
                   )}
+                  {hasMultipleFirstLegBuses && (
+                    <Typography
+                      component="span"
+                      sx={{
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        color: "text.primary",
+                        mr: "3px",
+                      }}
+                    >
+                      {item.label}
+                    </Typography>
+                  )}
                   <Typography
                     component="span"
                     sx={{
@@ -354,7 +367,6 @@ const SearchResultList = ({
                       opacity: idx === 0 ? 1 : 0.88,
                     }}
                   >
-                    {hasMultipleFirstLegBuses ? `${item.label} ` : ""}
                     {formatEtaDisplay(item.etaMs, nowMs, t)}
                   </Typography>
                 </Box>
