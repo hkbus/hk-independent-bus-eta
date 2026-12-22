@@ -666,10 +666,12 @@ const RouteSearch = () => {
     [groupedResults, selectedItinerary]
   );
 
-  // If the user returns to an old "now" search (>= 2× the journey duration ago),
-  // reset "now" to the current clock and reload the route list.
+  // If the user returns to an old "now" search (>= 2× the journey duration ago)
+  // while on the results list, reset "now" to the current clock and reload.
+  // Never interrupt an active route detail timeline while a journey is in progress.
   useEffect(() => {
     if (
+      view === "detail" ||
       leaveTime.mode !== "now" ||
       status !== "done" ||
       !locations.end ||
@@ -705,6 +707,7 @@ const RouteSearch = () => {
       document.removeEventListener("visibilitychange", checkAndReloadIfStale);
     };
   }, [
+    view,
     leaveTime.mode,
     status,
     locations.end,

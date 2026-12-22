@@ -28,6 +28,7 @@ import { useEtas } from "../../hooks/useEtas";
 import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
+  LONG_WAIT_WARN_MIN,
   LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
@@ -40,7 +41,6 @@ import {
   getBadgeTextColor,
   getReadableLineColor,
   getRouteStopsForCompany,
-  isEffectiveNowMode,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
   isSameNightWindow,
@@ -105,14 +105,9 @@ const SearchDetailSheet = ({
 
   const handleLegEtas = useCallback((legKey: string, etaList: number[]) => {
     setLegEtaLists((prev) => {
-      const cur = prev[legKey];
-      if (
-        cur &&
-        cur.length === etaList.length &&
-        cur.every((v, i) => v === etaList[i])
-      ) {
-        return prev;
-      }
+      // Keep the first resolved ETA snapshot for the timeline so steps do not
+      // shift mid-journey while LegLiveEtas continues refreshing live countdowns.
+      if (legKey in prev) return prev;
       return { ...prev, [legKey]: etaList };
     });
   }, []);
@@ -125,7 +120,7 @@ const SearchDetailSheet = ({
     if (hasMtr) {
       void preloadMtrStationIds();
     }
-  }, [itinerary.id, itinerary.legs]);
+  }, [itinerary.id, itinerary.legs, baseTimestamp]);
 
   useEffect(() => {
     let cancelled = false;
@@ -166,27 +161,18 @@ const SearchDetailSheet = ({
     };
   }, [itinerary]);
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const effectiveNow = isEffectiveNowMode(
-    leaveTimeMode,
-    baseTimestamp ?? nowMs,
-    nowMs
-  );
-
+  // Freeze the timeline anchor for the open journey so clock times don't drift
+  // forward while live ETAs inside LegLiveEtas continue refreshing every 15s.
+  const [anchorNowMs, setAnchorNowMs] = useState(() => Date.now());
   useEffect(() => {
-    if (!effectiveNow) return;
-    setNowMs(Date.now());
-    const timer = window.setInterval(() => setNowMs(Date.now()), 15000);
-    return () => window.clearInterval(timer);
-  }, [effectiveNow]);
+    setAnchorNowMs(Date.now());
+  }, [itinerary.id, baseTimestamp]);
 
   // Build cumulative clock schedule aligned to the earliest catchable live ETA
   // (>= arrival time at each stop). Never fabricate wait time when none match,
   // and flag legs where all live ETAs leave before the rider arrives.
   const legTimes = useMemo(() => {
-    let cursor = effectiveNow
-      ? Math.max(baseTimestamp ?? nowMs, nowMs)
-      : (baseTimestamp ?? nowMs);
+    let cursor = baseTimestamp ?? anchorNowMs;
     let tIdx = 0;
     let hasUnknownBoard = false;
     return itinerary.legs.map((leg) => {
@@ -250,9 +236,8 @@ const SearchDetailSheet = ({
   }, [
     itinerary.legs,
     legOptions,
-    effectiveNow,
     baseTimestamp,
-    nowMs,
+    anchorNowMs,
     routedWalks,
     legEtaLists,
   ]);
@@ -450,28 +435,53 @@ const SearchDetailSheet = ({
                         )}
                     </Box>
                   </Box>
-                  {hasWaitStep && (
-                    <Box sx={stepRowSx}>
-                      <Typography component="span" sx={timeGutterSx}>
-                        {times.isEstimated ? "~" : ""}
-                        {formatClockTime(new Date(nextTimes.rawStartMs))}
-                      </Typography>
-                      <Box sx={spineColSx}>
-                        <Box sx={walkDotSx(false, false)} />
-                        <Box sx={dottedLineSx} />
-                      </Box>
-                      <Box sx={{ pb: 2.5, minWidth: 0 }}>
-                        <Typography sx={stopTitleSx}>{t("候車")}</Typography>
-                        <Box sx={walkInfoSx}>
-                          <ScheduleIcon sx={{ fontSize: 14 }} />
-                          <span>
-                            {t("候車約")}{" "}
-                            {formatDuration(nextTimes.waitMin, language)}
-                          </span>
+                  {hasWaitStep &&
+                    (() => {
+                      const isLongWait = nextTimes.waitMin >= LONG_WAIT_WARN_MIN;
+                      return (
+                        <Box sx={stepRowSx}>
+                          <Typography component="span" sx={timeGutterSx}>
+                            {times.isEstimated ? "~" : ""}
+                            {formatClockTime(new Date(nextTimes.rawStartMs))}
+                          </Typography>
+                          <Box sx={spineColSx}>
+                            <Box sx={walkDotSx(false, false)} />
+                            <Box sx={dottedLineSx} />
+                          </Box>
+                          <Box sx={{ pb: 2.5, minWidth: 0 }}>
+                            <Typography sx={stopTitleSx}>
+                              {t("候車")}
+                            </Typography>
+                            <Box
+                              sx={{
+                                ...walkInfoSx,
+                                ...(isLongWait
+                                  ? {
+                                      color: (theme) =>
+                                        theme.palette.mode === "dark"
+                                          ? "#fbbf24"
+                                          : "#b45309",
+                                      fontWeight: 600,
+                                    }
+                                  : {}),
+                              }}
+                            >
+                              {isLongWait ? (
+                                <WarningIcon
+                                  sx={{ fontSize: 14, flexShrink: 0 }}
+                                />
+                              ) : (
+                                <ScheduleIcon sx={{ fontSize: 14 }} />
+                              )}
+                              <span>
+                                {t(isLongWait ? "候車較長" : "候車約")}{" "}
+                                {formatDuration(nextTimes.waitMin, language)}
+                              </span>
+                            </Box>
+                          </Box>
                         </Box>
-                      </Box>
-                    </Box>
-                  )}
+                      );
+                    })()}
                 </Box>
               );
             }

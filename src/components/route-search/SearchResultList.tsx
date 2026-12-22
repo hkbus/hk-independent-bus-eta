@@ -21,6 +21,7 @@ import {
   subscribeWalkCache,
 } from "./walkRouter";
 import {
+  LONG_WAIT_WARN_MIN,
   LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
@@ -264,6 +265,13 @@ const SearchResultList = ({
   const [etaResults, setEtaResults] = useState<Record<string, EtaCheckResult>>(
     {}
   );
+  const [scheduleEtaResults, setScheduleEtaResults] = useState<
+    Record<string, EtaCheckResult>
+  >({});
+
+  useEffect(() => {
+    setScheduleEtaResults({});
+  }, [itinerary.id, baseTimestamp]);
 
   const handleEtaResult = useCallback((key: string, result: EtaCheckResult) => {
     setEtaResults((prev) => {
@@ -278,6 +286,13 @@ const SearchResultList = ({
       ) {
         return prev;
       }
+      return { ...prev, [key]: result };
+    });
+    // Keep the first resolved snapshot per leg for row duration, time span,
+    // sort order, and missed-connection checks so the list doesn't shift
+    // mid-journey while topEtas continues refreshing live countdowns.
+    setScheduleEtaResults((prev) => {
+      if (key in prev) return prev;
       return { ...prev, [key]: result };
     });
   }, []);
@@ -346,9 +361,9 @@ const SearchResultList = ({
     targetDepartMs,
     nowMs
   );
-  const departAnchorMs = isEffectiveNow
-    ? Math.max(baseTimestamp ?? nowMs, nowMs)
-    : (baseTimestamp ?? nowMs);
+  // Keep the list row's schedule anchor pinned to the search timestamp rather
+  // than advancing on every 15s live ETA tick.
+  const departAnchorMs = baseTimestamp ?? nowMs;
   const stopArrivalMs = departAnchorMs + initialWalkMin * 60000;
 
   // Only warn for a transit leg when EVERY option on that leg has no live ETA
@@ -389,6 +404,7 @@ const SearchResultList = ({
     effectiveTotalMin,
     scheduleEndMs,
     isEstimatedSchedule,
+    maxWaitMin,
   } = useMemo(() => {
     void walkCacheVersion;
     if (!canFetchEta) {
@@ -401,12 +417,14 @@ const SearchResultList = ({
         effectiveTotalMin: displayTotalMin,
         scheduleEndMs: departAnchorMs + displayTotalMin * 60000,
         isEstimatedSchedule: true,
+        maxWaitMin: 0,
       };
     }
     let cursor = departAnchorMs;
     let tIdx = 0;
     let hasMatchedEta = false;
     let hasEstimatedLeg = false;
+    let longestWait = 0;
     let missed: {
       legIdx: number;
       labels: string[];
@@ -421,7 +439,7 @@ const SearchResultList = ({
       const currentLegIdx = tIdx++;
       const legChecks = busChecks.filter((b) => b.legIdx === currentLegIdx);
       const loaded = legChecks
-        .map((b) => etaResults[b.key])
+        .map((b) => scheduleEtaResults[b.key])
         .filter((res): res is EtaCheckResult => Boolean(res));
       const allLoaded =
         legChecks.length > 0 && loaded.length === legChecks.length;
@@ -439,8 +457,16 @@ const SearchResultList = ({
           lastEtaMs: Math.max(...allLiveMs),
         };
       }
-      if (catchableMs.length > 0) hasMatchedEta = true;
-      else hasEstimatedLeg = true;
+      if (catchableMs.length > 0) {
+        hasMatchedEta = true;
+        const waitMin = Math.max(
+          0,
+          Math.round((Math.min(...catchableMs) - cursor) / 60000)
+        );
+        if (waitMin > longestWait) longestWait = waitMin;
+      } else {
+        hasEstimatedLeg = true;
+      }
       const boardMs =
         catchableMs.length > 0 ? Math.min(...catchableMs) : cursor;
       cursor = boardMs + (leg.estRideMin + 1) * 60000;
@@ -451,6 +477,7 @@ const SearchResultList = ({
         effectiveTotalMin: displayTotalMin,
         scheduleEndMs: departAnchorMs + displayTotalMin * 60000,
         isEstimatedSchedule: true,
+        maxWaitMin: 0,
       };
     }
     return {
@@ -461,6 +488,7 @@ const SearchResultList = ({
       ),
       scheduleEndMs: cursor,
       isEstimatedSchedule: hasEstimatedLeg,
+      maxWaitMin: longestWait,
     };
   }, [
     walkCacheVersion,
@@ -469,7 +497,7 @@ const SearchResultList = ({
     displayTotalMin,
     itinerary.legs,
     busChecks,
-    etaResults,
+    scheduleEtaResults,
   ]);
 
   useEffect(() => {
@@ -676,6 +704,21 @@ const SearchResultList = ({
           <WarningIcon sx={noEtaWarnIconSx} />
           <Typography component="span" sx={noEtaWarnTextSx}>
             {noEtaLabel}
+          </Typography>
+        </Box>
+      )}
+
+      {isActive && isOnline && maxWaitMin >= LONG_WAIT_WARN_MIN && (
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+          }}
+        >
+          <WarningIcon sx={noEtaWarnIconSx} />
+          <Typography component="span" sx={noEtaWarnTextSx}>
+            {t("候車較長")}（{formatDuration(maxWaitMin, language)}）
           </Typography>
         </Box>
       )}

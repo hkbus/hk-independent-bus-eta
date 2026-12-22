@@ -263,6 +263,7 @@ const resources = {
         "No current ETA (may be out of service or suspended)",
       候車: "Wait at stop",
       候車約: "Wait",
+      候車較長: "Long wait",
       趕不上轉乘: "May miss connection",
       趕不上尾班車: "Can't catch before arrival",
       最後即時預報: "last ETA",

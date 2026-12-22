@@ -13,6 +13,8 @@ export interface LeaveTime {
   time: string;
 }
 
+export const LONG_WAIT_WARN_MIN = 30;
+
 export const DEFAULT_ENABLED_MODES: Record<SearchModeFilter, boolean> = {
   bus: true,
   mtr: true,
