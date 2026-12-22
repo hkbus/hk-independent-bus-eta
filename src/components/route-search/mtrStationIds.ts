@@ -112,7 +112,9 @@ const MTR_LINE_STATION_OVERRIDES: Record<string, string> = {
 const resolveMtrStationId = (lineCode: string, stopCode: string): string => {
   const line = lineCode.toUpperCase();
   const stop = stopCode.toUpperCase();
-  return MTR_LINE_STATION_OVERRIDES[`${line}:${stop}`] ?? MTR_STATION_IDS[stop] ?? "";
+  return (
+    MTR_LINE_STATION_OVERRIDES[`${line}:${stop}`] ?? MTR_STATION_IDS[stop] ?? ""
+  );
 };
 
 export const getMtrJourneyPlannerUrl = (
