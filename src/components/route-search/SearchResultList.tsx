@@ -14,6 +14,7 @@ import { useEtas } from "../../hooks/useEtas";
 import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
+import { getScheduledDepartures } from "../../timetable";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
   getCachedWalkRoute,
@@ -202,7 +203,7 @@ const SearchResultList = ({
   onMissedConnectionChange,
 }: SearchResultRowProps) => {
   const {
-    db: { routeList, stopList },
+    db: { routeList, stopList, holidays, serviceDayMap },
   } = useContext(DbContext);
   const { t } = useTranslation();
   const language = useLanguage();
@@ -407,22 +408,10 @@ const SearchResultList = ({
     maxWaitMin,
   } = useMemo(() => {
     void walkCacheVersion;
-    if (!canFetchEta) {
-      return {
-        missedConnection: null as {
-          legIdx: number;
-          labels: string[];
-          lastEtaMs: number;
-        } | null,
-        effectiveTotalMin: displayTotalMin,
-        scheduleEndMs: departAnchorMs + displayTotalMin * 60000,
-        isEstimatedSchedule: true,
-        maxWaitMin: 0,
-      };
-    }
     let cursor = departAnchorMs;
     let tIdx = 0;
     let hasMatchedEta = false;
+    let hasScheduledLeg = false;
     let hasEstimatedLeg = false;
     let longestWait = 0;
     let missed: {
@@ -438,11 +427,15 @@ const SearchResultList = ({
       }
       const currentLegIdx = tIdx++;
       const legChecks = busChecks.filter((b) => b.legIdx === currentLegIdx);
-      const loaded = legChecks
-        .map((b) => scheduleEtaResults[b.key])
-        .filter((res): res is EtaCheckResult => Boolean(res));
+      const loaded = canFetchEta
+        ? legChecks
+            .map((b) => scheduleEtaResults[b.key])
+            .filter((res): res is EtaCheckResult => Boolean(res))
+        : [];
       const allLoaded =
-        legChecks.length > 0 && loaded.length === legChecks.length;
+        canFetchEta &&
+        legChecks.length > 0 &&
+        loaded.length === legChecks.length;
       const allLiveMs = loaded.flatMap((res) => res.etaMsList);
       const catchableMs = allLiveMs.filter((ms) => ms >= cursor);
       if (
@@ -452,11 +445,39 @@ const SearchResultList = ({
         catchableMs.length === 0
       ) {
         missed = {
-          legIdx: tIdx - 1,
+          legIdx: currentLegIdx,
           labels: legChecks.map((b) => b.label),
           lastEtaMs: Math.max(...allLiveMs),
         };
       }
+
+      let scheduledBoardMs: number | null = null;
+      if (catchableMs.length === 0 && !missed) {
+        const alts = legOptions?.[currentLegIdx];
+        const cands = alts && alts.length > 0 ? alts : [leg];
+        for (const c of cands) {
+          if (c.co === "mtr") continue;
+          const cSeq = Math.min(
+            c.off - 1,
+            Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
+          );
+          if (cSeq !== 0) continue;
+          const next = getScheduledDepartures(
+            routeList[c.routeId]?.freq,
+            cursor,
+            holidays,
+            serviceDayMap,
+            1
+          )[0];
+          if (
+            next !== undefined &&
+            (scheduledBoardMs === null || next < scheduledBoardMs)
+          ) {
+            scheduledBoardMs = next;
+          }
+        }
+      }
+
       if (catchableMs.length > 0) {
         hasMatchedEta = true;
         const waitMin = Math.max(
@@ -464,14 +485,25 @@ const SearchResultList = ({
           Math.round((Math.min(...catchableMs) - cursor) / 60000)
         );
         if (waitMin > longestWait) longestWait = waitMin;
+      } else if (scheduledBoardMs !== null) {
+        hasScheduledLeg = true;
+        const waitMin = Math.max(
+          0,
+          Math.round((scheduledBoardMs - cursor) / 60000)
+        );
+        if (waitMin > longestWait) longestWait = waitMin;
       } else {
         hasEstimatedLeg = true;
       }
       const boardMs =
-        catchableMs.length > 0 ? Math.min(...catchableMs) : cursor;
+        catchableMs.length > 0
+          ? Math.min(...catchableMs)
+          : scheduledBoardMs !== null
+            ? scheduledBoardMs
+            : cursor;
       cursor = boardMs + (leg.estRideMin + 1) * 60000;
     }
-    if (!hasMatchedEta) {
+    if (!hasMatchedEta && !hasScheduledLeg) {
       return {
         missedConnection: missed,
         effectiveTotalMin: displayTotalMin,
@@ -496,8 +528,46 @@ const SearchResultList = ({
     departAnchorMs,
     displayTotalMin,
     itinerary.legs,
+    legOptions,
+    stopOverrides,
+    routeList,
+    holidays,
+    serviceDayMap,
     busChecks,
     scheduleEtaResults,
+  ]);
+
+  const topScheduled = useMemo(() => {
+    if (!firstLeg || topEtas.length > 0) return [];
+    const alts = legOptions?.[0];
+    const cands = alts && alts.length > 0 ? alts : [firstLeg];
+    const merged: Array<{ ms: number; isTerminus: boolean }> = [];
+    for (const c of cands) {
+      if (c.co === "mtr") continue;
+      const cSeq = Math.min(
+        c.off - 1,
+        Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
+      );
+      const list = getScheduledDepartures(
+        routeList[c.routeId]?.freq,
+        stopArrivalMs,
+        holidays,
+        serviceDayMap,
+        2
+      );
+      list.forEach((ms) => merged.push({ ms, isTerminus: cSeq === 0 }));
+    }
+    merged.sort((a, b) => a.ms - b.ms);
+    return merged.slice(0, 2);
+  }, [
+    firstLeg,
+    topEtas.length,
+    legOptions,
+    stopOverrides,
+    routeList,
+    stopArrivalMs,
+    holidays,
+    serviceDayMap,
   ]);
 
   useEffect(() => {
@@ -682,6 +752,16 @@ const SearchResultList = ({
                 · {transferLabel}
               </Typography>
             </Box>
+          ) : topScheduled.length > 0 ? (
+            <>
+              <Typography component="span" sx={mutedTextSx}>
+                {t(topScheduled[0].isTerminus ? "表定" : "總站表定開出")}{" "}
+                {topScheduled
+                  .map((item) => formatClockTime(new Date(item.ms)))
+                  .join(" · ")}{" "}
+                · {transferLabel}
+              </Typography>
+            </>
           ) : (
             <Typography component="span" sx={mutedTextSx}>
               {transferLabel}

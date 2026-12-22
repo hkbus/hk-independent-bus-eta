@@ -19,12 +19,13 @@ import {
   Schedule as ScheduleIcon,
   WarningAmberRounded as WarningIcon,
 } from "@mui/icons-material";
-import type { Company, Location } from "hk-bus-eta";
+import type { Company, Freq, Location } from "hk-bus-eta";
 import DbContext from "../../context/DbContext";
 import AppContext from "../../context/AppContext";
 import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
 import { useEtas } from "../../hooks/useEtas";
+import { getScheduledDepartures } from "../../timetable";
 import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
@@ -92,7 +93,7 @@ const SearchDetailSheet = ({
   onScheduleChange,
 }: SearchDetailSheetProps) => {
   const {
-    db: { routeList, stopList },
+    db: { routeList, stopList, holidays, serviceDayMap },
   } = useContext(DbContext);
   const { openUrl } = useContext(AppContext);
   const { t } = useTranslation();
@@ -169,8 +170,8 @@ const SearchDetailSheet = ({
   }, [itinerary.id, baseTimestamp]);
 
   // Build cumulative clock schedule aligned to the earliest catchable live ETA
-  // (>= arrival time at each stop). Never fabricate wait time when none match,
-  // and flag legs where all live ETAs leave before the rider arrives.
+  // (>= arrival time at each stop). Fall back to exact published terminus
+  // departures (onSeq === 0, non-MTR) when live ETAs are unavailable.
   const legTimes = useMemo(() => {
     let cursor = baseTimestamp ?? anchorNowMs;
     let tIdx = 0;
@@ -193,6 +194,7 @@ const SearchDetailSheet = ({
           missedConnection: false,
           lastMissedEtaMs: null as number | null,
           isEstimated: hasUnknownBoard,
+          isScheduled: false,
           start: formatClockTime(start),
           end: formatClockTime(end),
         };
@@ -210,12 +212,45 @@ const SearchDetailSheet = ({
       const missedConnection =
         allLoaded && allLiveMs.length > 0 && !hasCatchable;
       const lastMissedEtaMs = missedConnection ? Math.max(...allLiveMs) : null;
-      if (!hasCatchable) hasUnknownBoard = true;
 
-      const boardMs = hasCatchable ? Math.min(...catchableMs) : rawStartMs;
-      const waitMin = hasCatchable
-        ? Math.max(0, Math.round((boardMs - rawStartMs) / 60000))
-        : 0;
+      let scheduledBoardMs: number | null = null;
+      if (!hasCatchable && !missedConnection) {
+        for (const c of candidates) {
+          if (c.co === "mtr") continue;
+          const cSeq = Math.min(
+            c.off - 1,
+            Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
+          );
+          if (cSeq !== 0) continue;
+          const freq = routeList[c.routeId]?.freq;
+          const next = getScheduledDepartures(
+            freq,
+            rawStartMs,
+            holidays,
+            serviceDayMap,
+            1
+          )[0];
+          if (
+            next !== undefined &&
+            (scheduledBoardMs === null || next < scheduledBoardMs)
+          ) {
+            scheduledBoardMs = next;
+          }
+        }
+      }
+
+      const isScheduled = !hasCatchable && scheduledBoardMs !== null;
+      if (!hasCatchable && !isScheduled) hasUnknownBoard = true;
+
+      const boardMs = hasCatchable
+        ? Math.min(...catchableMs)
+        : scheduledBoardMs !== null
+          ? scheduledBoardMs
+          : rawStartMs;
+      const waitMin =
+        hasCatchable || isScheduled
+          ? Math.max(0, Math.round((boardMs - rawStartMs) / 60000))
+          : 0;
 
       const start = new Date(boardMs);
       cursor = boardMs + leg.estRideMin * 60000;
@@ -228,7 +263,8 @@ const SearchDetailSheet = ({
         waitMin,
         missedConnection,
         lastMissedEtaMs,
-        isEstimated: !hasCatchable || hasUnknownBoard,
+        isEstimated: (!hasCatchable && !isScheduled) || hasUnknownBoard,
+        isScheduled,
         start: formatClockTime(start),
         end: formatClockTime(end),
       };
@@ -240,12 +276,17 @@ const SearchDetailSheet = ({
     anchorNowMs,
     routedWalks,
     legEtaLists,
+    stopOverrides,
+    routeList,
+    holidays,
+    serviceDayMap,
   ]);
 
   const fareText = formatFare(itinerary.totalFare);
   const firstTime = legTimes[0]?.start ?? "";
   const lastTime = legTimes[legTimes.length - 1]?.end ?? "";
   const hasEstimatedTime = legTimes.some((lt) => lt.isEstimated);
+  const hasScheduledTime = legTimes.some((lt) => lt.isScheduled);
   const totalScheduleMin =
     legTimes.length > 0
       ? Math.max(
@@ -302,10 +343,14 @@ const SearchDetailSheet = ({
         </Box>
       )}
 
-      {hasEstimatedTime && (
+      {(hasEstimatedTime || hasScheduledTime) && (
         <Box sx={estimatedBannerSx}>
           <WarningIcon sx={{ fontSize: 15, flexShrink: 0 }} />
-          <span>{t("時間為估算值，未有即時預報及未計入候車時間")}</span>
+          <span>
+            {hasEstimatedTime
+              ? t("時間為估算值，未有即時預報及未計入候車時間")
+              : t("部分班次為表定時間（非即時預報）")}
+          </span>
         </Box>
       )}
 
@@ -650,6 +695,12 @@ const SearchDetailSheet = ({
                                     isTransfer={currentTransitIdx > 0}
                                     onEtaList={handleLegEtas}
                                     inline={true}
+                                    freq={
+                                      altLeg.co === "mtr"
+                                        ? null
+                                        : altRoute.freq
+                                    }
+                                    isTerminus={altOnSeq === 0}
                                   />
                                   {altLeg.co === "mtr" && (
                                     <Box sx={{ mt: 0.25 }}>
@@ -741,6 +792,8 @@ const SearchDetailSheet = ({
                           targetDepartMs={times.rawStartMs}
                           isTransfer={currentTransitIdx > 0}
                           onEtaList={handleLegEtas}
+                          freq={leg.co === "mtr" ? null : route.freq}
+                          isTerminus={onSeq === 0}
                         />
                         {leg.co === "mtr" && (
                           <Box sx={{ mt: 0.25 }}>
@@ -887,6 +940,8 @@ const LegLiveEtas = ({
   isTransfer = false,
   onEtaList,
   inline = false,
+  freq,
+  isTerminus = false,
 }: {
   legKey: string;
   routeId: string;
@@ -896,8 +951,13 @@ const LegLiveEtas = ({
   isTransfer?: boolean;
   onEtaList?: (legKey: string, etaList: number[]) => void;
   inline?: boolean;
+  freq?: Freq | null;
+  isTerminus?: boolean;
 }) => {
   const { t } = useTranslation();
+  const {
+    db: { holidays, serviceDayMap },
+  } = useContext(DbContext);
   const language = useLanguage();
   const onlineStatus = useOnline();
   const isOnline = onlineStatus === "online";
@@ -914,6 +974,31 @@ const LegLiveEtas = ({
   }, [disabled]);
 
   const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, disabled);
+
+  const scheduledTimes = useMemo(
+    () =>
+      getScheduledDepartures(freq, departMs, holidays, serviceDayMap, 3).map(
+        (ms) => formatClockTime(new Date(ms))
+      ),
+    [freq, departMs, holidays, serviceDayMap]
+  );
+
+  const renderScheduledLine = () => {
+    if (scheduledTimes.length === 0) return null;
+    return (
+      <Typography
+        component={inline ? "span" : "div"}
+        sx={{
+          fontSize: "0.75rem",
+          color: "text.secondary",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {t(isTerminus ? "表定班次" : "總站表定開出")}{" "}
+        {scheduledTimes.join(" · ")}
+      </Typography>
+    );
+  };
 
   const allFutureMs = useMemo(() => {
     if (!etas) return [];
@@ -944,7 +1029,7 @@ const LegLiveEtas = ({
     onEtaList?.(legKey, allFutureMs);
   }, [disabled, etas, legKey, allFutureMs, onEtaList]);
 
-  if (!nearEnough) return null;
+  if (!nearEnough) return renderScheduledLine();
   if (!isOnline) {
     return (
       <Typography component="span" sx={metaSx}>
@@ -980,30 +1065,39 @@ const LegLiveEtas = ({
         : "";
     if (!isNowMode && !isSameNightWindow(departMs, nowMs)) {
       if (!remark || isLastBusPassedRemark(remark)) {
-        return null;
+        return renderScheduledLine();
       }
+    }
+    if (!remark && scheduledTimes.length > 0 && isTerminus) {
+      return renderScheduledLine();
     }
     return (
       <Box
-        component="span"
-        sx={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "4px",
-          fontSize: "0.75rem",
-          fontWeight: 600,
-          color: (theme) =>
-            theme.palette.mode === "dark" ? "#fbbf24" : "#b45309",
-        }}
+        component={inline ? "span" : "div"}
+        sx={{ display: "flex", flexDirection: "column", gap: 0.25 }}
       >
-        <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
-        <span>
-          {remark
-            ? remark
-            : inline
-              ? t("暫無即時預報")
-              : t("暫無即時預報（可能已過服務時間或暫停）")}
-        </span>
+        <Box
+          component="span"
+          sx={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "4px",
+            fontSize: "0.75rem",
+            fontWeight: 600,
+            color: (theme) =>
+              theme.palette.mode === "dark" ? "#fbbf24" : "#b45309",
+          }}
+        >
+          <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
+          <span>
+            {remark
+              ? remark
+              : inline
+                ? t("暫無即時預報")
+                : t("暫無即時預報（可能已過服務時間或暫停）")}
+          </span>
+        </Box>
+        {!remark && renderScheduledLine()}
       </Box>
     );
   }

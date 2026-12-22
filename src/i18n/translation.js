@@ -273,6 +273,11 @@ const resources = {
       正在載入路線: "Loading route…",
       "時間為估算值，未有即時預報及未計入候車時間":
         "Estimated times only — no live ETA and wait time not included",
+      表定班次: "Scheduled",
+      表定: "Sched.",
+      總站表定開出: "Origin scheduled",
+      "部分班次為表定時間（非即時預報）":
+        "Some times follow the published schedule (no live ETA)",
     },
   },
   zh: {
