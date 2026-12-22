@@ -375,23 +375,23 @@ const RouteSearch = () => {
     );
     if (isFutureDeparture || noEtaRouteKeys.size === 0) return groups;
 
-    const itineraryHasNoEta = (it: SearchItinerary): boolean =>
-      it.legs.some((leg) => {
-        if (leg.type !== "transit") return false;
-        const onSeq = Math.min(
-          leg.off - 1,
-          Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
-        );
-        return noEtaRouteKeys.has(`${leg.routeId.toUpperCase()}/${onSeq}`);
-      });
-
-    const getGroupTier = (g: (typeof groups)[number]): number => {
-      const missingStates = g.items.map(itineraryHasNoEta);
-      const anyMissing = missingStates.some(Boolean);
-      if (!anyMissing) return 0;
-      const allMissing = missingStates.every(Boolean);
-      return allMissing ? 2 : 1;
+    const legHasNoEta = (leg: {
+      routeId: string;
+      key: string;
+      on: number;
+      off: number;
+    }): boolean => {
+      const onSeq = Math.min(
+        leg.off - 1,
+        Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
+      );
+      return noEtaRouteKeys.has(`${leg.routeId.toUpperCase()}/${onSeq}`);
     };
+
+    const getGroupTier = (g: (typeof groups)[number]): number =>
+      g.legOptions.some((alts) => alts.length > 0 && alts.every(legHasNoEta))
+        ? 1
+        : 0;
 
     return [...groups].sort((a, b) => getGroupTier(a) - getGroupTier(b));
   }, [

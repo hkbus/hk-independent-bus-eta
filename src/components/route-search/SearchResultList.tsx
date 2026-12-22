@@ -39,7 +39,7 @@ interface SearchResultRowProps {
 interface EtaCheckItem {
   key: string;
   label: string;
-  isFirstLeg: boolean;
+  legIdx: number;
 }
 
 interface EtaCheckResult {
@@ -184,7 +184,7 @@ const SearchResultList = ({
           list.push({
             key,
             label: cand.co === "mtr" ? t(cand.route) : cand.route,
-            isFirstLeg: tIdx === 0,
+            legIdx: tIdx,
           });
         }
       });
@@ -212,7 +212,7 @@ const SearchResultList = ({
   }, []);
 
   const firstLegChecks = useMemo(
-    () => busChecks.filter((b) => b.isFirstLeg),
+    () => busChecks.filter((b) => b.legIdx === 0),
     [busChecks]
   );
   const hasMultipleFirstLegBuses = firstLegChecks.length > 1;
@@ -234,15 +234,27 @@ const SearchResultList = ({
 
   const earliestEtaMs = topEtas.length > 0 ? topEtas[0].etaMs : null;
 
+  // Only warn for a transit leg when EVERY option on that leg has no live ETA
   const missingRoutes = useMemo(() => {
     if (!canFetchEta) return [];
-    return busChecks
-      .filter((b) => {
+    const byLeg = new Map<number, EtaCheckItem[]>();
+    busChecks.forEach((b) => {
+      const bucket = byLeg.get(b.legIdx);
+      if (bucket) bucket.push(b);
+      else byLeg.set(b.legIdx, [b]);
+    });
+    const labels: string[] = [];
+    byLeg.forEach((checks) => {
+      const allDown = checks.every((b) => {
         const res = etaResults[b.key];
         if (!res || res.hasEta) return false;
         return isNowMode || res.hasRemark;
-      })
-      .map((b) => b.label);
+      });
+      if (allDown) {
+        checks.forEach((b) => labels.push(b.label));
+      }
+    });
+    return labels;
   }, [canFetchEta, busChecks, etaResults, isNowMode]);
 
   const hasNoCurrentEta = missingRoutes.length > 0;
