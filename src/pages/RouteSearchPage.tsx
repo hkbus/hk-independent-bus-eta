@@ -191,9 +191,29 @@ const RouteSearch = () => {
     [leaveTime.mode, leaveDate]
   );
 
+  const lastSearchedAtRef = useRef<number>(
+    (() => {
+      if (results.length > 0 && leaveTime.mode === "now") {
+        const [yy, mo, dd] = (leaveTime.date || "").split("-").map(Number);
+        const [hh, mm] = (leaveTime.time || "").split(":").map(Number);
+        if (
+          Number.isFinite(yy) &&
+          Number.isFinite(mo) &&
+          Number.isFinite(dd) &&
+          Number.isFinite(hh) &&
+          Number.isFinite(mm)
+        ) {
+          return new Date(yy, mo - 1, dd, hh, mm, 0, 0).getTime();
+        }
+      }
+      return Date.now();
+    })()
+  );
+
   // Run upgraded local worker whenever searching is triggered
   useEffect(() => {
     if (status !== "searching" || !locations.end) return;
+    lastSearchedAtRef.current = Date.now();
     setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     setSheetSnap((prev) => (prev === "minimized" ? "default" : prev));
@@ -393,6 +413,53 @@ const RouteSearch = () => {
         : null,
     [groupedResults, selectedItinerary]
   );
+
+  // If the user returns to an old "now" search (>= 2× the journey duration ago),
+  // reset "now" to the current clock and reload the route list.
+  useEffect(() => {
+    if (
+      leaveTime.mode !== "now" ||
+      status !== "done" ||
+      !locations.end ||
+      groupedResults.length === 0
+    ) {
+      return;
+    }
+
+    const refJourneyMin =
+      selectedItinerary?.estTotalMin ?? groupedResults[0].primary.estTotalMin;
+    const staleAfterMs = Math.max(10, refJourneyMin) * 2 * 60000;
+
+    const checkAndReloadIfStale = () => {
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - lastSearchedAtRef.current < staleAfterMs) return;
+      lastSearchedAtRef.current = Date.now();
+      setState((prev) => ({
+        ...prev,
+        leaveTime: getDefaultLeaveTime(),
+        results: [],
+        selectedId: null,
+        stopOverrides: {},
+        status: "searching",
+        phase: "direct",
+      }));
+    };
+
+    checkAndReloadIfStale();
+    const timer = window.setInterval(checkAndReloadIfStale, 60000);
+    document.addEventListener("visibilitychange", checkAndReloadIfStale);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", checkAndReloadIfStale);
+    };
+  }, [
+    leaveTime.mode,
+    status,
+    locations.end,
+    groupedResults,
+    selectedItinerary,
+    setState,
+  ]);
 
   const handleStartChange = useCallback(
     (address: Address | null) => {

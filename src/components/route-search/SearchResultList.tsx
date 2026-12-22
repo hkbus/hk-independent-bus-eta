@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, ButtonBase, SxProps, Theme, Typography } from "@mui/material";
 import { grey } from "@mui/material/colors";
@@ -16,8 +9,6 @@ import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
-  ETA_RELOAD_COOLDOWN_MS,
-  ETA_STALE_RELOAD_MS,
   LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
@@ -72,34 +63,30 @@ const BusEtaProbe = ({
   onUnavailable?: (key: string) => void;
   onAvailabilityChange?: (key: string, hasEta: boolean) => void;
 }) => {
-  const [reloadKey, setReloadKey] = useState(0);
-  const lastReloadAtRef = useRef(0);
-  const etas = useEtas(routeKey, disabled, reloadKey);
+  const etas = useEtas(routeKey, disabled);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (disabled) return;
+    const timer = window.setInterval(() => setTick((n) => n + 1), 15000);
+    return () => window.clearInterval(timer);
+  }, [disabled]);
 
   useEffect(() => {
     if (disabled || etas === null) return;
     const nowMs = Date.now();
+    const floorMs =
+      isNowMode || minEtaMs === null ? nowMs : Math.max(nowMs, minEtaMs);
     const candidates = etas
       .filter((e) => e.eta)
       .map((e) => new Date(e.eta).getTime())
-      .filter((ms) => Number.isFinite(ms))
-      .filter((ms) => (isNowMode || minEtaMs === null ? true : ms >= minEtaMs));
+      .filter((ms) => Number.isFinite(ms) && ms >= floorMs);
 
     const nextEtaMs = candidates.length > 0 ? candidates[0] : null;
     const hasRemark =
       etas.length > 0 &&
       etas.every((e) => !e.eta) &&
       Boolean(etas[0].remark?.zh || etas[0].remark?.en);
-
-    if (
-      isNowMode &&
-      nextEtaMs !== null &&
-      nowMs - nextEtaMs > ETA_STALE_RELOAD_MS &&
-      nowMs - lastReloadAtRef.current > ETA_RELOAD_COOLDOWN_MS
-    ) {
-      lastReloadAtRef.current = nowMs;
-      setReloadKey((n) => n + 1);
-    }
 
     if (isNowMode) {
       onAvailabilityChange?.(routeKey, nextEtaMs !== null);
@@ -115,6 +102,7 @@ const BusEtaProbe = ({
     isNowMode,
     minEtaMs,
     etas,
+    tick,
     onResult,
     onUnavailable,
     onAvailabilityChange,

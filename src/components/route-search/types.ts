@@ -89,8 +89,6 @@ export const getLeaveDate = (leaveTime: LeaveTime): Date => {
 
 export const ETA_FETCH_HORIZON_MS = 90 * 60 * 1000;
 export const ETA_EXACT_TIME_THRESHOLD_MIN = 30;
-export const ETA_STALE_RELOAD_MS = 5 * 60 * 1000;
-export const ETA_RELOAD_COOLDOWN_MS = 15 * 1000;
 
 export const isNearEnoughForLiveEta = (
   leaveMode: LeaveTimeMode,
@@ -107,7 +105,7 @@ export const formatEtaDisplay = (
   t: (key: string) => string
 ): string => {
   const diffMin = Math.round((etaMs - nowMs) / 60000);
-  if (diffMin >= ETA_EXACT_TIME_THRESHOLD_MIN || diffMin < -1) {
+  if (diffMin >= ETA_EXACT_TIME_THRESHOLD_MIN) {
     return formatClockTime(new Date(etaMs));
   }
   if (diffMin < 1) {

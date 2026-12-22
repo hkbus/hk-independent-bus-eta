@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import {
@@ -27,8 +27,6 @@ import { useEtas } from "../../hooks/useEtas";
 import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
-  ETA_RELOAD_COOLDOWN_MS,
-  ETA_STALE_RELOAD_MS,
   LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
@@ -585,36 +583,28 @@ const LegLiveEtas = ({
   const onlineStatus = useOnline();
   const isOnline = onlineStatus === "online";
   const isNowMode = leaveTimeMode === "now";
-  const nowMs = Date.now();
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const departMs = targetDepartMs ?? nowMs;
   const nearEnough = isNearEnoughForLiveEta(leaveTimeMode, departMs, nowMs);
   const disabled = !isOnline || !nearEnough;
 
-  const [reloadKey, setReloadKey] = useState(0);
-  const lastReloadAtRef = useRef(0);
-  const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, disabled, reloadKey);
+  useEffect(() => {
+    if (disabled) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, [disabled]);
+
+  const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, disabled);
 
   const validMs = useMemo(() => {
     if (!etas) return [];
+    const floorMs = isNowMode ? nowMs : Math.max(nowMs, departMs);
     return etas
       .filter((e) => e.eta)
       .map((e) => ({ co: e.co, etaMs: new Date(e.eta).getTime() }))
-      .filter(({ etaMs }) => Number.isFinite(etaMs))
-      .filter(({ etaMs }) => (isNowMode ? true : etaMs >= departMs))
+      .filter(({ etaMs }) => Number.isFinite(etaMs) && etaMs >= floorMs)
       .slice(0, 3);
-  }, [etas, isNowMode, departMs]);
-
-  useEffect(() => {
-    if (disabled || !isNowMode || validMs.length === 0) return;
-    const currentNow = Date.now();
-    if (
-      currentNow - validMs[0].etaMs > ETA_STALE_RELOAD_MS &&
-      currentNow - lastReloadAtRef.current > ETA_RELOAD_COOLDOWN_MS
-    ) {
-      lastReloadAtRef.current = currentNow;
-      setReloadKey((n) => n + 1);
-    }
-  }, [disabled, isNowMode, validMs]);
+  }, [etas, isNowMode, nowMs, departMs]);
 
   if (!nearEnough) return null;
   if (!isOnline) {
