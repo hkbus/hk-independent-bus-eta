@@ -487,11 +487,7 @@ const TransitLegLayer = ({
           (isBoarding && isTransferBoard) || (isAlighting && isTransferAlight);
 
         // Show prominent dots for boarding/alighting (larger double-halo for transfers); compact clickable dots in between
-        const size = isTransferStop
-          ? 16
-          : isBoarding || isAlighting
-            ? 14
-            : 9;
+        const size = isTransferStop ? 16 : isBoarding || isAlighting ? 14 : 9;
         const border = isBoarding || isAlighting ? 3 : 2;
         const bg = isBoarding ? lineColor : innerBg;
         const stroke = isPassed ? "#9e9e9e" : lineColor;
