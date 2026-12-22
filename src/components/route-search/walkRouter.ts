@@ -7,41 +7,87 @@ export interface WalkRouteResult {
 }
 
 const DEFAULT_WALK_ROUTER_BASE = "https://routing.openstreetmap.de/routed-foot";
-const REQUEST_TIMEOUT_MS = 4500;
+const REQUEST_TIMEOUT_MS = 7000;
+const RETRY_DELAY_MS = 700;
 const MAX_CACHE_ENTRIES = 300;
-const MAX_CONCURRENT_REQUESTS = 4;
+const MAX_PRIORITY_CONCURRENT = 4;
+const MAX_BG_CONCURRENT = 2;
 
 const walkCache = new Map<string, WalkRouteResult>();
 const inFlight = new Map<string, Promise<WalkRouteResult | null>>();
 const listeners = new Set<() => void>();
 let cacheVersion = 0;
 
-let activeRequests = 0;
-const pendingQueue: Array<() => void> = [];
+interface QueuedTask {
+  key: string;
+  lane: "priority" | "bg";
+  start: () => void;
+}
 
-const runWithLimit = <T>(
-  fn: () => Promise<T>,
-  priority: boolean = false
-): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    const start = () => {
-      activeRequests++;
-      fn()
-        .then(resolve, reject)
-        .finally(() => {
-          activeRequests--;
-          const next = pendingQueue.shift();
-          if (next) next();
-        });
+let activePriority = 0;
+let activeBg = 0;
+const priorityQueue: QueuedTask[] = [];
+const bgQueue: QueuedTask[] = [];
+const queuedBgByKey = new Map<string, QueuedTask>();
+
+const pumpQueues = () => {
+  while (activePriority < MAX_PRIORITY_CONCURRENT && priorityQueue.length > 0) {
+    const task = priorityQueue.shift()!;
+    activePriority++;
+    task.start();
+  }
+  while (activeBg < MAX_BG_CONCURRENT && bgQueue.length > 0) {
+    const task = bgQueue.shift()!;
+    queuedBgByKey.delete(task.key);
+    activeBg++;
+    task.start();
+  }
+};
+
+const enqueueTask = (
+  key: string,
+  fn: () => Promise<WalkRouteResult | null>,
+  priority: boolean
+): Promise<WalkRouteResult | null> =>
+  new Promise<WalkRouteResult | null>((resolve) => {
+    let started = false;
+    const task: QueuedTask = {
+      key,
+      lane: priority ? "priority" : "bg",
+      start: () => {
+        if (started) return;
+        started = true;
+        const ranOn = task.lane;
+        fn()
+          .then(resolve, () => resolve(null))
+          .finally(() => {
+            if (ranOn === "priority") activePriority--;
+            else activeBg--;
+            pumpQueues();
+          });
+      },
     };
-    if (activeRequests < MAX_CONCURRENT_REQUESTS) {
-      start();
-    } else if (priority) {
-      pendingQueue.unshift(start);
+
+    if (priority) {
+      priorityQueue.push(task);
     } else {
-      pendingQueue.push(start);
+      bgQueue.push(task);
+      queuedBgByKey.set(key, task);
     }
+    pumpQueues();
   });
+
+const promoteQueuedTask = (key: string) => {
+  const task = queuedBgByKey.get(key);
+  if (!task) return;
+  const idx = bgQueue.indexOf(task);
+  if (idx === -1) return;
+  bgQueue.splice(idx, 1);
+  queuedBgByKey.delete(key);
+  task.lane = "priority";
+  priorityQueue.unshift(task);
+  pumpQueues();
+};
 
 export const getWalkCacheVersion = (): number => cacheVersion;
 
@@ -87,11 +133,58 @@ const remember = (key: string, result: WalkRouteResult) => {
   listeners.forEach((fn) => fn());
 };
 
+const requestOnce = (url: string): Promise<WalkRouteResult | null> => {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(
+    () => controller.abort(),
+    REQUEST_TIMEOUT_MS
+  );
+  return fetch(url, { signal: controller.signal })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const json = (await res.json()) as {
+        code?: string;
+        routes?: Array<{
+          distance?: number;
+          duration?: number;
+          geometry?: { coordinates?: [number, number][] };
+        }>;
+      };
+      const route = json?.code === "Ok" ? json.routes?.[0] : undefined;
+      const coords = route?.geometry?.coordinates;
+      if (
+        !route ||
+        !Array.isArray(coords) ||
+        coords.length < 2 ||
+        typeof route.distance !== "number" ||
+        typeof route.duration !== "number"
+      ) {
+        return null;
+      }
+      return {
+        coordinates: coords,
+        distanceMeters: Math.round(route.distance),
+        // Match comfortable HK walking pace (~4.5 km/h) when duration is present
+        durationMin: Math.max(1, Math.round(route.duration / 60)),
+      };
+    })
+    .catch(() => null)
+    .finally(() => {
+      window.clearTimeout(timeout);
+    });
+};
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+
 /**
  * Fetches pedestrian footpath geometry + distance/duration from an OSRM-compatible
  * foot router (defaulting to FOSSGIS public routed-foot; configurable via
- * `VITE_WALK_ROUTER_URL`). Returns `null` when offline, too short, timed out, or
- * unavailable so callers fall back cleanly to the straight-line estimate.
+ * `VITE_WALK_ROUTER_URL`). Priority requests (active map / detail view) use a
+ * dedicated fast lane, promote already-queued background requests, and retry once
+ * on transient failure.
  */
 export const fetchWalkRoute = async (
   from: Location,
@@ -106,53 +199,26 @@ export const fetchWalkRoute = async (
   if (cached) return cached;
 
   const pending = inFlight.get(key);
-  if (pending) return pending;
+  if (pending) {
+    if (priority) promoteQueuedTask(key);
+    return pending;
+  }
 
   const url = `${getRouterBase()}/route/v1/foot/${from.lng.toFixed(6)},${from.lat.toFixed(6)};${to.lng.toFixed(6)},${to.lat.toFixed(6)}?overview=full&geometries=geojson`;
 
-  const req = runWithLimit(() => {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(
-      () => controller.abort(),
-      REQUEST_TIMEOUT_MS
-    );
-
-    return fetch(url, { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const json = (await res.json()) as {
-          code?: string;
-          routes?: Array<{
-            distance?: number;
-            duration?: number;
-            geometry?: { coordinates?: [number, number][] };
-          }>;
-        };
-        const route = json?.code === "Ok" ? json.routes?.[0] : undefined;
-        const coords = route?.geometry?.coordinates;
-        if (
-          !route ||
-          !Array.isArray(coords) ||
-          coords.length < 2 ||
-          typeof route.distance !== "number" ||
-          typeof route.duration !== "number"
-        ) {
-          return null;
-        }
-        const result: WalkRouteResult = {
-          coordinates: coords,
-          distanceMeters: Math.round(route.distance),
-          // Match comfortable HK walking pace (~4.5 km/h) when duration is present
-          durationMin: Math.max(1, Math.round(route.duration / 60)),
-        };
-        remember(key, result);
-        return result;
-      })
-      .catch(() => null)
-      .finally(() => {
-        window.clearTimeout(timeout);
-      });
-  }, priority).finally(() => {
+  const req = enqueueTask(
+    key,
+    async () => {
+      let result = await requestOnce(url);
+      if (!result && priority) {
+        await sleep(RETRY_DELAY_MS);
+        result = await requestOnce(url);
+      }
+      if (result) remember(key, result);
+      return result;
+    },
+    priority
+  ).finally(() => {
     inFlight.delete(key);
   });
 
