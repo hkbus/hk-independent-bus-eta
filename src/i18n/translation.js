@@ -220,7 +220,8 @@ const resources = {
       "支援 WearOS 及 WatchOS 平台": "Support WearOS & WatchOS",
       地圖資源: "Map Resources",
       同感心: "Empathy",
-      最快: "Best",
+      最佳: "Best",
+      最快: "Fastest",
       最少轉車: "Fewer transfers",
       少步行: "Less walking",
       非服務時間路線: "Off-hours / no live ETA",
@@ -279,7 +280,7 @@ const resources = {
       預計班次: "Est. scheduled",
       "部分班次為預定時間（非即時預報）":
         "Some times follow the scheduled timetable (no live ETA)",
-      "部分班次為預計時間（已按班表估算候車，非即時預報）":
+      "部分班次為預計時間（已按時間表估算候車，非即時預報）":
         "Estimated from schedule — includes estimated wait (no live ETA)",
       "以下為預定班次時間（非即時預報）":
         "Times follow the scheduled timetable (no live ETA)",

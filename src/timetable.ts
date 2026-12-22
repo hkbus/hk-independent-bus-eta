@@ -245,3 +245,95 @@ export const getScheduledDepartures = (
     .sort((a, b) => a - b)
     .slice(0, limit);
 };
+
+/**
+ * Returns scheduled departure/arrival timestamps (epoch ms) <= latestBoardMs
+ * derived from route.freq and serviceDayMap (HKT, UTC+8), sorted descending
+ * (latest first). Used for backward scheduling in arrive-by mode.
+ */
+export const getScheduledDeparturesBefore = (
+  freq: Freq | null | undefined,
+  latestBoardMs: number,
+  holidays: string[],
+  serviceDayMap: EtaDb["serviceDayMap"],
+  limit: number = 3,
+  stopOffsetMin: number = 0
+): number[] => {
+  if (!freq || !Number.isFinite(latestBoardMs)) return [];
+  const offsetMin = Math.max(0, Math.round(stopOffsetMin));
+  const offsetMs = offsetMin * 60000;
+  const originCeilMs = latestBoardMs - offsetMs;
+  const HKT_OFFSET_MS = 8 * 60 * 60 * 1000;
+  const hktNow = new Date(originCeilMs + HKT_OFFSET_MS);
+  const hktMidnightUtcMs = Date.UTC(
+    hktNow.getUTCFullYear(),
+    hktNow.getUTCMonth(),
+    hktNow.getUTCDate()
+  );
+
+  const candidates = new Set<number>();
+
+  for (let dayOffset = -2; dayOffset <= 1; dayOffset++) {
+    const dayHktMs = hktMidnightUtcMs + dayOffset * 86400000;
+    const dayHktDate = new Date(dayHktMs);
+    const yyyymmdd = `${dayHktDate.getUTCFullYear()}${String(
+      dayHktDate.getUTCMonth() + 1
+    ).padStart(2, "0")}${String(dayHktDate.getUTCDate()).padStart(2, "0")}`;
+    const serviceIdx = holidays.includes(yyyymmdd) ? 0 : dayHktDate.getUTCDay();
+    const dayStartEpochMs = dayHktMs - HKT_OFFSET_MS;
+
+    for (const [serviceId, startTimes] of Object.entries(freq)) {
+      const days = serviceDayMap[serviceId];
+      if (!days || Number(days[serviceIdx]) !== 1) continue;
+
+      for (const [startTime, endSpec] of Object.entries(startTimes)) {
+        const startMin = parseHHMM(startTime);
+        if (startMin < 0) continue;
+        if (!endSpec) {
+          const ts = dayStartEpochMs + startMin * 60000 + offsetMs;
+          if (ts <= latestBoardMs) candidates.add(ts);
+          continue;
+        }
+        let endMin = parseHHMM(endSpec[0]);
+        if (endMin < 0) continue;
+        if (endMin < startMin) endMin += 1440;
+        const rawStep = Number(endSpec[1]);
+        const stepMin =
+          Number.isFinite(rawStep) && rawStep > 0
+            ? Math.max(1, Math.round(rawStep / 60))
+            : 0;
+        if (stepMin <= 0 || endMin === startMin) {
+          const ts = dayStartEpochMs + startMin * 60000 + offsetMs;
+          if (ts <= latestBoardMs) candidates.add(ts);
+          continue;
+        }
+        const maxOriginRel = Math.floor(
+          (originCeilMs - dayStartEpochMs) / 60000
+        );
+        if (maxOriginRel < startMin) continue;
+        const lastIdx = Math.min(
+          Math.floor((endMin - startMin) / stepMin),
+          Math.floor((maxOriginRel - startMin) / stepMin)
+        );
+        let emitted = 0;
+        for (
+          let t = startMin + lastIdx * stepMin;
+          t >= startMin && emitted < limit;
+          t -= stepMin
+        ) {
+          const ts = dayStartEpochMs + t * 60000 + offsetMs;
+          if (ts <= latestBoardMs) {
+            candidates.add(ts);
+            emitted++;
+          }
+        }
+      }
+    }
+  }
+
+  const minMs = latestBoardMs - 12 * 60 * 60 * 1000;
+  return Array.from(candidates)
+    .filter((ts) => ts >= minMs)
+    .sort((a, b) => b - a)
+    .slice(0, limit);
+};

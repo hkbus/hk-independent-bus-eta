@@ -1,6 +1,6 @@
 import type { Company, Location, StopListEntry, StopMap } from "hk-bus-eta";
 
-export type SearchSortBy = "best" | "transfers" | "walk";
+export type SearchSortBy = "best" | "fastest" | "transfers" | "walk";
 export type WalkCap = 300 | 500 | 800;
 export type SearchModeFilter = "bus" | "mtr" | "gmb" | "lightRail" | "ferry";
 export type LeaveTimeMode = "now" | "leave" | "arrive" | "last";
@@ -14,6 +14,24 @@ export interface LeaveTime {
 }
 
 export const LONG_WAIT_WARN_MIN = 30;
+
+/**
+ * Generalized cost (perceived minutes) modeled after Google Maps "Best"
+ * transit ranking: balances total travel time against transfer hassle,
+ * extra walking effort, and fare differences. Lower is better.
+ */
+export const getBestRouteScore = (
+  totalMin: number,
+  transfers: number,
+  totalWalkMeters: number,
+  fare: number | null
+): number => {
+  const transferPenalty = transfers * 10;
+  const walkPenalty = totalWalkMeters / 200;
+  const farePenalty =
+    fare !== null && Number.isFinite(fare) ? Math.min(fare, 80) * 0.15 : 0;
+  return totalMin + transferPenalty + walkPenalty + farePenalty;
+};
 
 export const DEFAULT_ENABLED_MODES: Record<SearchModeFilter, boolean> = {
   bus: true,

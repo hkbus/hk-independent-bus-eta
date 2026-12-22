@@ -233,7 +233,8 @@ const SearchFilterBar = ({
       >
         {(
           [
-            ["best", t("最快")],
+            ["best", t("最佳")],
+            ["fastest", t("最快")],
             ["transfers", t("最少轉車")],
             ["walk", t("少步行")],
           ] as Array<[SearchSortBy, string]>

@@ -63,6 +63,7 @@ import {
   SearchSortBy,
   SearchTransitLeg,
   WalkCap,
+  getBestRouteScore,
   formatClockTime,
   formatDuration,
   formatFare,
@@ -518,9 +519,25 @@ const RouteSearch = () => {
           a.totalWalkMeters - b.totalWalkMeters || a.estTotalMin - b.estTotalMin
         );
       }
-      return (
-        a.estTotalMin - b.estTotalMin || a.totalWalkMeters - b.totalWalkMeters
-      );
+      if (sortBy === "fastest") {
+        return (
+          a.estTotalMin - b.estTotalMin || a.totalWalkMeters - b.totalWalkMeters
+        );
+      }
+      const scoreDiff =
+        getBestRouteScore(
+          a.estTotalMin,
+          a.transfers,
+          a.totalWalkMeters,
+          a.totalFare
+        ) -
+        getBestRouteScore(
+          b.estTotalMin,
+          b.transfers,
+          b.totalWalkMeters,
+          b.totalFare
+        );
+      return scoreDiff !== 0 ? scoreDiff : a.estTotalMin - b.estTotalMin;
     };
 
     return results
@@ -591,15 +608,39 @@ const RouteSearch = () => {
     const getEffectiveMin = (g: (typeof groups)[number]): number =>
       effectiveDurations[g.primary.id] ?? g.primary.estTotalMin;
 
+    const getMinGroupFare = (g: (typeof groups)[number]): number | null => {
+      const fares = g.items
+        .map((it) => it.totalFare)
+        .filter((f): f is number => f !== null && Number.isFinite(f));
+      return fares.length > 0 ? Math.min(...fares) : null;
+    };
+
     return [...groups].sort((a, b) => {
       if (isLiveDepartWindow) {
         const tierDiff = getGroupTier(a) - getGroupTier(b);
         if (tierDiff !== 0) return tierDiff;
       }
-      if (sortBy === "best") {
+      if (sortBy === "fastest") {
         const durDiff = getEffectiveMin(a) - getEffectiveMin(b);
         if (durDiff !== 0) return durDiff;
         return a.primary.totalWalkMeters - b.primary.totalWalkMeters;
+      }
+      if (sortBy === "best") {
+        const scoreDiff =
+          getBestRouteScore(
+            getEffectiveMin(a),
+            a.primary.transfers,
+            a.primary.totalWalkMeters,
+            getMinGroupFare(a)
+          ) -
+          getBestRouteScore(
+            getEffectiveMin(b),
+            b.primary.transfers,
+            b.primary.totalWalkMeters,
+            getMinGroupFare(b)
+          );
+        if (scoreDiff !== 0) return scoreDiff;
+        return getEffectiveMin(a) - getEffectiveMin(b);
       }
       return 0;
     });
@@ -1020,6 +1061,9 @@ const RouteSearch = () => {
                 endLabel={locations.end.label}
                 stopOverrides={stopOverrides}
                 baseTimestamp={detailDepartMs}
+                targetArriveMs={
+                  leaveTime.mode === "arrive" ? leaveDate.getTime() : undefined
+                }
                 isStartCurrentLocation={isStartCurrentLocation}
                 leaveTimeMode={leaveTime.mode}
                 onScheduleChange={handleScheduleChange}
@@ -1078,6 +1122,9 @@ const RouteSearch = () => {
                 endLabel={locations.end.label}
                 stopOverrides={stopOverrides}
                 baseTimestamp={detailDepartMs}
+                targetArriveMs={
+                  leaveTime.mode === "arrive" ? leaveDate.getTime() : undefined
+                }
                 hideHeader={true}
                 isStartCurrentLocation={isStartCurrentLocation}
                 leaveTimeMode={leaveTime.mode}
@@ -1270,7 +1317,7 @@ const RouteSearch = () => {
                             ? t("時間為估算值，未有即時預報及未計入候車時間")
                             : anyMidScheduled
                               ? t(
-                                  "部分班次為預計時間（已按班表估算候車，非即時預報）"
+                                  "部分班次為預計時間（已按時間表估算候車，非即時預報）"
                                 )
                               : t("以下為預定班次時間（非即時預報）");
                       return (
@@ -1292,6 +1339,11 @@ const RouteSearch = () => {
                       isActive={true}
                       fetchLiveEta={true}
                       baseTimestamp={getItineraryDepartMs(group.primary)}
+                      targetArriveMs={
+                        leaveTime.mode === "arrive"
+                          ? leaveDate.getTime()
+                          : undefined
+                      }
                       leaveTimeMode={leaveTime.mode}
                       onSelect={handleSelectItinerary}
                       stopOverrides={stopOverrides}

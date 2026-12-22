@@ -14,7 +14,11 @@ import { useEtas } from "../../hooks/useEtas";
 import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
-import { estimateStopOffsetMin, getScheduledDepartures } from "../../timetable";
+import {
+  estimateStopOffsetMin,
+  getScheduledDepartures,
+  getScheduledDeparturesBefore,
+} from "../../timetable";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
   getCachedWalkRoute,
@@ -47,6 +51,7 @@ interface SearchResultRowProps {
   isActive: boolean;
   fetchLiveEta: boolean;
   baseTimestamp?: number;
+  targetArriveMs?: number;
   leaveTimeMode?: LeaveTimeMode;
   onSelect: (id: string) => void;
   stopOverrides: Record<string, number>;
@@ -192,6 +197,7 @@ const SearchResultList = ({
   isActive,
   fetchLiveEta,
   baseTimestamp,
+  targetArriveMs,
   leaveTimeMode = "now",
   onSelect,
   stopOverrides,
@@ -365,7 +371,6 @@ const SearchResultList = ({
   // Keep the list row's schedule anchor pinned to the search timestamp rather
   // than advancing on every 15s live ETA tick.
   const departAnchorMs = baseTimestamp ?? nowMs;
-  const stopArrivalMs = departAnchorMs + initialWalkMin * 60000;
 
   // Only warn for a transit leg when EVERY option on that leg has no live ETA
   const missingRoutes = useMemo(() => {
@@ -398,16 +403,192 @@ const SearchResultList = ({
       ? `${t("暫無即時預報")} (${missingRoutes.join(", ")})`
       : t("暫無即時預報");
 
-  // Forward-check every leg against arrival time to align total duration,
-  // timeSpan, and missed last-bus connections with SearchDetailSheet.
+  // Align total duration, timeSpan, and missed connections with SearchDetailSheet.
+  // In arrive-by mode, schedule backward from targetArriveMs so itineraries
+  // depart early enough to arrive on time instead of pushing arrival late.
   const {
     missedConnection,
     effectiveTotalMin,
+    scheduleStartMs,
     scheduleEndMs,
     isEstimatedSchedule,
     maxWaitMin,
   } = useMemo(() => {
     void walkCacheVersion;
+    const getWalkMin = (leg: { from: { lat: number; lng: number }; to: { lat: number; lng: number }; estMin: number }) => {
+      const routed = getCachedWalkRoute(leg.from, leg.to);
+      return routed ? routed.durationMin : leg.estMin;
+    };
+    const getTransitIdxAt = (idx: number) => {
+      let c = 0;
+      for (let k = 0; k < idx; k++) {
+        if (itinerary.legs[k].type === "transit") c++;
+      }
+      return c;
+    };
+
+    if (leaveTimeMode === "arrive" && targetArriveMs !== undefined) {
+      let hasMatchedEta = false;
+      let hasScheduledLeg = false;
+      let hasEstimatedLeg = false;
+      let missed: {
+        legIdx: number;
+        labels: string[];
+        lastEtaMs: number;
+      } | null = null;
+
+      const picked: Array<{
+        startMs: number;
+        endMs: number;
+        isUnknown: boolean;
+      }> = new Array(itinerary.legs.length);
+
+      let backCursor = targetArriveMs;
+      for (let i = itinerary.legs.length - 1; i >= 0; i--) {
+        const leg = itinerary.legs[i];
+        if (leg.type === "walk") {
+          const endMs = backCursor;
+          const startMs = endMs - getWalkMin(leg) * 60000;
+          picked[i] = { startMs, endMs, isUnknown: false };
+          backCursor = startMs;
+          continue;
+        }
+
+        const currentLegIdx = getTransitIdxAt(i);
+        const legChecks = busChecks.filter((b) => b.legIdx === currentLegIdx);
+        const loaded = canFetchEta
+          ? legChecks
+              .map((b) => scheduleEtaResults[b.key])
+              .filter((res): res is EtaCheckResult => Boolean(res))
+          : [];
+        const allLoaded =
+          canFetchEta &&
+          legChecks.length > 0 &&
+          loaded.length === legChecks.length;
+        const allLiveMs = loaded.flatMap((res) => res.etaMsList);
+
+        const latestAlightMs =
+          i < itinerary.legs.length - 1 ? backCursor - 60000 : backCursor;
+        const latestBoardMs = latestAlightMs - leg.estRideMin * 60000;
+        const catchableMs = allLiveMs.filter((ms) => ms <= latestBoardMs);
+        if (
+          !missed &&
+          allLoaded &&
+          allLiveMs.length > 0 &&
+          catchableMs.length === 0
+        ) {
+          missed = {
+            legIdx: currentLegIdx,
+            labels: legChecks.map((b) => b.label),
+            lastEtaMs: Math.min(...allLiveMs),
+          };
+        }
+
+        let scheduledBoardMs: number | null = null;
+        let scheduledIsTerminus = false;
+        if (catchableMs.length === 0 && !missed) {
+          const alts = legOptions?.[currentLegIdx];
+          const cands = alts && alts.length > 0 ? alts : [leg];
+          for (const c of cands) {
+            if (c.co === "mtr") continue;
+            const cRoute = routeList[c.routeId];
+            if (!cRoute?.freq) continue;
+            const cSeq = Math.min(
+              c.off - 1,
+              Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
+            );
+            const cStops = getRouteStopsForCompany(cRoute.stops, c.co);
+            const stopOffsetMin =
+              cSeq === 0
+                ? 0
+                : estimateStopOffsetMin(c.co, cRoute, stopList, cStops, cSeq);
+            const prev = getScheduledDeparturesBefore(
+              cRoute.freq,
+              latestBoardMs,
+              holidays,
+              serviceDayMap,
+              1,
+              stopOffsetMin
+            )[0];
+            if (
+              prev !== undefined &&
+              (scheduledBoardMs === null || prev > scheduledBoardMs)
+            ) {
+              scheduledBoardMs = prev;
+              scheduledIsTerminus = cSeq === 0;
+            }
+          }
+        }
+
+        if (catchableMs.length > 0) {
+          hasMatchedEta = true;
+        } else if (scheduledBoardMs !== null) {
+          hasScheduledLeg = true;
+          if (!scheduledIsTerminus) hasEstimatedLeg = true;
+        } else {
+          hasEstimatedLeg = true;
+        }
+
+        const boardMs =
+          catchableMs.length > 0
+            ? Math.max(...catchableMs)
+            : scheduledBoardMs !== null
+              ? scheduledBoardMs
+              : latestBoardMs;
+        const endMs = boardMs + leg.estRideMin * 60000;
+        picked[i] = {
+          startMs: boardMs,
+          endMs,
+          isUnknown: catchableMs.length === 0 && scheduledBoardMs === null,
+        };
+        backCursor = boardMs;
+      }
+
+      const startMs = picked[0]?.startMs ?? departAnchorMs;
+      let fwdCursor = startMs;
+      let longestWait = 0;
+      for (let i = 0; i < itinerary.legs.length; i++) {
+        const leg = itinerary.legs[i];
+        if (leg.type === "walk") {
+          fwdCursor += getWalkMin(leg) * 60000;
+          continue;
+        }
+        const p = picked[i];
+        if (!p.isUnknown) {
+          const waitMin = Math.max(
+            0,
+            Math.round((p.startMs - fwdCursor) / 60000)
+          );
+          if (waitMin > longestWait) longestWait = waitMin;
+        }
+        fwdCursor = p.endMs + 60000;
+      }
+      const endMs =
+        picked.length > 0 ? picked[picked.length - 1].endMs : targetArriveMs;
+
+      if (!hasMatchedEta && !hasScheduledLeg) {
+        return {
+          missedConnection: missed,
+          effectiveTotalMin: displayTotalMin,
+          scheduleStartMs: targetArriveMs - displayTotalMin * 60000,
+          scheduleEndMs: targetArriveMs,
+          isEstimatedSchedule: true,
+          maxWaitMin: 0,
+        };
+      }
+      return {
+        missedConnection: missed,
+        effectiveTotalMin: Math.max(
+          1,
+          Math.round((endMs - startMs) / 60000)
+        ),
+        scheduleStartMs: startMs,
+        scheduleEndMs: endMs,
+        isEstimatedSchedule: hasEstimatedLeg,
+        maxWaitMin: longestWait,
+      };
+    }
+
     let cursor = departAnchorMs;
     let tIdx = 0;
     let hasMatchedEta = false;
@@ -421,8 +602,7 @@ const SearchResultList = ({
     } | null = null;
     for (const leg of itinerary.legs) {
       if (leg.type === "walk") {
-        const routed = getCachedWalkRoute(leg.from, leg.to);
-        cursor += (routed ? routed.durationMin : leg.estMin) * 60000;
+        cursor += getWalkMin(leg) * 60000;
         continue;
       }
       const currentLegIdx = tIdx++;
@@ -517,6 +697,7 @@ const SearchResultList = ({
       return {
         missedConnection: missed,
         effectiveTotalMin: displayTotalMin,
+        scheduleStartMs: departAnchorMs,
         scheduleEndMs: departAnchorMs + displayTotalMin * 60000,
         isEstimatedSchedule: true,
         maxWaitMin: 0,
@@ -528,6 +709,7 @@ const SearchResultList = ({
         1,
         Math.round((cursor - departAnchorMs) / 60000)
       ),
+      scheduleStartMs: departAnchorMs,
       scheduleEndMs: cursor,
       isEstimatedSchedule: hasEstimatedLeg,
       maxWaitMin: longestWait,
@@ -535,6 +717,8 @@ const SearchResultList = ({
   }, [
     walkCacheVersion,
     canFetchEta,
+    leaveTimeMode,
+    targetArriveMs,
     departAnchorMs,
     displayTotalMin,
     itinerary.legs,
@@ -547,6 +731,8 @@ const SearchResultList = ({
     busChecks,
     scheduleEtaResults,
   ]);
+
+  const stopArrivalMs = scheduleStartMs + initialWalkMin * 60000;
 
   const topScheduled = useMemo(() => {
     if (!firstLeg || topEtas.length > 0) return [];
@@ -622,9 +808,9 @@ const SearchResultList = ({
   const timeSpan = useMemo(() => {
     if (!isActive) return t("非服務時間路線");
     return `${isEstimatedSchedule ? "~" : ""}${formatClockTime(
-      new Date(departAnchorMs)
+      new Date(scheduleStartMs)
     )} – ${formatClockTime(new Date(scheduleEndMs))}`;
-  }, [isActive, isEstimatedSchedule, departAnchorMs, scheduleEndMs, t]);
+  }, [isActive, isEstimatedSchedule, scheduleStartMs, scheduleEndMs, t]);
 
   const fareText = useMemo(() => {
     const items = group && group.length > 0 ? group : [itinerary];
