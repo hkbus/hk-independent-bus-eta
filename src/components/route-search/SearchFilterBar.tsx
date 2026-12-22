@@ -29,6 +29,7 @@ import {
   SearchSortBy,
   WalkCap,
   formatClockTime,
+  formatIsoDate,
   getLeaveDate,
 } from "./types";
 
@@ -85,13 +86,15 @@ const SearchFilterBar = ({
   const isCustomTime = leaveTime.mode !== "now";
   const effectiveDate = getLeaveDate(leaveTime);
   const displayTime = formatClockTime(effectiveDate);
+  const isToday = formatIsoDate(effectiveDate) === formatIsoDate(new Date());
+  const dateSuffix = isToday ? "" : `, ${formatPillDate(effectiveDate, language)}`;
 
   const leaveLabel = (() => {
     if (leaveTime.mode === "last") {
-      return `${t("尾班車")}, ${formatPillDate(effectiveDate, language)}`;
+      return `${t("尾班車")}${dateSuffix}`;
     }
     const prefix = leaveTime.mode === "arrive" ? t("到達") : t("出發");
-    return `${prefix} ${displayTime}, ${formatPillDate(effectiveDate, language)}`;
+    return `${prefix} ${displayTime}${dateSuffix}`;
   })();
 
   const enabledCount = MODE_FILTER_ORDER.filter((m) => enabledModes[m]).length;
