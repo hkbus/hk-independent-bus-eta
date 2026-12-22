@@ -258,6 +258,7 @@ const resources = {
       暫無即時預報: "No current ETA",
       "暫無即時到站資料 — 或非服務／暫停班次":
         "No current ETA — may be out of schedule",
+      候車約: "Wait",
     },
   },
   zh: {

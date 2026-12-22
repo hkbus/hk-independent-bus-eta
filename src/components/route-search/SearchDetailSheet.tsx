@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import {
@@ -16,6 +16,7 @@ import {
   KeyboardArrowUp as ArrowUpIcon,
   Place as PlaceIcon,
   OpenInNew as OpenInNewIcon,
+  Schedule as ScheduleIcon,
   WarningAmberRounded as WarningIcon,
 } from "@mui/icons-material";
 import type { Company, Location } from "hk-bus-eta";
@@ -85,6 +86,23 @@ const SearchDetailSheet = ({
   const [routedWalks, setRoutedWalks] = useState<
     Record<string, WalkRouteResult>
   >({});
+  const [earliestEtas, setEarliestEtas] = useState<
+    Record<string, number | null>
+  >({});
+
+  const handleEarliestEta = useCallback(
+    (legKey: string, etaMs: number | null) => {
+      setEarliestEtas((prev) => {
+        if (prev[legKey] === etaMs) return prev;
+        return { ...prev, [legKey]: etaMs };
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    setEarliestEtas({});
+  }, [itinerary.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,26 +143,50 @@ const SearchDetailSheet = ({
     };
   }, [itinerary]);
 
-  // Build cumulative clock schedule from selected departure time
+  // Build cumulative clock schedule aligned to each ride's earliest live ETA
   const legTimes = useMemo(() => {
     let cursor = baseTimestamp ?? Date.now();
+    let tIdx = 0;
     return itinerary.legs.map((leg) => {
-      const start = new Date(cursor);
-      const dur =
-        leg.type === "walk"
-          ? (routedWalks[getWalkCacheKey(leg.from, leg.to)]?.durationMin ??
-            leg.estMin)
-          : leg.estRideMin;
-      cursor += dur * 60000;
+      const rawStartMs = cursor;
+      if (leg.type === "walk") {
+        const start = new Date(cursor);
+        const dur =
+          routedWalks[getWalkCacheKey(leg.from, leg.to)]?.durationMin ??
+          leg.estMin;
+        cursor += dur * 60000;
+        const end = new Date(cursor);
+        return {
+          rawStartMs,
+          startMs: start.getTime(),
+          waitMin: 0,
+          start: formatClockTime(start),
+          end: formatClockTime(end),
+        };
+      }
+
+      const alts = legOptions?.[tIdx++];
+      const candidates = alts && alts.length > 0 ? alts : [leg];
+      const liveMs = candidates
+        .map((c) => earliestEtas[c.key])
+        .filter((ms): ms is number => typeof ms === "number" && ms >= rawStartMs);
+      const boardMs = liveMs.length > 0 ? Math.min(...liveMs) : rawStartMs;
+      const waitMin =
+        liveMs.length > 0 ? Math.max(0, Math.round((boardMs - rawStartMs) / 60000)) : 0;
+
+      const start = new Date(boardMs);
+      cursor = boardMs + leg.estRideMin * 60000;
       const end = new Date(cursor);
-      if (leg.type === "transit") cursor += 1 * 60000; // brief alight buffer
+      cursor += 1 * 60000; // brief alight buffer
       return {
-        startMs: start.getTime(),
+        rawStartMs,
+        startMs: boardMs,
+        waitMin,
         start: formatClockTime(start),
         end: formatClockTime(end),
       };
     });
-  }, [itinerary.legs, baseTimestamp, routedWalks]);
+  }, [itinerary.legs, legOptions, baseTimestamp, routedWalks, earliestEtas]);
 
   const fareText = formatFare(itinerary.totalFare);
   const firstTime = legTimes[0]?.start ?? "";
@@ -257,6 +299,15 @@ const SearchDetailSheet = ({
                   <Box sx={{ pb: 2.5, minWidth: 0 }}>
                     <Typography sx={stopTitleSx}>{title}</Typography>
                     {walkDetail}
+                    {legTimes[idx + 1]?.waitMin >= 1 && (
+                      <Box sx={walkInfoSx}>
+                        <ScheduleIcon sx={{ fontSize: 14 }} />
+                        <span>
+                          {t("候車約")} {legTimes[idx + 1].waitMin}{" "}
+                          {t("分鐘")}
+                        </span>
+                      </Box>
+                    )}
                   </Box>
                 </Box>
               );
@@ -414,10 +465,12 @@ const SearchDetailSheet = ({
                                 </Box>
                                 <Box sx={{ mt: 0.25 }}>
                                   <LegLiveEtas
+                                    legKey={altLeg.key}
                                     routeId={altLeg.routeId}
                                     seq={altOnSeq}
                                     leaveTimeMode={leaveTimeMode}
-                                    targetDepartMs={times.startMs}
+                                    targetDepartMs={times.rawStartMs}
+                                    onEarliestEta={handleEarliestEta}
                                     inline={true}
                                   />
                                 </Box>
@@ -475,10 +528,12 @@ const SearchDetailSheet = ({
                             : ""}
                         </Typography>
                         <LegLiveEtas
+                          legKey={leg.key}
                           routeId={leg.routeId}
                           seq={onSeq}
                           leaveTimeMode={leaveTimeMode}
-                          targetDepartMs={times.startMs}
+                          targetDepartMs={times.rawStartMs}
+                          onEarliestEta={handleEarliestEta}
                         />
                       </Box>
                     )}
@@ -577,16 +632,20 @@ const SearchDetailSheet = ({
 };
 
 const LegLiveEtas = ({
+  legKey,
   routeId,
   seq,
   leaveTimeMode = "now",
   targetDepartMs,
+  onEarliestEta,
   inline = false,
 }: {
+  legKey: string;
   routeId: string;
   seq: number;
   leaveTimeMode?: LeaveTimeMode;
   targetDepartMs?: number;
+  onEarliestEta?: (legKey: string, etaMs: number | null) => void;
   inline?: boolean;
 }) => {
   const { t } = useTranslation();
@@ -616,6 +675,11 @@ const LegLiveEtas = ({
       .filter(({ etaMs }) => Number.isFinite(etaMs) && etaMs >= floorMs)
       .slice(0, 3);
   }, [etas, isNowMode, nowMs, departMs]);
+
+  useEffect(() => {
+    if (disabled || etas === null) return;
+    onEarliestEta?.(legKey, validMs[0]?.etaMs ?? null);
+  }, [disabled, etas, legKey, validMs, onEarliestEta]);
 
   if (!nearEnough) return null;
   if (!isOnline) {
