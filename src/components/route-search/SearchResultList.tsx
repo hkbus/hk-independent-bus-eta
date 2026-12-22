@@ -64,6 +64,7 @@ interface EtaCheckItem {
 
 interface EtaCheckResult {
   hasEta: boolean;
+  hasAnyFutureEta: boolean;
   etaMsList: number[];
   hasRemark: boolean;
   remarkText: string;
@@ -106,13 +107,15 @@ const BusEtaProbe = ({
     const nowMs = Date.now();
     const floorMs =
       isNowMode || minEtaMs === null ? nowMs : Math.max(nowMs, minEtaMs);
-    const etaMsList = etas
+    const allFutureMs = etas
       .filter((e) => e.eta)
       .map((e) => new Date(e.eta).getTime())
-      .filter((ms) => Number.isFinite(ms) && ms >= floorMs)
+      .filter((ms) => Number.isFinite(ms) && ms >= nowMs)
       .sort((a, b) => a - b);
+    const etaMsList = allFutureMs.filter((ms) => ms >= floorMs);
 
     const hasEta = etaMsList.length > 0;
+    const hasAnyFutureEta = allFutureMs.length > 0;
     const remarkText =
       etas.length > 0 && etas.every((e) => !e.eta)
         ? etas[0].remark?.[language] ||
@@ -121,6 +124,8 @@ const BusEtaProbe = ({
           ""
         : "";
     const hasRemark = Boolean(remarkText);
+    const isLiveWindow =
+      isNowMode || (minEtaMs !== null && isSameNightWindow(minEtaMs, nowMs));
 
     if (isNowMode) {
       onAvailabilityChange?.(routeKey, hasEta);
@@ -130,18 +135,24 @@ const BusEtaProbe = ({
       if (!hasEta && ((isMtr && !hasRemark) || (!isMtr && hasRemark))) {
         onUnavailable?.(routeKey);
       }
-    } else if (
-      !hasEta &&
-      !isMtr &&
-      hasRemark &&
-      isLastBusPassedRemark(remarkText) &&
-      minEtaMs !== null &&
-      isSameNightWindow(minEtaMs, nowMs)
-    ) {
-      onUnavailable?.(routeKey);
+    } else if (isLiveWindow) {
+      onAvailabilityChange?.(routeKey, hasAnyFutureEta);
+      if (
+        !hasAnyFutureEta &&
+        ((isMtr && !hasRemark) ||
+          (!isMtr && hasRemark && isLastBusPassedRemark(remarkText)))
+      ) {
+        onUnavailable?.(routeKey);
+      }
     }
 
-    onResult(routeKey, { hasEta, etaMsList, hasRemark, remarkText });
+    onResult(routeKey, {
+      hasEta,
+      hasAnyFutureEta,
+      etaMsList,
+      hasRemark,
+      remarkText,
+    });
   }, [
     routeKey,
     disabled,
@@ -245,6 +256,7 @@ const SearchResultList = ({
       if (
         cur &&
         cur.hasEta === result.hasEta &&
+        cur.hasAnyFutureEta === result.hasAnyFutureEta &&
         cur.hasRemark === result.hasRemark &&
         cur.remarkText === result.remarkText &&
         sameMsList(cur.etaMsList, result.etaMsList)
@@ -344,16 +356,16 @@ const SearchResultList = ({
       else byLeg.set(b.legIdx, [b]);
     });
     const labels: string[] = [];
+    const isSameNightSearch =
+      isNowMode || isSameNightWindow(targetDepartMs, nowMs);
     byLeg.forEach((checks) => {
       const allDown = checks.every((b) => {
         const res = etaResults[b.key];
         if (!res || res.hasEta) return false;
         if (isNowMode) return true;
+        if (isSameNightSearch && !res.hasAnyFutureEta) return true;
         if (!res.hasRemark) return false;
-        if (
-          isLastBusPassedRemark(res.remarkText) &&
-          !isSameNightWindow(targetDepartMs, nowMs)
-        ) {
+        if (isLastBusPassedRemark(res.remarkText) && !isSameNightSearch) {
           return false;
         }
         return true;

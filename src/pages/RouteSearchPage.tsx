@@ -60,6 +60,7 @@ import {
   getLeaveDate,
   getModeCategory,
   groupItineraries,
+  isSameNightWindow,
 } from "../components/route-search/types";
 
 const RouteSearch = () => {
@@ -152,6 +153,10 @@ const RouteSearch = () => {
 
   const leaveDate = useMemo(() => getLeaveDate(leaveTime), [leaveTime]);
   const isFutureDeparture = leaveTime.mode !== "now";
+  const isLiveDepartWindow = useMemo(
+    () => !isFutureDeparture || isSameNightWindow(leaveDate.getTime()),
+    [isFutureDeparture, leaveDate]
+  );
   const [unavailableRouteKeys, setUnavailableRouteKeys] = useState<Set<string>>(
     () => new Set()
   );
@@ -223,13 +228,11 @@ const RouteSearch = () => {
   );
 
   useEffect(() => {
-    if (isFutureDeparture) {
-      setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
-      setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
-      setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
-      setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
-    }
-  }, [isFutureDeparture]);
+    setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
+    setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
+    setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
+    setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [isLiveDepartWindow, leaveTime]);
 
   const getItineraryDepartMs = useCallback(
     (it: SearchItinerary) =>
@@ -404,7 +407,8 @@ const RouteSearch = () => {
         (it) =>
           matchesModes(it) &&
           checkAllLegsActive(it) &&
-          (isFutureDeparture || !missedFirstLegIds.has(it.id))
+          (!isLiveDepartWindow ||
+            (!missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id)))
       )
       .sort(sortFn);
   }, [
@@ -415,9 +419,10 @@ const RouteSearch = () => {
     sortBy,
     enabledModes,
     getItineraryDepartMs,
-    isFutureDeparture,
+    isLiveDepartWindow,
     unavailableRouteKeys,
     missedFirstLegIds,
+    missedItineraryIds,
     stopOverrides,
   ]);
 
@@ -429,7 +434,7 @@ const RouteSearch = () => {
       stopMap
     );
     if (
-      isFutureDeparture ||
+      !isLiveDepartWindow ||
       (noEtaRouteKeys.size === 0 && missedItineraryIds.size === 0)
     )
       return groups;
@@ -462,7 +467,7 @@ const RouteSearch = () => {
     routeList,
     stopList,
     stopMap,
-    isFutureDeparture,
+    isLiveDepartWindow,
     noEtaRouteKeys,
     missedItineraryIds,
     stopOverrides,

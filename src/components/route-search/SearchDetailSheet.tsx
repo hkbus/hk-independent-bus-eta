@@ -849,11 +849,8 @@ const LegLiveEtas = ({
       etas.length > 0 && etas.every((e) => !e.eta)
         ? etas[0].remark[language] || ""
         : "";
-    if (!isNowMode) {
-      if (
-        !remark ||
-        (isLastBusPassedRemark(remark) && !isSameNightWindow(departMs, nowMs))
-      ) {
+    if (!isNowMode && !isSameNightWindow(departMs, nowMs)) {
+      if (!remark || isLastBusPassedRemark(remark)) {
         return null;
       }
     }
