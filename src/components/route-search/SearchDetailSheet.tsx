@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import {
@@ -27,12 +27,19 @@ import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
   SearchItinerary,
+  SearchWalkLeg,
   formatClockTime,
   formatFare,
   getBadgeTextColor,
   getReadableLineColor,
   getRouteStopsForCompany,
 } from "./types";
+import {
+  WalkRouteResult,
+  fetchWalkRoute,
+  getCachedWalkRoute,
+  getWalkCacheKey,
+} from "./walkRouter";
 
 interface SearchDetailSheetProps {
   itinerary: SearchItinerary;
@@ -64,19 +71,65 @@ const SearchDetailSheet = ({
   const { t } = useTranslation();
   const language = useLanguage();
   const [expandedLegs, setExpandedLegs] = useState<Record<string, boolean>>({});
+  const [routedWalks, setRoutedWalks] = useState<
+    Record<string, WalkRouteResult>
+  >({});
+
+  useEffect(() => {
+    let cancelled = false;
+    const walkLegs = itinerary.legs.filter(
+      (l): l is SearchWalkLeg => l.type === "walk"
+    );
+    if (walkLegs.length === 0) return;
+
+    const immediate: Record<string, WalkRouteResult> = {};
+    const toFetch: typeof walkLegs = [];
+
+    walkLegs.forEach((leg) => {
+      const key = getWalkCacheKey(leg.from, leg.to);
+      const cached = getCachedWalkRoute(leg.from, leg.to);
+      if (cached) {
+        immediate[key] = cached;
+      } else {
+        toFetch.push(leg);
+      }
+    });
+
+    if (Object.keys(immediate).length > 0) {
+      setRoutedWalks((prev) => ({ ...prev, ...immediate }));
+    }
+
+    toFetch.forEach((leg) => {
+      const key = getWalkCacheKey(leg.from, leg.to);
+      fetchWalkRoute(leg.from, leg.to).then((res) => {
+        if (cancelled || !res) return;
+        setRoutedWalks((prev) =>
+          prev[key] === res ? prev : { ...prev, [key]: res }
+        );
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [itinerary]);
 
   // Build cumulative clock schedule from selected departure time
   const legTimes = useMemo(() => {
     let cursor = baseTimestamp ?? Date.now();
     return itinerary.legs.map((leg) => {
       const start = new Date(cursor);
-      const dur = leg.type === "walk" ? leg.estMin : leg.estRideMin;
+      const dur =
+        leg.type === "walk"
+          ? (routedWalks[getWalkCacheKey(leg.from, leg.to)]?.durationMin ??
+            leg.estMin)
+          : leg.estRideMin;
       cursor += dur * 60000;
       const end = new Date(cursor);
       if (leg.type === "transit") cursor += 1 * 60000; // brief alight buffer
       return { start: formatClockTime(start), end: formatClockTime(end) };
     });
-  }, [itinerary.legs, baseTimestamp]);
+  }, [itinerary.legs, baseTimestamp, routedWalks]);
 
   const fareText = formatFare(itinerary.totalFare);
   const firstTime = legTimes[0]?.start ?? "";
@@ -116,6 +169,11 @@ const SearchDetailSheet = ({
           if (leg.type === "walk") {
             const isFirst = idx === 0;
             const isLast = idx === itinerary.legs.length - 1;
+            const routed = routedWalks[getWalkCacheKey(leg.from, leg.to)];
+            const displayMin = routed ? routed.durationMin : leg.estMin;
+            const displayMeters = routed
+              ? routed.distanceMeters
+              : leg.distanceMeters;
             const walkDetail = (
               <Box
                 sx={{
@@ -125,9 +183,8 @@ const SearchDetailSheet = ({
               >
                 <WalkIcon sx={{ fontSize: 15 }} />
                 <span>
-                  {t("步行約")} {leg.estMin} {t("分鐘")}（{leg.distanceMeters}
-                  m）
-                  {leg.warn ? ` · ${t("直線距離較長")}` : ""}
+                  {t("步行約")} {displayMin} {t("分鐘")}（{displayMeters}m）
+                  {leg.warn && !routed ? ` · ${t("直線距離較長")}` : ""}
                 </span>
               </Box>
             );

@@ -23,7 +23,8 @@ interface SelfCircleProps {
  *      directional compass beam ("dot").
  */
 const SelfCircle = ({ variant = "arrow" }: SelfCircleProps) => {
-  const { geolocation, geoPermission } = useContext(AppContext);
+  const { geolocation, geoPermission, compassPermission } =
+    useContext(AppContext);
   const gradientId = useId();
   const [state, setState] = useState<Location>(
     checkPosition(geolocation.current)
@@ -40,6 +41,7 @@ const SelfCircle = ({ variant = "arrow" }: SelfCircleProps) => {
   // native bridge postMessage payload that the mobile webview sends.
   const browserCompass = useCompass(100);
   const [compass, setCompass] = useState<OrientationState | null>(null);
+  const [directHeadingDeg, setDirectHeadingDeg] = useState<number | null>(null);
 
   useEffect(() => {
     const handler = (nativeEvent: MessageEvent) => {
@@ -60,6 +62,42 @@ const SelfCircle = ({ variant = "arrow" }: SelfCircleProps) => {
     setCompass(browserCompass);
   }, [browserCompass]);
 
+  // Direct deviceorientation listener handles iOS Safari immediately after
+  // Motion & Orientation permission is granted and avoids null webkitCompassHeading.
+  useEffect(() => {
+    if (variant !== "dot" || typeof window === "undefined") return;
+    let hasAbsolute = false;
+    const onOrientation = (
+      e: DeviceOrientationEvent & { webkitCompassHeading?: number | null }
+    ) => {
+      if (e.absolute) hasAbsolute = true;
+      if (
+        typeof e.webkitCompassHeading === "number" &&
+        Number.isFinite(e.webkitCompassHeading)
+      ) {
+        setDirectHeadingDeg((e.webkitCompassHeading + 360) % 360);
+      } else if (
+        e.absolute === hasAbsolute &&
+        typeof e.alpha === "number" &&
+        Number.isFinite(e.alpha)
+      ) {
+        setDirectHeadingDeg((360 - e.alpha + 360) % 360);
+      }
+    };
+    window.addEventListener(
+      "deviceorientationabsolute" as keyof WindowEventMap,
+      onOrientation as EventListener
+    );
+    window.addEventListener("deviceorientation", onOrientation);
+    return () => {
+      window.removeEventListener(
+        "deviceorientationabsolute" as keyof WindowEventMap,
+        onOrientation as EventListener
+      );
+      window.removeEventListener("deviceorientation", onOrientation);
+    };
+  }, [variant, compassPermission]);
+
   const accuracyCircle = useMemo<Feature<Polygon> | null>(() => {
     if (!state) return null;
     return buildGeodesicCirclePolygon(state.lng, state.lat, 25);
@@ -67,7 +105,12 @@ const SelfCircle = ({ variant = "arrow" }: SelfCircleProps) => {
 
   if (geoPermission !== "granted" || !state) return null;
 
-  const headingDeg = compass ? (360 - compass.degree + 360) % 360 : null;
+  const headingDeg =
+    variant === "dot" && directHeadingDeg !== null
+      ? directHeadingDeg
+      : compass
+        ? (360 - compass.degree + 360) % 360
+        : null;
 
   return (
     <>

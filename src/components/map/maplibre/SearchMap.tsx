@@ -16,7 +16,10 @@ import useLanguage from "../../../hooks/useTranslation";
 import { checkPosition, getLineColor } from "../../../utils";
 import BaseMap from "./BaseMap";
 import SelfCircle from "./SelfCircle";
-import CompassControl from "./CompassControl";
+import CompassControl, {
+  requestMotionOrientationPermission,
+  supportsMotionPermissionRequest,
+} from "./CompassControl";
 import CenterControl from "./CenterControl";
 import { useImperativeMap } from "./useImperativeMap";
 import {
@@ -25,6 +28,11 @@ import {
   getReadableLineColor,
   getRouteStopsForCompany,
 } from "../../route-search/types";
+import {
+  fetchWalkRoute,
+  getCachedWalkRoute,
+  getWalkCacheKey,
+} from "../../route-search/walkRouter";
 
 interface MapEffectsProps {
   flyTarget: { loc: GeoLocation; seq: number; zoom?: number } | null;
@@ -309,16 +317,16 @@ const WalkLines = ({
     db: { routeList, stopList },
   } = useContext(DbContext);
   const { colorMode } = useContext(AppContext);
+  const [routedCoords, setRoutedCoords] = useState<
+    Record<string, [number, number][]>
+  >({});
 
-  const data = useMemo<FeatureCollection | null>(() => {
-    if (!start || !end) return null;
-    if (!itinerary) return null;
-
-    const features: Feature<LineString>[] = [];
+  const segments = useMemo(() => {
+    if (!start || !end || !itinerary) return [];
     const transitLegs = itinerary.legs.filter(
       (l): l is SearchTransitLeg => l.type === "transit"
     );
-    if (transitLegs.length === 0) return null;
+    if (transitLegs.length === 0) return [];
 
     const getLegLoc = (
       leg: SearchTransitLeg,
@@ -330,68 +338,86 @@ const WalkLines = ({
       return stopList[stops[seq]]?.location ?? null;
     };
 
+    const list: Array<{ key: string; from: GeoLocation; to: GeoLocation }> = [];
+    const pushSeg = (from: GeoLocation | null, to: GeoLocation | null) => {
+      if (!from || !to) return;
+      list.push({ key: getWalkCacheKey(from, to), from, to });
+    };
+
     const first = transitLegs[0];
     const firstOn = Math.min(
       first.off - 1,
       Math.max(first.on, first.on + (stopOverrides[first.key] ?? 0))
     );
-    const firstOnLoc = getLegLoc(first, firstOn);
-    if (firstOnLoc) {
-      features.push({
-        type: "Feature",
-        properties: {},
-        geometry: {
-          type: "LineString",
-          coordinates: [
-            [start.lng, start.lat],
-            [firstOnLoc.lng, firstOnLoc.lat],
-          ],
-        },
-      });
-    }
+    pushSeg(start, getLegLoc(first, firstOn));
 
     for (let i = 0; i < transitLegs.length - 1; i++) {
       const cur = transitLegs[i];
       const next = transitLegs[i + 1];
-      const offLoc = getLegLoc(cur, cur.off);
       const nextOn = Math.min(
         next.off - 1,
         Math.max(next.on, next.on + (stopOverrides[next.key] ?? 0))
       );
-      const nextOnLoc = getLegLoc(next, nextOn);
-      if (offLoc && nextOnLoc) {
-        features.push({
-          type: "Feature",
-          properties: {},
-          geometry: {
-            type: "LineString",
-            coordinates: [
-              [offLoc.lng, offLoc.lat],
-              [nextOnLoc.lng, nextOnLoc.lat],
-            ],
-          },
-        });
-      }
+      pushSeg(getLegLoc(cur, cur.off), getLegLoc(next, nextOn));
     }
 
     const last = transitLegs[transitLegs.length - 1];
-    const lastOffLoc = getLegLoc(last, last.off);
-    if (lastOffLoc) {
-      features.push({
-        type: "Feature",
-        properties: {},
-        geometry: {
-          type: "LineString",
-          coordinates: [
-            [lastOffLoc.lng, lastOffLoc.lat],
-            [end.lng, end.lat],
-          ],
-        },
-      });
-    }
+    pushSeg(getLegLoc(last, last.off), end);
 
-    return { type: "FeatureCollection", features };
+    return list;
   }, [itinerary, start, end, stopOverrides, routeList, stopList]);
+
+  useEffect(() => {
+    if (segments.length === 0) return;
+    let cancelled = false;
+    const immediate: Record<string, [number, number][]> = {};
+    const toFetch: typeof segments = [];
+
+    segments.forEach((seg) => {
+      const cached = getCachedWalkRoute(seg.from, seg.to);
+      if (cached) {
+        immediate[seg.key] = cached.coordinates;
+      } else {
+        toFetch.push(seg);
+      }
+    });
+
+    if (Object.keys(immediate).length > 0) {
+      setRoutedCoords((prev) => ({ ...prev, ...immediate }));
+    }
+    if (toFetch.length === 0) return;
+
+    toFetch.forEach((seg) => {
+      fetchWalkRoute(seg.from, seg.to).then((res) => {
+        if (cancelled || !res) return;
+        setRoutedCoords((prev) =>
+          prev[seg.key] === res.coordinates
+            ? prev
+            : { ...prev, [seg.key]: res.coordinates }
+        );
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [segments]);
+
+  const data = useMemo<FeatureCollection | null>(() => {
+    if (segments.length === 0) return null;
+    const features: Feature<LineString>[] = segments.map((seg) => ({
+      type: "Feature",
+      properties: {},
+      geometry: {
+        type: "LineString",
+        coordinates: routedCoords[seg.key] ?? [
+          [seg.from.lng, seg.from.lat],
+          [seg.to.lng, seg.to.lat],
+        ],
+      },
+    }));
+    return { type: "FeatureCollection", features };
+  }, [segments, routedCoords]);
 
   if (!data || data.features.length === 0) return null;
 
@@ -405,7 +431,7 @@ const WalkLines = ({
           "line-width": 3,
           "line-dasharray": [1.5, 2],
         }}
-        layout={{ "line-cap": "round" }}
+        layout={{ "line-cap": "round", "line-join": "round" }}
       />
     </Source>
   );
@@ -432,8 +458,12 @@ const SearchMap = ({
   const {
     db: { routeList, stopList },
   } = useContext(DbContext);
-  const { geolocation, geoPermission, updateGeoPermission } =
-    useContext(AppContext);
+  const {
+    geolocation,
+    geoPermission,
+    updateGeoPermission,
+    setCompassPermission,
+  } = useContext(AppContext);
 
   const [flyState, setFlyState] = useState<{
     loc: GeoLocation;
@@ -560,6 +590,11 @@ const SearchMap = ({
             boxShadow: "0 2px 8px rgba(0,0,0,0.22)",
           }}
           onClick={() => {
+            if (supportsMotionPermissionRequest()) {
+              requestMotionOrientationPermission().then((r) => {
+                setCompassPermission(r);
+              });
+            }
             if (geoPermission === "granted") {
               setIsFollow(true);
               const g = checkPosition(geolocation.current);
