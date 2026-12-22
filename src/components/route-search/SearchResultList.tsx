@@ -9,7 +9,6 @@ import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
-  ETA_EXACT_TIME_THRESHOLD_MIN,
   LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
@@ -19,6 +18,7 @@ import {
   formatFare,
   getRouteStopsForCompany,
   isNearEnoughForLiveEta,
+  shouldUseExactEtaFormat,
 } from "./types";
 
 interface SearchResultRowProps {
@@ -344,10 +344,10 @@ const SearchResultList = ({
                 {t("即時預報")}{" "}
               </Typography>
               {(() => {
-                const useExact = topEtas.some(
-                  (entry) =>
-                    Math.round((entry.etaMs - nowMs) / 60000) >=
-                    ETA_EXACT_TIME_THRESHOLD_MIN
+                const useExact = shouldUseExactEtaFormat(
+                  leaveTimeMode,
+                  targetDepartMs,
+                  nowMs
                 );
                 return topEtas.map((item, idx) => (
                   <Box

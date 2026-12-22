@@ -28,7 +28,6 @@ import { useEtas } from "../../hooks/useEtas";
 import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
-  ETA_EXACT_TIME_THRESHOLD_MIN,
   LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
@@ -41,6 +40,7 @@ import {
   getReadableLineColor,
   getRouteStopsForCompany,
   isNearEnoughForLiveEta,
+  shouldUseExactEtaFormat,
 } from "./types";
 import {
   WalkRouteResult,
@@ -734,10 +734,10 @@ const LegLiveEtas = ({
         {t("即時預報")}{" "}
       </Box>
       {(() => {
-        const useExact = validMs.some(
-          (entry) =>
-            Math.round((entry.etaMs - nowMs) / 60000) >=
-            ETA_EXACT_TIME_THRESHOLD_MIN
+        const useExact = shouldUseExactEtaFormat(
+          leaveTimeMode,
+          departMs,
+          nowMs
         );
         return validMs.map((e, idx) => {
           const text = formatEtaDisplay(e.etaMs, nowMs, t, useExact);

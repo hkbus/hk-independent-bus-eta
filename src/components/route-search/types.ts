@@ -99,16 +99,25 @@ export const isNearEnoughForLiveEta = (
   return departMs - nowMs <= ETA_FETCH_HORIZON_MS;
 };
 
+export const shouldUseExactEtaFormat = (
+  leaveMode: LeaveTimeMode,
+  departMs: number,
+  nowMs: number = Date.now()
+): boolean => {
+  if (leaveMode === "now") return false;
+  return departMs - nowMs >= ETA_EXACT_TIME_THRESHOLD_MIN * 60000;
+};
+
 export const formatEtaDisplay = (
   etaMs: number,
   nowMs: number,
   t: (key: string) => string,
-  useExact?: boolean
+  useExact: boolean = false
 ): string => {
-  const diffMin = Math.round((etaMs - nowMs) / 60000);
-  if (useExact ?? diffMin >= ETA_EXACT_TIME_THRESHOLD_MIN) {
+  if (useExact) {
     return formatClockTime(new Date(etaMs));
   }
+  const diffMin = Math.round((etaMs - nowMs) / 60000);
   if (diffMin < 1) {
     return t("即將抵達");
   }
