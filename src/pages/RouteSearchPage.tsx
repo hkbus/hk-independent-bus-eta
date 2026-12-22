@@ -261,6 +261,12 @@ const RouteSearch = () => {
   // Run upgraded local worker whenever searching is triggered
   useEffect(() => {
     if (status !== "searching" || !locations.end) return;
+    if (
+      Object.keys(routeList).length === 0 ||
+      Object.keys(stopList).length === 0
+    ) {
+      return;
+    }
     lastSearchedAtRef.current = Date.now();
     setUnavailableRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
     setNoEtaRouteKeys((prev) => (prev.size === 0 ? prev : new Set()));
@@ -1192,6 +1198,8 @@ const stageSx: SxProps<Theme> = {
 const fullMapSx: SxProps<Theme> = {
   position: "absolute",
   inset: 0,
+  zIndex: 0,
+  isolation: "isolate",
   width: "100%",
   height: "100%",
 };

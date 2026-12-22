@@ -54,19 +54,12 @@ const isValidLeaveTime = (item: unknown): item is LeaveTime => {
   );
 };
 
-type StoredSearchSession = Pick<
-  SearchContextState,
-  | "locations"
-  | "leaveTime"
-  | "status"
-  | "phase"
-  | "results"
-  | "selectedId"
-  | "view"
-  | "stopOverrides"
->;
+interface StoredSearchSession {
+  locations: SearchContextState["locations"];
+  leaveTime: LeaveTime;
+}
 
-const loadSession = (): Partial<StoredSearchSession> => {
+const loadSession = (): Partial<SearchContextState> => {
   try {
     const raw = localStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return {};
@@ -95,53 +88,22 @@ const loadSession = (): Partial<StoredSearchSession> => {
         }
       : null;
 
-    const results: SearchItinerary[] = Array.isArray(parsed.results)
-      ? parsed.results.filter(
-          (r: unknown): r is SearchItinerary =>
-            Boolean(r) &&
-            typeof r === "object" &&
-            typeof (r as SearchItinerary).id === "string" &&
-            Array.isArray((r as SearchItinerary).legs)
-        )
-      : [];
-
-    const selectedId =
-      typeof parsed.selectedId === "string" &&
-      results.some((r) => r.id === parsed.selectedId)
-        ? parsed.selectedId
-        : (results[0]?.id ?? null);
-
-    const view: "list" | "detail" =
-      parsed.view === "detail" && selectedId ? "detail" : "list";
-
-    const stopOverrides: Record<string, number> = {};
-    if (parsed.stopOverrides && typeof parsed.stopOverrides === "object") {
-      Object.entries(parsed.stopOverrides).forEach(([k, v]) => {
-        if (typeof v === "number" && Number.isFinite(v)) {
-          stopOverrides[k] = v;
-        }
-      });
-    }
-
-    const leaveTime: LeaveTime = isValidLeaveTime(parsed.leaveTime)
+    const savedLeave: LeaveTime = isValidLeaveTime(parsed.leaveTime)
       ? parsed.leaveTime
       : getDefaultLeaveTime();
-
-    const status: SearchStatus = !end
-      ? "idle"
-      : results.length > 0
-        ? "done"
-        : "searching";
+    // Refresh "now" timestamp on reload so searches always reflect current time
+    const leaveTime: LeaveTime =
+      savedLeave.mode === "now" ? getDefaultLeaveTime() : savedLeave;
 
     return {
       locations: { start, end },
       leaveTime,
-      status,
-      phase: status === "searching" ? "direct" : null,
-      results,
-      selectedId,
-      view,
-      stopOverrides,
+      status: end ? "searching" : "idle",
+      phase: end ? "direct" : null,
+      results: [],
+      selectedId: null,
+      view: "list",
+      stopOverrides: {},
     };
   } catch {
     return {};
@@ -152,22 +114,7 @@ const saveSession = (session: StoredSearchSession) => {
   try {
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
   } catch {
-    // If results exceed storage quota, keep query inputs so reload can re-run
-    try {
-      localStorage.setItem(
-        SESSION_STORAGE_KEY,
-        JSON.stringify({
-          ...session,
-          results: [],
-          selectedId: null,
-          view: "list",
-          status: session.locations.end ? "searching" : "idle",
-          phase: session.locations.end ? "direct" : null,
-        })
-      );
-    } catch {
-      // Ignore storage quota or private-mode errors
-    }
+    // Ignore storage quota or private-mode errors
   }
 };
 
@@ -305,29 +252,11 @@ export const SearchContextProvider = ({
   }, [state.sortBy, state.walkCap, state.enabledModes]);
 
   useEffect(() => {
-    // Avoid thrashing localStorage on every incremental worker chunk; persist
-    // once idle/done (or save inputs immediately if starting a search).
-    if (state.status === "searching" && state.results.length > 0) return;
     saveSession({
       locations: state.locations,
       leaveTime: state.leaveTime,
-      status: state.status,
-      phase: state.phase,
-      results: state.results,
-      selectedId: state.selectedId,
-      view: state.view,
-      stopOverrides: state.stopOverrides,
     });
-  }, [
-    state.locations,
-    state.leaveTime,
-    state.status,
-    state.phase,
-    state.results,
-    state.selectedId,
-    state.view,
-    state.stopOverrides,
-  ]);
+  }, [state.locations, state.leaveTime]);
 
   const addRecentLocation = useCallback((addr: Address) => {
     if (!addr || addr.isCurrentLocation || !addr.label.trim()) return;

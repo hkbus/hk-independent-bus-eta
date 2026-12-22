@@ -230,13 +230,13 @@ const OriginDot = ({
   start: GeoLocation | null;
   isCurrentLocation: boolean;
 }) => {
-  if (!start) return null;
+  if (!start || isCurrentLocation) return null;
   return (
     <Marker
       longitude={start.lng}
       latitude={start.lat}
       anchor="center"
-      style={{ zIndex: 4, pointerEvents: "none" }}
+      style={{ zIndex: 1, pointerEvents: "none" }}
     >
       <Box sx={originDotSx(isCurrentLocation)} />
     </Marker>
@@ -1110,6 +1110,8 @@ const SearchMap = ({
 export default SearchMap;
 
 const rootSx: SxProps<Theme> = {
+  position: "relative",
+  isolation: "isolate",
   width: "100%",
   height: "100%",
   filter: (theme) =>

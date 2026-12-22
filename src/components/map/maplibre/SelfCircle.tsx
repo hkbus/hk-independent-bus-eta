@@ -143,7 +143,7 @@ const SelfCircle = ({ variant = "arrow" }: SelfCircleProps) => {
               anchor="center"
               rotation={headingDeg}
               rotationAlignment="map"
-              style={{ pointerEvents: "none" }}
+              style={{ zIndex: 2, pointerEvents: "none" }}
             >
               <svg
                 width="72"
@@ -177,7 +177,7 @@ const SelfCircle = ({ variant = "arrow" }: SelfCircleProps) => {
             longitude={state.lng}
             latitude={state.lat}
             anchor="center"
-            style={{ pointerEvents: "none" }}
+            style={{ zIndex: 3, pointerEvents: "none" }}
           >
             <Box sx={selfDotSx} />
           </Marker>
