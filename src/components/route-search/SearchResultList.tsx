@@ -415,7 +415,11 @@ const SearchResultList = ({
     maxWaitMin,
   } = useMemo(() => {
     void walkCacheVersion;
-    const getWalkMin = (leg: { from: { lat: number; lng: number }; to: { lat: number; lng: number }; estMin: number }) => {
+    const getWalkMin = (leg: {
+      from: { lat: number; lng: number };
+      to: { lat: number; lng: number };
+      estMin: number;
+    }) => {
       const routed = getCachedWalkRoute(leg.from, leg.to);
       return routed ? routed.durationMin : leg.estMin;
     };
@@ -578,10 +582,7 @@ const SearchResultList = ({
       }
       return {
         missedConnection: missed,
-        effectiveTotalMin: Math.max(
-          1,
-          Math.round((endMs - startMs) / 60000)
-        ),
+        effectiveTotalMin: Math.max(1, Math.round((endMs - startMs) / 60000)),
         scheduleStartMs: startMs,
         scheduleEndMs: endMs,
         isEstimatedSchedule: hasEstimatedLeg,
