@@ -56,6 +56,9 @@ export const isRouteAvaliable = (
               idx,
               endTime ? endTime[0] : startTime
             );
+            if (time_b < time_a) {
+              time_b += 24 * 60;
+            }
             isAvailable =
               isAvailable || checkValueBetween(time_a, time_b, currentWts);
           });
