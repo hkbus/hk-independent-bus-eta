@@ -434,6 +434,7 @@ const RouteSearch = () => {
 
   // Filter by enabled modes and keep only itineraries where every transit leg is operating
   const activeResults = useMemo(() => {
+    const nowMs = Date.now();
     const checkAllLegsActive = (it: SearchItinerary): boolean => {
       const departMs = getItineraryDepartMs(it);
       let cursorMs = departMs;
@@ -462,11 +463,28 @@ const RouteSearch = () => {
         if (knownFirstEta !== undefined && knownFirstEta >= cursorMs) {
           cursorMs = knownFirstEta;
         }
+        const modeCategory = getModeCategory(leg.co);
         if (leg.co === "mtr") {
           if (isOnline && isLiveDepartWindow && !settledEtaKeys.has(legKey)) {
             hasPendingMtrUpstream = true;
           }
         } else if (!hasPendingMtrUpstream) {
+          const hasSchedule = Boolean(
+            route.freq && Object.keys(route.freq).length > 0
+          );
+          const isImmediateLiveBoard =
+            cursorMs >= nowMs - 30 * 60000 && cursorMs <= nowMs + 60 * 60000;
+          if (
+            isOnline &&
+            isLiveDepartWindow &&
+            !hasSchedule &&
+            modeCategory !== "ferry" &&
+            isImmediateLiveBoard &&
+            settledEtaKeys.has(legKey) &&
+            noEtaRouteKeys.has(legKey)
+          ) {
+            return false;
+          }
           const boardDate = new Date(cursorMs);
           const boardHoliday = isHoliday(holidays, boardDate);
           if (
@@ -525,6 +543,7 @@ const RouteSearch = () => {
     isOnline,
     isLiveDepartWindow,
     unavailableRouteKeys,
+    noEtaRouteKeys,
     settledEtaKeys,
     firstEtaMsByKey,
     missedFirstLegIds,
