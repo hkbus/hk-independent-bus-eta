@@ -452,28 +452,37 @@ const SearchResultList = ({
       }
 
       let scheduledBoardMs: number | null = null;
+      let scheduledIsTerminus = false;
       if (catchableMs.length === 0 && !missed) {
         const alts = legOptions?.[currentLegIdx];
         const cands = alts && alts.length > 0 ? alts : [leg];
         for (const c of cands) {
           if (c.co === "mtr") continue;
+          const cRoute = routeList[c.routeId];
+          if (!cRoute?.freq) continue;
           const cSeq = Math.min(
             c.off - 1,
             Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
           );
-          if (cSeq !== 0) continue;
+          const cStops = getRouteStopsForCompany(cRoute.stops, c.co);
+          const stopOffsetMin =
+            cSeq === 0
+              ? 0
+              : estimateStopOffsetMin(c.co, cRoute, stopList, cStops, cSeq);
           const next = getScheduledDepartures(
-            routeList[c.routeId]?.freq,
+            cRoute.freq,
             cursor,
             holidays,
             serviceDayMap,
-            1
+            1,
+            stopOffsetMin
           )[0];
           if (
             next !== undefined &&
             (scheduledBoardMs === null || next < scheduledBoardMs)
           ) {
             scheduledBoardMs = next;
+            scheduledIsTerminus = cSeq === 0;
           }
         }
       }
@@ -487,6 +496,7 @@ const SearchResultList = ({
         if (waitMin > longestWait) longestWait = waitMin;
       } else if (scheduledBoardMs !== null) {
         hasScheduledLeg = true;
+        if (!scheduledIsTerminus) hasEstimatedLeg = true;
         const waitMin = Math.max(
           0,
           Math.round((scheduledBoardMs - cursor) / 60000)
@@ -531,6 +541,7 @@ const SearchResultList = ({
     legOptions,
     stopOverrides,
     routeList,
+    stopList,
     holidays,
     serviceDayMap,
     busChecks,
@@ -770,7 +781,7 @@ const SearchResultList = ({
           ) : topScheduled.length > 0 ? (
             <>
               <Typography component="span" sx={mutedTextSx}>
-                {t(topScheduled[0].isTerminus ? "預定班次" : "預計預定班次")}{" "}
+                {t(topScheduled[0].isTerminus ? "預定班次" : "預計班次")}{" "}
                 {topScheduled
                   .map(
                     (item) =>

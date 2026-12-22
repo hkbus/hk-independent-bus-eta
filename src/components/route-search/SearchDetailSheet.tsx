@@ -170,12 +170,13 @@ const SearchDetailSheet = ({
   }, [itinerary.id, baseTimestamp]);
 
   // Build cumulative clock schedule aligned to the earliest catchable live ETA
-  // (>= arrival time at each stop). Fall back to exact published terminus
-  // departures (onSeq === 0, non-MTR) when live ETAs are unavailable.
+  // (>= arrival time at each stop). Fall back to published scheduled times
+  // (exact at terminus, estimated via stop offset mid-route) when live ETAs are unavailable.
   const legTimes = useMemo(() => {
     let cursor = baseTimestamp ?? anchorNowMs;
     let tIdx = 0;
     let hasUnknownBoard = false;
+    let hasEstScheduledChain = false;
     return itinerary.legs.map((leg) => {
       const rawStartMs = cursor;
       if (leg.type === "walk") {
@@ -193,8 +194,10 @@ const SearchDetailSheet = ({
           waitMin: 0,
           missedConnection: false,
           lastMissedEtaMs: null as number | null,
-          isEstimated: hasUnknownBoard,
+          isEstimated: hasUnknownBoard || hasEstScheduledChain,
           isScheduled: false,
+          isEstScheduled: false,
+          isUnknown: false,
           start: formatClockTime(start),
           end: formatClockTime(end),
         };
@@ -214,33 +217,44 @@ const SearchDetailSheet = ({
       const lastMissedEtaMs = missedConnection ? Math.max(...allLiveMs) : null;
 
       let scheduledBoardMs: number | null = null;
+      let scheduledIsTerminus = false;
       if (!hasCatchable && !missedConnection) {
         for (const c of candidates) {
           if (c.co === "mtr") continue;
+          const cRoute = routeList[c.routeId];
+          if (!cRoute?.freq) continue;
           const cSeq = Math.min(
             c.off - 1,
             Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
           );
-          if (cSeq !== 0) continue;
-          const freq = routeList[c.routeId]?.freq;
+          const cStops = getRouteStopsForCompany(cRoute.stops, c.co);
+          const stopOffsetMin =
+            cSeq === 0
+              ? 0
+              : estimateStopOffsetMin(c.co, cRoute, stopList, cStops, cSeq);
           const next = getScheduledDepartures(
-            freq,
+            cRoute.freq,
             rawStartMs,
             holidays,
             serviceDayMap,
-            1
+            1,
+            stopOffsetMin
           )[0];
           if (
             next !== undefined &&
             (scheduledBoardMs === null || next < scheduledBoardMs)
           ) {
             scheduledBoardMs = next;
+            scheduledIsTerminus = cSeq === 0;
           }
         }
       }
 
       const isScheduled = !hasCatchable && scheduledBoardMs !== null;
-      if (!hasCatchable && !isScheduled) hasUnknownBoard = true;
+      const isEstScheduled = isScheduled && !scheduledIsTerminus;
+      const isUnknown = !hasCatchable && !isScheduled;
+      if (isEstScheduled) hasEstScheduledChain = true;
+      if (isUnknown) hasUnknownBoard = true;
 
       const boardMs = hasCatchable
         ? Math.min(...catchableMs)
@@ -263,8 +277,10 @@ const SearchDetailSheet = ({
         waitMin,
         missedConnection,
         lastMissedEtaMs,
-        isEstimated: (!hasCatchable && !isScheduled) || hasUnknownBoard,
-        isScheduled,
+        isEstimated: isEstScheduled || isUnknown || hasEstScheduledChain || hasUnknownBoard,
+        isScheduled: isScheduled && scheduledIsTerminus,
+        isEstScheduled,
+        isUnknown,
         start: formatClockTime(start),
         end: formatClockTime(end),
       };
@@ -278,6 +294,7 @@ const SearchDetailSheet = ({
     legEtaLists,
     stopOverrides,
     routeList,
+    stopList,
     holidays,
     serviceDayMap,
   ]);
@@ -287,6 +304,8 @@ const SearchDetailSheet = ({
   const lastTime = legTimes[legTimes.length - 1]?.end ?? "";
   const hasEstimatedTime = legTimes.some((lt) => lt.isEstimated);
   const hasScheduledTime = legTimes.some((lt) => lt.isScheduled);
+  const hasEstScheduledTime = legTimes.some((lt) => lt.isEstScheduled);
+  const hasUnknownTime = legTimes.some((lt) => lt.isUnknown);
   const totalScheduleMin =
     legTimes.length > 0
       ? Math.max(
@@ -347,9 +366,13 @@ const SearchDetailSheet = ({
         <Box sx={estimatedBannerSx}>
           <WarningIcon sx={{ fontSize: 15, flexShrink: 0 }} />
           <span>
-            {hasEstimatedTime
-              ? t("時間為估算值，未有即時預報及未計入候車時間")
-              : t("部分班次為預定時間（非即時預報）")}
+            {hasUnknownTime
+              ? hasScheduledTime || hasEstScheduledTime
+                ? t("時間為估算值，部分班次未有預報及未計入候車時間")
+                : t("時間為估算值，未有即時預報及未計入候車時間")
+              : hasEstScheduledTime
+                ? t("部分班次為預計時間（已按班表估算候車，非即時預報）")
+                : t("部分班次為預定時間（非即時預報）")}
           </span>
         </Box>
       )}
@@ -1021,7 +1044,7 @@ const LegLiveEtas = ({
           fontVariantNumeric: "tabular-nums",
         }}
       >
-        {t(isTerminus ? "預定班次" : "預計預定班次")}{" "}
+        {t(isTerminus ? "預定班次" : "預計班次")}{" "}
         {scheduledTimes.join(" · ")}
       </Typography>
     );

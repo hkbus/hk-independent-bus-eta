@@ -1233,38 +1233,46 @@ const RouteSearch = () => {
                 <Box sx={resultsReady ? undefined : { display: "none" }}>
                   {(!isOnline || !isLiveDepartWindow) &&
                     (() => {
-                      let anyScheduled = false;
-                      let anyEstimated = false;
+                      let anyExactScheduled = false;
+                      let anyMidScheduled = false;
+                      let anyUnknown = false;
                       for (const g of groupedResults) {
                         let tIdx = 0;
                         for (const leg of g.primary.legs) {
                           if (leg.type !== "transit") continue;
                           const alts = g.legOptions[tIdx++];
                           const cands = alts && alts.length > 0 ? alts : [leg];
-                          const hasTerminusSchedule = cands.some((c) => {
-                            if (c.co === "mtr") return false;
+                          let legHasExact = false;
+                          let legHasMid = false;
+                          for (const c of cands) {
+                            if (c.co === "mtr") continue;
+                            const freq = routeList[c.routeId]?.freq;
+                            if (!freq || Object.keys(freq).length === 0)
+                              continue;
                             const seq = Math.min(
                               c.off - 1,
                               Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
                             );
-                            const freq = routeList[c.routeId]?.freq;
-                            return (
-                              seq === 0 &&
-                              Boolean(freq && Object.keys(freq).length > 0)
-                            );
-                          });
-                          if (hasTerminusSchedule) anyScheduled = true;
-                          else anyEstimated = true;
+                            if (seq === 0) legHasExact = true;
+                            else legHasMid = true;
+                          }
+                          if (legHasExact) anyExactScheduled = true;
+                          else if (legHasMid) anyMidScheduled = true;
+                          else anyUnknown = true;
                         }
                       }
                       const bannerText =
-                        anyScheduled && !anyEstimated
-                          ? t("以下為預定班次時間（非即時預報）")
-                          : anyScheduled && anyEstimated
-                            ? t(
-                                "暫無即時預報：部分班次按預定時間顯示，標示「~」之路線未計入候車時間"
-                              )
-                            : t("時間為估算值，未有即時預報及未計入候車時間");
+                        anyUnknown && (anyExactScheduled || anyMidScheduled)
+                          ? t(
+                              "暫無即時預報：部分班次按預定／預計時間計算，其餘未計入候車時間"
+                            )
+                          : anyUnknown
+                            ? t("時間為估算值，未有即時預報及未計入候車時間")
+                            : anyMidScheduled
+                              ? t(
+                                  "部分班次為預計時間（已按班表估算候車，非即時預報）"
+                                )
+                              : t("以下為預定班次時間（非即時預報）");
                       return (
                         <Box sx={estimatedListBannerSx}>
                           <WarningIcon sx={{ fontSize: 15, flexShrink: 0 }} />
