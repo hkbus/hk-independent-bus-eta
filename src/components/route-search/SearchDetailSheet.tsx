@@ -406,54 +406,72 @@ const SearchDetailSheet = ({
                   ? t("站內轉乘")
                   : t("步行至下一站");
 
+              const nextTimes = legTimes[idx + 1];
+              const hasWaitStep = Boolean(nextTimes && nextTimes.waitMin >= 1);
+
               return (
-                <Box key={`walk-${idx}`} sx={stepRowSx}>
-                  <Typography component="span" sx={timeGutterSx}>
-                    {times.isEstimated || (isFirst && hasEstimatedTime)
-                      ? "~"
-                      : ""}
-                    {times.start}
-                  </Typography>
-                  <Box sx={spineColSx}>
-                    <Box sx={walkDotSx(isFirst, isStartCurrentLocation)} />
-                    <Box sx={dottedLineSx} />
+                <Box key={`walk-${idx}`}>
+                  <Box sx={stepRowSx}>
+                    <Typography component="span" sx={timeGutterSx}>
+                      {times.isEstimated || (isFirst && hasEstimatedTime)
+                        ? "~"
+                        : ""}
+                      {times.start}
+                    </Typography>
+                    <Box sx={spineColSx}>
+                      <Box sx={walkDotSx(isFirst, isStartCurrentLocation)} />
+                      <Box sx={dottedLineSx} />
+                    </Box>
+                    <Box sx={{ pb: hasWaitStep ? 2 : 2.5, minWidth: 0 }}>
+                      <Typography sx={stopTitleSx}>{title}</Typography>
+                      {walkDetail}
+                      {nextTimes?.missedConnection &&
+                        nextTimes.lastMissedEtaMs !== null && (
+                          <Box
+                            sx={{
+                              ...walkInfoSx,
+                              color: (theme) =>
+                                theme.palette.mode === "dark"
+                                  ? "#fca5a5"
+                                  : "#b91c1c",
+                              fontWeight: 600,
+                            }}
+                          >
+                            <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
+                            <span>
+                              {isFirst ? t("趕不上尾班車") : t("趕不上轉乘")} —{" "}
+                              {t("最後即時預報")}{" "}
+                              {formatClockTime(
+                                new Date(nextTimes.lastMissedEtaMs)
+                              )}
+                              （{t("早於到達時間")} {nextTimes.start}）
+                            </span>
+                          </Box>
+                        )}
+                    </Box>
                   </Box>
-                  <Box sx={{ pb: 2.5, minWidth: 0 }}>
-                    <Typography sx={stopTitleSx}>{title}</Typography>
-                    {walkDetail}
-                    {legTimes[idx + 1]?.waitMin >= 1 && (
-                      <Box sx={walkInfoSx}>
-                        <ScheduleIcon sx={{ fontSize: 14 }} />
-                        <span>
-                          {t("候車約")}{" "}
-                          {formatDuration(legTimes[idx + 1].waitMin, language)}
-                        </span>
+                  {hasWaitStep && (
+                    <Box sx={stepRowSx}>
+                      <Typography component="span" sx={timeGutterSx}>
+                        {times.isEstimated ? "~" : ""}
+                        {formatClockTime(new Date(nextTimes.rawStartMs))}
+                      </Typography>
+                      <Box sx={spineColSx}>
+                        <Box sx={walkDotSx(false, false)} />
+                        <Box sx={dottedLineSx} />
                       </Box>
-                    )}
-                    {legTimes[idx + 1]?.missedConnection &&
-                      legTimes[idx + 1].lastMissedEtaMs !== null && (
-                        <Box
-                          sx={{
-                            ...walkInfoSx,
-                            color: (theme) =>
-                              theme.palette.mode === "dark"
-                                ? "#fca5a5"
-                                : "#b91c1c",
-                            fontWeight: 600,
-                          }}
-                        >
-                          <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
+                      <Box sx={{ pb: 2.5, minWidth: 0 }}>
+                        <Typography sx={stopTitleSx}>{t("候車")}</Typography>
+                        <Box sx={walkInfoSx}>
+                          <ScheduleIcon sx={{ fontSize: 14 }} />
                           <span>
-                            {isFirst ? t("趕不上尾班車") : t("趕不上轉乘")} —{" "}
-                            {t("最後即時預報")}{" "}
-                            {formatClockTime(
-                              new Date(legTimes[idx + 1].lastMissedEtaMs!)
-                            )}
-                            （{t("早於到達時間")} {legTimes[idx + 1].start}）
+                            {t("候車約")}{" "}
+                            {formatDuration(nextTimes.waitMin, language)}
                           </span>
                         </Box>
-                      )}
-                  </Box>
+                      </Box>
+                    </Box>
+                  )}
                 </Box>
               );
             }

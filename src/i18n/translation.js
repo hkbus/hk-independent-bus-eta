@@ -261,6 +261,7 @@ const resources = {
       暫無即時預報: "No current ETA",
       "暫無即時預報（可能已過服務時間或暫停）":
         "No current ETA (may be out of service or suspended)",
+      候車: "Wait at stop",
       候車約: "Wait",
       趕不上轉乘: "May miss connection",
       趕不上尾班車: "Can't catch before arrival",
