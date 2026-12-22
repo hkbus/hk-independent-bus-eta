@@ -122,12 +122,15 @@ const resources = {
       "用 Chrome 開": "Open this website with Chrome",
       右上選項: "Tap the menu icon (3 dots in the upper right-hand corner)",
       "新增至主畫面 / 安裝應用程式": "Add to Home screen / Install the app",
-      "Route Search header": "Point-to-Point Bus route search",
-      "Route Search description": "Point to point search",
+      "Route Search header": "Point-to-point route search",
+      "Route Search description": "Search routes from origin to destination",
       "Route Search constraint": "Constraints:",
-      "Route Search caption 1": "Max. transfer once",
-      "Route Search caption 2": "Max. walking distance is 500m",
-      "Route Search caption 3": "Scheduled bus at the first station",
+      "Route Search caption 1":
+        "Supports bus, MTR, minibus, light rail & ferry (up to 1 transfer)",
+      "Route Search caption 2":
+        "Customize modes and max walking distance in Modes & Filter by",
+      "Route Search caption 3":
+        "Shows live ETAs and hides services whose last bus has passed",
       星期一至五: "Monday to Friday",
       星期一至六: "Monday to Saturday",
       星期六至日: "Saturday & Sunday",
@@ -288,13 +291,15 @@ const resources = {
         "重置巴士路線資料，刪除使用記錄，查看原始碼，加入 Telegram 交流群組，亦可捐款支持 - 巴士到站預報 App",
       "route-search-page-description":
         "點對點搜尋可行巴士線，合理步距下，橫誇九巴、龍運、城巴、新大嶼山巴士、專線小巴的巴士線 - 巴士到站預報 App",
-      "Route Search header": "點對點巴士路線搜尋",
+      "Route Search header": "點對點路線搜尋",
       "Route Search description": "搜尋由起點到終點的路線",
       "Route Search constraint": "條件如下：",
-      "Route Search caption 1": "最多轉乘一班車",
-      "Route Search caption 2": "起點終點和車站之間的最大步行距離 500m",
+      "Route Search caption 1":
+        "支援巴士、港鐵、小巴、輕鐵及渡輪（最多轉車1次）",
+      "Route Search caption 2":
+        "可於「交通工具」及「篩選條件」自訂選項與步行距離上限",
       "Route Search caption 3":
-        "App 亦會確認路線頭站有即將出發的車，以減少過量的搜尋結果",
+        "即時查閱到站時間，並隱藏已過尾班車或暫無服務的選項",
       recent: "最近搜尋",
       all: "全部",
       bus: "巴士",

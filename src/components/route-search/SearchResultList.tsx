@@ -472,7 +472,11 @@ const SearchResultList = ({
   const transferLabel =
     itinerary.transfers === 0
       ? t("直達")
-      : `${itinerary.transfers} ${t("轉車")}`;
+      : language === "zh"
+        ? `轉車${itinerary.transfers}次`
+        : itinerary.transfers === 1
+          ? "1 transfer"
+          : `${itinerary.transfers} transfers`;
 
   return (
     <ButtonBase

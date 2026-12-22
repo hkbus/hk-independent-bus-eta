@@ -61,13 +61,15 @@ const MODE_LABELS: Record<SearchModeFilter, string> = {
 const WALK_CAP_OPTIONS: WalkCap[] = [300, 500, 800];
 
 const formatPillDate = (date: Date, language: string): string => {
+  const sameYear = date.getFullYear() === new Date().getFullYear();
   if (language === "zh") {
-    return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+    const yearPart = sameYear ? "" : `${date.getFullYear()}年`;
+    return `${yearPart}${date.getMonth() + 1}月${date.getDate()}日`;
   }
   return date.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
-    year: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
   });
 };
 
