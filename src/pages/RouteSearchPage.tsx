@@ -28,6 +28,7 @@ import {
   Place as PlaceIcon,
   WifiOff as WifiOffIcon,
   OpenInNew as OpenInNewIcon,
+  WarningAmberRounded as WarningIcon,
 } from "@mui/icons-material";
 import { useTranslation } from "react-i18next";
 
@@ -913,6 +914,8 @@ const RouteSearch = () => {
     const departTime =
       matchedSchedule?.start ?? formatClockTime(new Date(detailDepartMs));
     const displayTotalMin = matchedSchedule?.totalMin ?? adjustedTotalMin;
+    const isDetailEstimated =
+      matchedSchedule?.isEstimated ?? (!isOnline || !isLiveDepartWindow);
 
     const handleBackToList = () => {
       setSheetSnap("default");
@@ -945,6 +948,7 @@ const RouteSearch = () => {
               )}
             </Box>
             <Typography component="div" sx={detailSpanSx}>
+              {isDetailEstimated ? "~" : ""}
               {departTime} – {arriveTime}
             </Typography>
           </Box>
@@ -1199,6 +1203,14 @@ const RouteSearch = () => {
               status === "done" &&
               groupedResults.length > 0 && (
                 <Box sx={resultsReady ? undefined : { display: "none" }}>
+                  {(!isOnline || !isLiveDepartWindow) && (
+                    <Box sx={estimatedListBannerSx}>
+                      <WarningIcon sx={{ fontSize: 15, flexShrink: 0 }} />
+                      <span>
+                        {t("時間為估算值，未有即時預報及未計入候車時間")}
+                      </span>
+                    </Box>
+                  )}
                   {groupedResults.map((group) => (
                     <SearchResultList
                       key={group.key}
@@ -1543,6 +1555,22 @@ const externalLinkSx: SxProps<Theme> = {
   fontWeight: 600,
   color: (t) => t.palette.warning.main,
   cursor: "pointer",
+};
+
+const estimatedListBannerSx: SxProps<Theme> = {
+  mx: 2,
+  mt: 1,
+  mb: 0.5,
+  px: 1.25,
+  py: 0.75,
+  borderRadius: "8px",
+  display: "flex",
+  alignItems: "center",
+  gap: 0.75,
+  fontSize: "0.75rem",
+  lineHeight: 1.35,
+  backgroundColor: (t) => (t.palette.mode === "dark" ? "#3b2f00" : "#fef3c7"),
+  color: (t) => (t.palette.mode === "dark" ? "#fde68a" : "#92400e"),
 };
 
 const descriptionSx: SxProps<Theme> = {

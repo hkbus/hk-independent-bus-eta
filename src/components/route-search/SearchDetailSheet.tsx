@@ -59,6 +59,7 @@ export interface ScheduleSummary {
   start: string;
   end: string;
   totalMin: number;
+  isEstimated?: boolean;
 }
 
 interface SearchDetailSheetProps {
@@ -187,6 +188,7 @@ const SearchDetailSheet = ({
       ? Math.max(baseTimestamp ?? nowMs, nowMs)
       : (baseTimestamp ?? nowMs);
     let tIdx = 0;
+    let hasUnknownBoard = false;
     return itinerary.legs.map((leg) => {
       const rawStartMs = cursor;
       if (leg.type === "walk") {
@@ -204,6 +206,7 @@ const SearchDetailSheet = ({
           waitMin: 0,
           missedConnection: false,
           lastMissedEtaMs: null as number | null,
+          isEstimated: hasUnknownBoard,
           start: formatClockTime(start),
           end: formatClockTime(end),
         };
@@ -221,6 +224,7 @@ const SearchDetailSheet = ({
       const missedConnection =
         allLoaded && allLiveMs.length > 0 && !hasCatchable;
       const lastMissedEtaMs = missedConnection ? Math.max(...allLiveMs) : null;
+      if (!hasCatchable) hasUnknownBoard = true;
 
       const boardMs = hasCatchable ? Math.min(...catchableMs) : rawStartMs;
       const waitMin = hasCatchable
@@ -238,6 +242,7 @@ const SearchDetailSheet = ({
         waitMin,
         missedConnection,
         lastMissedEtaMs,
+        isEstimated: !hasCatchable || hasUnknownBoard,
         start: formatClockTime(start),
         end: formatClockTime(end),
       };
@@ -255,6 +260,7 @@ const SearchDetailSheet = ({
   const fareText = formatFare(itinerary.totalFare);
   const firstTime = legTimes[0]?.start ?? "";
   const lastTime = legTimes[legTimes.length - 1]?.end ?? "";
+  const hasEstimatedTime = legTimes.some((lt) => lt.isEstimated);
   const totalScheduleMin =
     legTimes.length > 0
       ? Math.max(
@@ -272,8 +278,16 @@ const SearchDetailSheet = ({
       start: firstTime,
       end: lastTime,
       totalMin: totalScheduleMin,
+      isEstimated: hasEstimatedTime,
     });
-  }, [onScheduleChange, itinerary.id, firstTime, lastTime, totalScheduleMin]);
+  }, [
+    onScheduleChange,
+    itinerary.id,
+    firstTime,
+    lastTime,
+    totalScheduleMin,
+    hasEstimatedTime,
+  ]);
 
   const googleUrl = `https://www.google.com/maps/dir/?api=1&origin=${startLocation.lat},${startLocation.lng}&destination=${endLocation.lat},${endLocation.lng}&travelmode=transit`;
   const appleUrl = `https://maps.apple.com/?saddr=${startLocation.lat},${startLocation.lng}&daddr=${endLocation.lat},${endLocation.lng}&dirflg=r`;
@@ -289,6 +303,7 @@ const SearchDetailSheet = ({
                 {totalScheduleMin} {t("分鐘")}
               </Typography>
               <Typography component="span" sx={spanSx}>
+                {hasEstimatedTime ? "~" : ""}
                 {firstTime} – {lastTime}
               </Typography>
             </Box>
@@ -299,6 +314,13 @@ const SearchDetailSheet = ({
             )}
           </Box>
           <RouteBadgeChain legs={itinerary.legs} legOptions={legOptions} />
+        </Box>
+      )}
+
+      {hasEstimatedTime && (
+        <Box sx={estimatedBannerSx}>
+          <WarningIcon sx={{ fontSize: 15, flexShrink: 0 }} />
+          <span>{t("時間為估算值，未有即時預報及未計入候車時間")}</span>
         </Box>
       )}
 
@@ -354,6 +376,7 @@ const SearchDetailSheet = ({
                     {/* Final destination pin */}
                     <Box sx={stepRowSx}>
                       <Typography component="span" sx={timeGutterSx}>
+                        {times.isEstimated ? "~" : ""}
                         {times.end}
                       </Typography>
                       <Box sx={spineColSx}>
@@ -386,6 +409,9 @@ const SearchDetailSheet = ({
               return (
                 <Box key={`walk-${idx}`} sx={stepRowSx}>
                   <Typography component="span" sx={timeGutterSx}>
+                    {times.isEstimated || (isFirst && hasEstimatedTime)
+                      ? "~"
+                      : ""}
                     {times.start}
                   </Typography>
                   <Box sx={spineColSx}>
@@ -470,10 +496,13 @@ const SearchDetailSheet = ({
                     component="span"
                     sx={{
                       ...timeGutterSx,
-                      fontWeight: 600,
-                      color: "text.primary",
+                      fontWeight: times.isEstimated ? 500 : 600,
+                      color: times.isEstimated
+                        ? "text.secondary"
+                        : "text.primary",
                     }}
                   >
+                    {times.isEstimated ? "~" : ""}
                     {times.start}
                   </Typography>
                   <Box sx={spineColSx}>
@@ -759,6 +788,7 @@ const SearchDetailSheet = ({
                 {/* Alighting stop row */}
                 <Box sx={stepRowSx}>
                   <Typography component="span" sx={timeGutterSx}>
+                    {times.isEstimated ? "~" : ""}
                     {times.end}
                   </Typography>
                   <Box sx={spineColSx}>
@@ -1044,6 +1074,21 @@ const spanSx: SxProps<Theme> = {
   fontVariantNumeric: "tabular-nums",
 };
 
+const estimatedBannerSx: SxProps<Theme> = {
+  mx: 2,
+  mt: 1.5,
+  px: 1.25,
+  py: 0.75,
+  borderRadius: "8px",
+  display: "flex",
+  alignItems: "center",
+  gap: 0.75,
+  fontSize: "0.75rem",
+  lineHeight: 1.35,
+  backgroundColor: (t) => (t.palette.mode === "dark" ? "#3b2f00" : "#fef3c7"),
+  color: (t) => (t.palette.mode === "dark" ? "#fde68a" : "#92400e"),
+};
+
 const timelineSx: SxProps<Theme> = {
   px: 2,
   py: 2,
@@ -1051,13 +1096,14 @@ const timelineSx: SxProps<Theme> = {
 
 const stepRowSx: SxProps<Theme> = {
   display: "grid",
-  gridTemplateColumns: "42px 22px 1fr",
+  gridTemplateColumns: "48px 22px 1fr",
   columnGap: "8px",
 };
 
 const timeGutterSx: SxProps<Theme> = {
   fontSize: "0.75rem",
   textAlign: "right",
+  whiteSpace: "nowrap",
   color: "text.secondary",
   fontVariantNumeric: "tabular-nums",
   pt: "2px",

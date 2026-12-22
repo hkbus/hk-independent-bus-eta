@@ -384,7 +384,12 @@ const SearchResultList = ({
 
   // Forward-check every leg against arrival time to align total duration,
   // timeSpan, and missed last-bus connections with SearchDetailSheet.
-  const { missedConnection, effectiveTotalMin, scheduleEndMs } = useMemo(() => {
+  const {
+    missedConnection,
+    effectiveTotalMin,
+    scheduleEndMs,
+    isEstimatedSchedule,
+  } = useMemo(() => {
     void walkCacheVersion;
     if (!canFetchEta) {
       return {
@@ -395,11 +400,13 @@ const SearchResultList = ({
         } | null,
         effectiveTotalMin: displayTotalMin,
         scheduleEndMs: departAnchorMs + displayTotalMin * 60000,
+        isEstimatedSchedule: true,
       };
     }
     let cursor = departAnchorMs;
     let tIdx = 0;
     let hasMatchedEta = false;
+    let hasEstimatedLeg = false;
     let missed: {
       legIdx: number;
       labels: string[];
@@ -433,6 +440,7 @@ const SearchResultList = ({
         };
       }
       if (catchableMs.length > 0) hasMatchedEta = true;
+      else hasEstimatedLeg = true;
       const boardMs =
         catchableMs.length > 0 ? Math.min(...catchableMs) : cursor;
       cursor = boardMs + (leg.estRideMin + 1) * 60000;
@@ -442,6 +450,7 @@ const SearchResultList = ({
         missedConnection: missed,
         effectiveTotalMin: displayTotalMin,
         scheduleEndMs: departAnchorMs + displayTotalMin * 60000,
+        isEstimatedSchedule: true,
       };
     }
     return {
@@ -451,6 +460,7 @@ const SearchResultList = ({
         Math.round((cursor - departAnchorMs) / 60000)
       ),
       scheduleEndMs: cursor,
+      isEstimatedSchedule: hasEstimatedLeg,
     };
   }, [
     walkCacheVersion,
@@ -487,10 +497,10 @@ const SearchResultList = ({
 
   const timeSpan = useMemo(() => {
     if (!isActive) return t("非服務時間路線");
-    return `${formatClockTime(new Date(departAnchorMs))} – ${formatClockTime(
-      new Date(scheduleEndMs)
-    )}`;
-  }, [isActive, departAnchorMs, scheduleEndMs, t]);
+    return `${isEstimatedSchedule ? "~" : ""}${formatClockTime(
+      new Date(departAnchorMs)
+    )} – ${formatClockTime(new Date(scheduleEndMs))}`;
+  }, [isActive, isEstimatedSchedule, departAnchorMs, scheduleEndMs, t]);
 
   const fareText = useMemo(() => {
     const items = group && group.length > 0 ? group : [itinerary];

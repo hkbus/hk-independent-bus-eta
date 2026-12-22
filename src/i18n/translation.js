@@ -269,6 +269,8 @@ const resources = {
       "查看港鐵尾班車 / 行程指南": "MTR last train / Trip Planner",
       正在載入路線及即時預報: "Loading routes and live ETAs…",
       正在載入路線: "Loading route…",
+      "時間為估算值，未有即時預報及未計入候車時間":
+        "Estimated times only — no live ETA and wait time not included",
     },
   },
   zh: {
