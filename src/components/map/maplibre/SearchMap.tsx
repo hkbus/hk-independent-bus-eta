@@ -9,10 +9,16 @@ import {
 import { Marker, Source, Layer } from "react-map-gl/maplibre";
 import type { Feature, FeatureCollection, LineString } from "geojson";
 import { Box, type SxProps, type Theme } from "@mui/material";
-import type { Company, Location as GeoLocation } from "hk-bus-eta";
+import type {
+  Company,
+  Location as GeoLocation,
+  StopListEntry,
+} from "hk-bus-eta";
 import AppContext from "../../../context/AppContext";
 import DbContext from "../../../context/DbContext";
 import useLanguage from "../../../hooks/useTranslation";
+import { useRoutePath } from "../../../hooks/useRoutePath";
+import { flattenRouteGeoJson } from "../../../routeAlignment";
 import { checkPosition, getLineColor } from "../../../utils";
 import BaseMap from "./BaseMap";
 import SelfCircle from "./SelfCircle";
@@ -174,6 +180,87 @@ const DestinationPin = ({ end }: { end: GeoLocation | null }) => {
   );
 };
 
+// ~220 m threshold in degrees so grossly mismatched waypoint files fall back safely.
+const MAX_SNAP_ERROR_DEG_SQ = 0.002 * 0.002;
+
+const snapStopsForward = (
+  path: GeoLocation[],
+  stops: GeoLocation[]
+): { indices: number[]; avgDistSq: number } => {
+  const cosLat = Math.cos((path[0].lat * Math.PI) / 180);
+  const distSq = (a: GeoLocation, b: GeoLocation) => {
+    const dx = (a.lng - b.lng) * cosLat;
+    const dy = a.lat - b.lat;
+    return dx * dx + dy * dy;
+  };
+  const indices: number[] = [];
+  let searchFrom = 0;
+  let totalDistSq = 0;
+  for (let s = 0; s < stops.length; s++) {
+    const stop = stops[s];
+    let bestIdx = searchFrom;
+    let bestDist = Infinity;
+    for (let i = searchFrom; i < path.length; i++) {
+      const d = distSq(path[i], stop);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    indices.push(bestIdx);
+    totalDistSq += bestDist;
+    searchFrom = bestIdx;
+  }
+  return {
+    indices,
+    avgDistSq: stops.length > 0 ? totalDistSq / stops.length : Infinity,
+  };
+};
+
+const slicePathForLeg = (
+  path: GeoLocation[],
+  allStopLocs: Array<GeoLocation | null>,
+  onSeq: number,
+  offSeq: number
+): [number, number][] | null => {
+  if (path.length < 2) return null;
+  const guidePairs: Array<{ seq: number; loc: GeoLocation }> = [];
+  for (let seq = 0; seq <= offSeq && seq < allStopLocs.length; seq++) {
+    const loc = allStopLocs[seq];
+    if (loc) guidePairs.push({ seq, loc });
+  }
+  const onPos = guidePairs.findIndex((p) => p.seq >= onSeq);
+  const offPos = guidePairs.length - 1;
+  if (onPos < 0 || offPos <= onPos) return null;
+
+  const guideLocs = guidePairs.map((p) => p.loc);
+  const forward = snapStopsForward(path, guideLocs);
+  let chosenPath = path;
+  let chosen = forward;
+
+  if (
+    forward.indices[offPos] <= forward.indices[onPos] ||
+    forward.avgDistSq > MAX_SNAP_ERROR_DEG_SQ
+  ) {
+    const revPath = [...path].reverse();
+    const reversed = snapStopsForward(revPath, guideLocs);
+    if (
+      reversed.indices[offPos] > reversed.indices[onPos] &&
+      reversed.avgDistSq < forward.avgDistSq
+    ) {
+      chosenPath = revPath;
+      chosen = reversed;
+    }
+  }
+
+  const startIdx = chosen.indices[onPos];
+  const endIdx = chosen.indices[offPos];
+  if (endIdx <= startIdx || chosen.avgDistSq > MAX_SNAP_ERROR_DEG_SQ) {
+    return null;
+  }
+  return chosenPath.slice(startIdx, endIdx + 1).map((p) => [p.lng, p.lat]);
+};
+
 interface TransitLegLayerProps {
   leg: SearchTransitLeg;
   lv: number;
@@ -199,6 +286,21 @@ const TransitLegLayer = ({
     [route, leg.co]
   );
 
+  // Memoize stop entries so useRoutePath only fetches once per routeId
+  const allStopEntries = useMemo<StopListEntry[]>(
+    () => allStops.map((sid) => stopList[sid]).filter(Boolean),
+    [allStops, stopList]
+  );
+  const allStopLocs = useMemo<Array<GeoLocation | null>>(
+    () => allStops.map((sid) => stopList[sid]?.location ?? null),
+    [allStops, stopList]
+  );
+  const routePath = useRoutePath(leg.routeId, allStopEntries);
+  const flattenedPath = useMemo(
+    () => flattenRouteGeoJson(routePath),
+    [routePath]
+  );
+
   const activeOnSeq = Math.min(
     leg.off - 1,
     Math.max(leg.on, leg.on + overrideOffset)
@@ -216,20 +318,29 @@ const TransitLegLayer = ({
     getLineColor(companies, leg.route)
   );
 
-  const lineFeature = useMemo<Feature<LineString>>(
-    () => ({
+  const lineFeature = useMemo<Feature<LineString>>(() => {
+    const sliced = slicePathForLeg(
+      flattenedPath,
+      allStopLocs,
+      activeOnSeq,
+      leg.off
+    );
+    const coordinates =
+      sliced ??
+      allStops
+        .slice(activeOnSeq, leg.off + 1)
+        .map((sid) => stopList[sid]?.location)
+        .filter((loc): loc is GeoLocation => Boolean(loc))
+        .map((loc) => [loc.lng, loc.lat] as [number, number]);
+    return {
       type: "Feature",
       properties: {},
       geometry: {
         type: "LineString",
-        coordinates: visibleStops
-          .map((sid) => stopList[sid]?.location)
-          .filter((loc): loc is GeoLocation => Boolean(loc))
-          .map((loc) => [loc.lng, loc.lat]),
+        coordinates,
       },
-    }),
-    [visibleStops, stopList]
-  );
+    };
+  }, [flattenedPath, allStopLocs, activeOnSeq, leg.off, allStops, stopList]);
 
   // Stable IDs per leg slot prevent maplibre layer/source teardown crashes
   const sourceId = `search-transit-line-${lv}`;
@@ -557,15 +668,17 @@ const SearchMap = ({
           end={end}
           stopOverrides={stopOverrides}
         />
-        {transitLegs.map((leg, idx) => (
-          <TransitLegLayer
-            key={`slot-${idx}`}
-            lv={idx}
-            leg={leg}
-            overrideOffset={stopOverrides[leg.key] ?? 0}
-            onStopClick={onStopClick}
-          />
-        ))}
+        {transitLegs
+          .filter((leg) => Boolean(routeList[leg.routeId]))
+          .map((leg, idx) => (
+            <TransitLegLayer
+              key={`slot-${idx}`}
+              lv={idx}
+              leg={leg}
+              overrideOffset={stopOverrides[leg.key] ?? 0}
+              onStopClick={onStopClick}
+            />
+          ))}
         <OriginDot
           start={end ? safeStart : null}
           isCurrentLocation={(() => {
