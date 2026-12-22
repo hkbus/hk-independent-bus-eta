@@ -336,7 +336,10 @@ interface TransitLegLayerProps {
   lv: number;
   overrideOffset: number;
   onStopClick: (legKey: string, offset: number) => void;
-  onEndpointsChange: (legKey: string, endpoints: SnappedEndpoints | null) => void;
+  onEndpointsChange: (
+    legKey: string,
+    endpoints: SnappedEndpoints | null
+  ) => void;
 }
 
 const TransitLegLayer = ({
