@@ -37,14 +37,17 @@ interface SearchResultRowProps {
 interface EtaCheckItem {
   key: string;
   label: string;
-  isPrimary: boolean;
+  isFirstLeg: boolean;
 }
 
 interface EtaCheckResult {
   hasEta: boolean;
-  nextEtaMs: number | null;
+  etaMsList: number[];
   hasRemark: boolean;
 }
+
+const sameMsList = (a: number[], b: number[]): boolean =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
 
 const BusEtaProbe = ({
   routeKey,
@@ -77,25 +80,27 @@ const BusEtaProbe = ({
     const nowMs = Date.now();
     const floorMs =
       isNowMode || minEtaMs === null ? nowMs : Math.max(nowMs, minEtaMs);
-    const candidates = etas
+    const etaMsList = etas
       .filter((e) => e.eta)
       .map((e) => new Date(e.eta).getTime())
-      .filter((ms) => Number.isFinite(ms) && ms >= floorMs);
+      .filter((ms) => Number.isFinite(ms) && ms >= floorMs)
+      .sort((a, b) => a - b)
+      .slice(0, 2);
 
-    const nextEtaMs = candidates.length > 0 ? candidates[0] : null;
+    const hasEta = etaMsList.length > 0;
     const hasRemark =
       etas.length > 0 &&
       etas.every((e) => !e.eta) &&
       Boolean(etas[0].remark?.zh || etas[0].remark?.en);
 
     if (isNowMode) {
-      onAvailabilityChange?.(routeKey, nextEtaMs !== null);
-      if (nextEtaMs === null && hasRemark) {
+      onAvailabilityChange?.(routeKey, hasEta);
+      if (!hasEta && hasRemark) {
         onUnavailable?.(routeKey);
       }
     }
 
-    onResult(routeKey, { hasEta: nextEtaMs !== null, nextEtaMs, hasRemark });
+    onResult(routeKey, { hasEta, etaMsList, hasRemark });
   }, [
     routeKey,
     disabled,
@@ -177,7 +182,7 @@ const SearchResultList = ({
           list.push({
             key,
             label: cand.co === "mtr" ? t(cand.route) : cand.route,
-            isPrimary: tIdx === 0 && cand.key === leg.key,
+            isFirstLeg: tIdx === 0,
           });
         }
       });
@@ -195,8 +200,8 @@ const SearchResultList = ({
       if (
         cur &&
         cur.hasEta === result.hasEta &&
-        cur.nextEtaMs === result.nextEtaMs &&
-        cur.hasRemark === result.hasRemark
+        cur.hasRemark === result.hasRemark &&
+        sameMsList(cur.etaMsList, result.etaMsList)
       ) {
         return prev;
       }
@@ -204,11 +209,28 @@ const SearchResultList = ({
     });
   }, []);
 
-  const primaryCheck = busChecks.find((b) => b.isPrimary) ?? busChecks[0];
-  const nextEtaMs =
-    canFetchEta && primaryCheck
-      ? (etaResults[primaryCheck.key]?.nextEtaMs ?? null)
-      : null;
+  const firstLegChecks = useMemo(
+    () => busChecks.filter((b) => b.isFirstLeg),
+    [busChecks]
+  );
+  const hasMultipleFirstLegBuses = firstLegChecks.length > 1;
+
+  // Pick the earliest 2 valid ETAs across all buses on the first boarding leg
+  const topEtas = useMemo(() => {
+    if (!canFetchEta) return [];
+    const merged: Array<{ etaMs: number; label: string; key: string }> = [];
+    firstLegChecks.forEach((b) => {
+      const res = etaResults[b.key];
+      if (!res || !res.etaMsList.length) return;
+      res.etaMsList.forEach((etaMs) => {
+        merged.push({ etaMs, label: b.label, key: b.key });
+      });
+    });
+    merged.sort((a, b) => a.etaMs - b.etaMs);
+    return merged.slice(0, 2);
+  }, [canFetchEta, firstLegChecks, etaResults]);
+
+  const earliestEtaMs = topEtas.length > 0 ? topEtas[0].etaMs : null;
 
   const missingRoutes = useMemo(() => {
     if (!canFetchEta) return [];
@@ -236,17 +258,27 @@ const SearchResultList = ({
     return sid && stopList[sid] ? stopList[sid].name[language] : "";
   }, [firstLeg, onSeq, routeList, stopList, language]);
 
+  const initialWalkMin =
+    itinerary.legs[0]?.type === "walk" ? itinerary.legs[0].estMin : 0;
+
   const timeSpan = useMemo(() => {
     if (!isActive) return t("非服務時間路線");
-    const base =
-      nextEtaMs !== null && isNowMode
-        ? nextEtaMs
-        : nextEtaMs !== null
-          ? nextEtaMs
-          : (baseTimestamp ?? Date.now());
-    const arrive = new Date(base + itinerary.estTotalMin * 60000);
-    return `${formatClockTime(new Date(base))} – ${formatClockTime(arrive)}`;
-  }, [isActive, baseTimestamp, nextEtaMs, isNowMode, itinerary.estTotalMin, t]);
+    const leaveMs =
+      earliestEtaMs !== null
+        ? earliestEtaMs - initialWalkMin * 60000
+        : (baseTimestamp ?? Date.now());
+    const arriveMs = leaveMs + itinerary.estTotalMin * 60000;
+    return `${formatClockTime(new Date(leaveMs))} – ${formatClockTime(
+      new Date(arriveMs)
+    )}`;
+  }, [
+    isActive,
+    baseTimestamp,
+    earliestEtaMs,
+    initialWalkMin,
+    itinerary.estTotalMin,
+    t,
+  ]);
 
   const fareText = useMemo(() => {
     const items = group && group.length > 0 ? group : [itinerary];
@@ -302,11 +334,34 @@ const SearchResultList = ({
             <Typography component="span" sx={mutedTextSx}>
               {transferLabel}
             </Typography>
-          ) : nextEtaMs !== null ? (
+          ) : topEtas.length > 0 ? (
             <>
-              <Typography component="span" sx={etaHighlightSx}>
-                {formatEtaDisplay(nextEtaMs, nowMs, t)}
+              <Typography component="span" sx={mutedTextSx}>
+                {t("即時預報")}{" "}
               </Typography>
+              {topEtas.map((item, idx) => (
+                <Box
+                  component="span"
+                  key={`${item.key}-${item.etaMs}-${idx}`}
+                >
+                  {idx > 0 && (
+                    <Typography component="span" sx={mutedTextSx}>
+                      {" · "}
+                    </Typography>
+                  )}
+                  <Typography
+                    component="span"
+                    sx={{
+                      ...etaHighlightSx,
+                      fontWeight: idx === 0 ? 700 : 500,
+                      opacity: idx === 0 ? 1 : 0.88,
+                    }}
+                  >
+                    {hasMultipleFirstLegBuses ? `${item.label} ` : ""}
+                    {formatEtaDisplay(item.etaMs, nowMs, t)}
+                  </Typography>
+                </Box>
+              ))}
               <Typography component="span" sx={mutedTextSx}>
                 {" "}
                 · {transferLabel}
@@ -342,7 +397,7 @@ const SearchResultList = ({
         </Typography>
       </Box>
 
-      {isActive && isOnline && nextEtaMs !== null && hasNoCurrentEta && (
+      {isActive && isOnline && topEtas.length > 0 && hasNoCurrentEta && (
         <Box
           sx={{
             display: "flex",
@@ -416,16 +471,15 @@ const durationSx: SxProps<Theme> = {
 
 const midLineSx: SxProps<Theme> = {
   display: "flex",
-  alignItems: "center",
+  alignItems: "flex-start",
   justifyContent: "space-between",
   gap: 1,
 };
 
 const etaLineSx: SxProps<Theme> = {
   minWidth: 0,
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
+  lineHeight: 1.35,
+  whiteSpace: "normal",
 };
 
 const etaHighlightSx: SxProps<Theme> = {
