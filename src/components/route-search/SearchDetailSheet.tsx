@@ -27,6 +27,7 @@ import { useEtas } from "../../hooks/useEtas";
 import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
+  ETA_EXACT_TIME_THRESHOLD_MIN,
   LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
@@ -665,31 +666,38 @@ const LegLiveEtas = ({
       <Box component="span" sx={{ color: "text.secondary" }}>
         {t("即時預報")}{" "}
       </Box>
-      {validMs.map((e, idx) => {
-        const text = formatEtaDisplay(e.etaMs, nowMs, t);
-        return (
-          <Box component="span" key={`${e.co}-${e.etaMs}-${idx}`}>
-            {idx > 0 && (
-              <Box component="span" sx={{ color: "text.secondary" }}>
-                {" · "}
-              </Box>
-            )}
-            <Box
-              component="span"
-              sx={{
-                fontWeight: idx === 0 ? 700 : 400,
-                color: (theme) =>
-                  idx === 0
-                    ? theme.palette.warning.main
-                    : theme.palette.text.primary,
-                opacity: idx === 0 ? 1 : 0.85,
-              }}
-            >
-              {text}
-            </Box>
-          </Box>
+      {(() => {
+        const useExact = validMs.some(
+          (entry) =>
+            Math.round((entry.etaMs - nowMs) / 60000) >=
+            ETA_EXACT_TIME_THRESHOLD_MIN
         );
-      })}
+        return validMs.map((e, idx) => {
+          const text = formatEtaDisplay(e.etaMs, nowMs, t, useExact);
+          return (
+            <Box component="span" key={`${e.co}-${e.etaMs}-${idx}`}>
+              {idx > 0 && (
+                <Box component="span" sx={{ color: "text.secondary" }}>
+                  {" · "}
+                </Box>
+              )}
+              <Box
+                component="span"
+                sx={{
+                  fontWeight: idx === 0 ? 700 : 400,
+                  color: (theme) =>
+                    idx === 0
+                      ? theme.palette.warning.main
+                      : theme.palette.text.primary,
+                  opacity: idx === 0 ? 1 : 0.85,
+                }}
+              >
+                {text}
+              </Box>
+            </Box>
+          );
+        });
+      })()}
     </Typography>
   );
 };

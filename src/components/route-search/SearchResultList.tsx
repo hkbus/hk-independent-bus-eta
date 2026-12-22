@@ -9,6 +9,7 @@ import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
+  ETA_EXACT_TIME_THRESHOLD_MIN,
   LeaveTimeMode,
   SearchItinerary,
   SearchTransitLeg,
@@ -342,38 +343,48 @@ const SearchResultList = ({
               <Typography component="span" sx={mutedTextSx}>
                 {t("即時預報")}{" "}
               </Typography>
-              {topEtas.map((item, idx) => (
-                <Box component="span" key={`${item.key}-${item.etaMs}-${idx}`}>
-                  {idx > 0 && (
-                    <Typography component="span" sx={mutedTextSx}>
-                      {" · "}
-                    </Typography>
-                  )}
-                  {hasMultipleFirstLegBuses && (
+              {(() => {
+                const useExact = topEtas.some(
+                  (entry) =>
+                    Math.round((entry.etaMs - nowMs) / 60000) >=
+                    ETA_EXACT_TIME_THRESHOLD_MIN
+                );
+                return topEtas.map((item, idx) => (
+                  <Box
+                    component="span"
+                    key={`${item.key}-${item.etaMs}-${idx}`}
+                  >
+                    {idx > 0 && (
+                      <Typography component="span" sx={mutedTextSx}>
+                        {" · "}
+                      </Typography>
+                    )}
+                    {hasMultipleFirstLegBuses && (
+                      <Typography
+                        component="span"
+                        sx={{
+                          fontSize: "0.8rem",
+                          fontWeight: 600,
+                          color: "text.primary",
+                          mr: "3px",
+                        }}
+                      >
+                        {item.label}
+                      </Typography>
+                    )}
                     <Typography
                       component="span"
                       sx={{
-                        fontSize: "0.8rem",
-                        fontWeight: 600,
-                        color: "text.primary",
-                        mr: "3px",
+                        ...etaHighlightSx,
+                        fontWeight: idx === 0 ? 700 : 500,
+                        opacity: idx === 0 ? 1 : 0.88,
                       }}
                     >
-                      {item.label}
+                      {formatEtaDisplay(item.etaMs, nowMs, t, useExact)}
                     </Typography>
-                  )}
-                  <Typography
-                    component="span"
-                    sx={{
-                      ...etaHighlightSx,
-                      fontWeight: idx === 0 ? 700 : 500,
-                      opacity: idx === 0 ? 1 : 0.88,
-                    }}
-                  >
-                    {formatEtaDisplay(item.etaMs, nowMs, t)}
-                  </Typography>
-                </Box>
-              ))}
+                  </Box>
+                ));
+              })()}
               <Typography component="span" sx={mutedTextSx}>
                 {" "}
                 · {transferLabel}

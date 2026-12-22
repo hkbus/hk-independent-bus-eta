@@ -102,10 +102,11 @@ export const isNearEnoughForLiveEta = (
 export const formatEtaDisplay = (
   etaMs: number,
   nowMs: number,
-  t: (key: string) => string
+  t: (key: string) => string,
+  useExact?: boolean
 ): string => {
   const diffMin = Math.round((etaMs - nowMs) / 60000);
-  if (diffMin >= ETA_EXACT_TIME_THRESHOLD_MIN) {
+  if (useExact ?? diffMin >= ETA_EXACT_TIME_THRESHOLD_MIN) {
     return formatClockTime(new Date(etaMs));
   }
   if (diffMin < 1) {
