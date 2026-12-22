@@ -112,9 +112,13 @@ const MapEffects = ({
         return;
       }
 
-      const padTop = 36;
-      const maxFitBottom = Math.max(0, canvasHeight - padTop - 80);
-      const fitBottom = Math.min(maxFitBottom, safeBottom + 28);
+      // MapLibre v5 adds options.padding ON TOP of transform.padding (tr.padding),
+      // so set tr.padding to the sheet height and pass only inner margins here.
+      rawMap.setPadding({ top: 0, right: 0, bottom: safeBottom, left: 0 });
+      const visibleHeight = Math.max(0, canvasHeight - safeBottom);
+      const maxMargin = Math.max(0, Math.floor((visibleHeight - 60) / 2));
+      const padTop = Math.min(36, maxMargin);
+      const padBottom = Math.min(28, maxMargin);
 
       // Always pass true [southWest, northEast] so MapLibre never wraps across the antimeridian
       rawMap.fitBounds(
@@ -123,7 +127,7 @@ const MapEffects = ({
           [maxLng, maxLat],
         ],
         {
-          padding: { top: padTop, bottom: fitBottom, left: 32, right: 32 },
+          padding: { top: padTop, bottom: padBottom, left: 32, right: 32 },
           maxZoom: 16,
           duration,
         }
