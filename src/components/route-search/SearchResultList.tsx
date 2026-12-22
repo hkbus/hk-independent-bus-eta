@@ -26,6 +26,7 @@ import {
   SearchTransitLeg,
   formatClockTime,
   formatDisplayName,
+  formatDuration,
   formatEtaDisplay,
   formatFare,
   getRouteStopsForCompany,
@@ -50,6 +51,7 @@ interface SearchResultRowProps {
   onUnavailableRoute?: (routeKey: string) => void;
   onEtaAvailabilityChange?: (routeKey: string, hasEta: boolean) => void;
   onEtaSettled?: (routeKey: string) => void;
+  onEffectiveDurationChange?: (itineraryId: string, totalMin: number) => void;
   onMissedConnectionChange?: (
     itineraryId: string,
     missed: boolean,
@@ -184,6 +186,7 @@ const SearchResultList = ({
   onUnavailableRoute,
   onEtaAvailabilityChange,
   onEtaSettled,
+  onEffectiveDurationChange,
   onMissedConnectionChange,
 }: SearchResultRowProps) => {
   const {
@@ -337,21 +340,6 @@ const SearchResultList = ({
     : (baseTimestamp ?? nowMs);
   const stopArrivalMs = departAnchorMs + initialWalkMin * 60000;
 
-  const earliestCatchableEtaMs = useMemo(() => {
-    if (!canFetchEta) return null;
-    let best: number | null = null;
-    firstLegChecks.forEach((b) => {
-      const res = etaResults[b.key];
-      if (!res || !res.etaMsList.length) return;
-      for (const etaMs of res.etaMsList) {
-        if (etaMs >= stopArrivalMs && (best === null || etaMs < best)) {
-          best = etaMs;
-        }
-      }
-    });
-    return best;
-  }, [canFetchEta, firstLegChecks, etaResults, stopArrivalMs]);
-
   // Only warn for a transit leg when EVERY option on that leg has no live ETA
   const missingRoutes = useMemo(() => {
     if (!canFetchEta) return [];
@@ -383,12 +371,29 @@ const SearchResultList = ({
       ? `${t("暫無即時預報")} (${missingRoutes.join(", ")})`
       : t("暫無即時預報");
 
-  // Forward-check every leg against arrival time to detect missed last-bus connections
-  const missedConnection = useMemo(() => {
+  // Forward-check every leg against arrival time to align total duration,
+  // timeSpan, and missed last-bus connections with SearchDetailSheet.
+  const { missedConnection, effectiveTotalMin, scheduleEndMs } = useMemo(() => {
     void walkCacheVersion;
-    if (!canFetchEta) return null;
+    if (!canFetchEta) {
+      return {
+        missedConnection: null as {
+          legIdx: number;
+          labels: string[];
+          lastEtaMs: number;
+        } | null,
+        effectiveTotalMin: displayTotalMin,
+        scheduleEndMs: departAnchorMs + displayTotalMin * 60000,
+      };
+    }
     let cursor = departAnchorMs;
     let tIdx = 0;
+    let hasMatchedEta = false;
+    let missed: {
+      legIdx: number;
+      labels: string[];
+      lastEtaMs: number;
+    } | null = null;
     for (const leg of itinerary.legs) {
       if (leg.type === "walk") {
         const routed = getCachedWalkRoute(leg.from, leg.to);
@@ -403,22 +408,43 @@ const SearchResultList = ({
         legChecks.length > 0 && loaded.length === legChecks.length;
       const allLiveMs = loaded.flatMap((res) => res.etaMsList);
       const catchableMs = allLiveMs.filter((ms) => ms >= cursor);
-      if (allLoaded && allLiveMs.length > 0 && catchableMs.length === 0) {
-        return {
+      if (
+        !missed &&
+        allLoaded &&
+        allLiveMs.length > 0 &&
+        catchableMs.length === 0
+      ) {
+        missed = {
           legIdx: tIdx - 1,
           labels: legChecks.map((b) => b.label),
           lastEtaMs: Math.max(...allLiveMs),
         };
       }
+      if (catchableMs.length > 0) hasMatchedEta = true;
       const boardMs =
         catchableMs.length > 0 ? Math.min(...catchableMs) : cursor;
       cursor = boardMs + (leg.estRideMin + 1) * 60000;
     }
-    return null;
+    if (!hasMatchedEta) {
+      return {
+        missedConnection: missed,
+        effectiveTotalMin: displayTotalMin,
+        scheduleEndMs: departAnchorMs + displayTotalMin * 60000,
+      };
+    }
+    return {
+      missedConnection: missed,
+      effectiveTotalMin: Math.max(
+        1,
+        Math.round((cursor - departAnchorMs) / 60000)
+      ),
+      scheduleEndMs: cursor,
+    };
   }, [
     walkCacheVersion,
     canFetchEta,
     departAnchorMs,
+    displayTotalMin,
     itinerary.legs,
     busChecks,
     etaResults,
@@ -431,6 +457,10 @@ const SearchResultList = ({
       missedConnection?.legIdx === 0
     );
   }, [onMissedConnectionChange, itinerary.id, missedConnection]);
+
+  useEffect(() => {
+    onEffectiveDurationChange?.(itinerary.id, effectiveTotalMin);
+  }, [onEffectiveDurationChange, itinerary.id, effectiveTotalMin]);
 
   const fromStopName = useMemo(() => {
     if (!firstLeg) return "";
@@ -445,25 +475,10 @@ const SearchResultList = ({
 
   const timeSpan = useMemo(() => {
     if (!isActive) return t("非服務時間路線");
-    const leaveMs =
-      earliestCatchableEtaMs !== null
-        ? Math.max(
-            departAnchorMs,
-            earliestCatchableEtaMs - initialWalkMin * 60000
-          )
-        : departAnchorMs;
-    const arriveMs = leaveMs + displayTotalMin * 60000;
-    return `${formatClockTime(new Date(leaveMs))} – ${formatClockTime(
-      new Date(arriveMs)
+    return `${formatClockTime(new Date(departAnchorMs))} – ${formatClockTime(
+      new Date(scheduleEndMs)
     )}`;
-  }, [
-    isActive,
-    departAnchorMs,
-    earliestCatchableEtaMs,
-    initialWalkMin,
-    displayTotalMin,
-    t,
-  ]);
+  }, [isActive, departAnchorMs, scheduleEndMs, t]);
 
   const fareText = useMemo(() => {
     const items = group && group.length > 0 ? group : [itinerary];
@@ -511,7 +526,7 @@ const SearchResultList = ({
       <Box sx={topLineSx}>
         <RouteBadgeChain legs={itinerary.legs} legOptions={legOptions} />
         <Typography component="span" sx={durationSx}>
-          {displayTotalMin} {t("分鐘")}
+          {formatDuration(effectiveTotalMin, language)}
         </Typography>
       </Box>
 
@@ -580,7 +595,13 @@ const SearchResultList = ({
                             : {}),
                         }}
                       >
-                        {formatEtaDisplay(item.etaMs, nowMs, t, useExact)}
+                        {formatEtaDisplay(
+                          item.etaMs,
+                          nowMs,
+                          t,
+                          useExact,
+                          language
+                        )}
                       </Typography>
                     </Box>
                   );

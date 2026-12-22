@@ -6,18 +6,23 @@ export interface WalkRouteResult {
   durationMin: number;
 }
 
-const DEFAULT_WALK_ROUTER_BASE = "https://routing.openstreetmap.de/routed-foot";
-const REQUEST_TIMEOUT_MS = 10000;
-const PRIORITY_RETRY_DELAYS_MS = [600, 1200, 2000, 3000, 4000];
-const BG_RETRY_DELAYS_MS = [800, 1600, 3000];
+const DEFAULT_OSRM_FOOT_BASE = "https://routing.openstreetmap.de/routed-foot";
+const VALHALLA_ROUTE_URL = "https://valhalla1.openstreetmap.de/route";
+const REQUEST_TIMEOUT_MS = 8000;
+const RATE_LIMIT_COOLDOWN_MS = 20000;
+const PRIORITY_RETRY_DELAYS_MS = [500, 1000, 2000, 3000];
+const BG_RETRY_DELAYS_MS = [1000, 2500];
 const MAX_CACHE_ENTRIES = 500;
-const MAX_PRIORITY_CONCURRENT = 16;
-const MAX_BG_CONCURRENT = 12;
+const MAX_PRIORITY_CONCURRENT = 8;
+const MAX_BG_CONCURRENT = 6;
 
 const walkCache = new Map<string, WalkRouteResult>();
 const inFlight = new Map<string, Promise<WalkRouteResult | null>>();
 const listeners = new Set<() => void>();
 let cacheVersion = 0;
+
+let osrmCooldownUntil = 0;
+let valhallaCooldownUntil = 0;
 
 interface QueuedTask {
   key: string;
@@ -101,9 +106,9 @@ export const subscribeWalkCache = (listener: () => void): (() => void) => {
   };
 };
 
-const getRouterBase = (): string => {
+const getCustomRouterBase = (): string | null => {
   const custom = import.meta.env.VITE_WALK_ROUTER_URL as string | undefined;
-  return (custom || DEFAULT_WALK_ROUTER_BASE).replace(/\/+$/, "");
+  return custom ? custom.replace(/\/+$/, "") : null;
 };
 
 export const getWalkCacheKey = (from: Location, to: Location): string =>
@@ -136,12 +141,47 @@ const remember = (key: string, result: WalkRouteResult) => {
   listeners.forEach((fn) => fn());
 };
 
+const decodePolyline6 = (encoded: string): [number, number][] => {
+  const coords: [number, number][] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    let b: number;
+    let shift = 0;
+    let result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && index <= encoded.length);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+
+    shift = 0;
+    result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && index <= encoded.length);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+
+    coords.push([lng / 1e6, lat / 1e6]);
+  }
+  return coords;
+};
+
 interface RequestOutcome {
   result: WalkRouteResult | null;
   retryable: boolean;
 }
 
-const requestOnce = (url: string): Promise<RequestOutcome> => {
+const requestOsrm = (
+  base: string,
+  from: Location,
+  to: Location
+): Promise<RequestOutcome> => {
+  const url = `${base}/route/v1/foot/${from.lng.toFixed(6)},${from.lat.toFixed(6)};${to.lng.toFixed(6)},${to.lat.toFixed(6)}?overview=full&geometries=geojson`;
   const controller = new AbortController();
   const timeout = window.setTimeout(
     () => controller.abort(),
@@ -149,7 +189,11 @@ const requestOnce = (url: string): Promise<RequestOutcome> => {
   );
   return fetch(url, { signal: controller.signal })
     .then(async (res): Promise<RequestOutcome> => {
-      if (res.status === 429 || res.status >= 500) {
+      if (res.status === 429) {
+        osrmCooldownUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+        return { result: null, retryable: true };
+      }
+      if (res.status >= 500) {
         return { result: null, retryable: true };
       }
       if (!res.ok) return { result: null, retryable: false };
@@ -176,8 +220,72 @@ const requestOnce = (url: string): Promise<RequestOutcome> => {
         result: {
           coordinates: coords,
           distanceMeters: Math.round(route.distance),
-          // Match comfortable HK walking pace (~4.5 km/h) when duration is present
           durationMin: Math.max(1, Math.round(route.duration / 60)),
+        },
+        retryable: false,
+      };
+    })
+    .catch(() => ({ result: null, retryable: true }))
+    .finally(() => {
+      window.clearTimeout(timeout);
+    });
+};
+
+const requestValhalla = (
+  from: Location,
+  to: Location
+): Promise<RequestOutcome> => {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(
+    () => controller.abort(),
+    REQUEST_TIMEOUT_MS
+  );
+  return fetch(VALHALLA_ROUTE_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      locations: [
+        { lat: from.lat, lon: from.lng },
+        { lat: to.lat, lon: to.lng },
+      ],
+      costing: "pedestrian",
+    }),
+    signal: controller.signal,
+  })
+    .then(async (res): Promise<RequestOutcome> => {
+      if (res.status === 429) {
+        valhallaCooldownUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+        return { result: null, retryable: true };
+      }
+      if (res.status >= 500) {
+        return { result: null, retryable: true };
+      }
+      if (!res.ok) return { result: null, retryable: false };
+      const json = (await res.json()) as {
+        trip?: {
+          summary?: { length?: number; time?: number };
+          legs?: Array<{ shape?: string }>;
+        };
+      };
+      const summary = json?.trip?.summary;
+      const shape = json?.trip?.legs?.[0]?.shape;
+      if (
+        !summary ||
+        typeof summary.length !== "number" ||
+        typeof summary.time !== "number" ||
+        typeof shape !== "string" ||
+        shape.length === 0
+      ) {
+        return { result: null, retryable: false };
+      }
+      const coords = decodePolyline6(shape);
+      if (coords.length < 2) return { result: null, retryable: false };
+      return {
+        result: {
+          coordinates: coords,
+          // Valhalla returns summary.length in km and summary.time in seconds
+          distanceMeters: Math.round(summary.length * 1000),
+          durationMin: Math.max(1, Math.round(summary.time / 60)),
         },
         retryable: false,
       };
@@ -194,11 +302,13 @@ const sleep = (ms: number) =>
   });
 
 /**
- * Fetches pedestrian footpath geometry + distance/duration from an OSRM-compatible
- * foot router (defaulting to FOSSGIS public routed-foot; configurable via
- * `VITE_WALK_ROUTER_URL`). Priority requests (active map / detail view) use a
- * dedicated fast lane, promote already-queued background requests, and keep
- * retrying with backoff when rate-limited or congested.
+ * Fetches pedestrian footpath geometry + distance/duration using two free
+ * open-data OSM pedestrian routers with automatic failover and cooldowns:
+ * - Priority calls (active map / detail view) prefer OSRM routed-foot and
+ *   fail over immediately to Valhalla pedestrian on 429/error/timeout.
+ * - Background calls (list walk times) prefer Valhalla pedestrian so they
+ *   never starve or rate-limit the map's OSRM requests, failing over to OSRM
+ *   if Valhalla is busy.
  */
 export const fetchWalkRoute = async (
   from: Location,
@@ -218,29 +328,59 @@ export const fetchWalkRoute = async (
     return pending;
   }
 
-  const url = `${getRouterBase()}/route/v1/foot/${from.lng.toFixed(6)},${from.lat.toFixed(6)};${to.lng.toFixed(6)},${to.lat.toFixed(6)}?overview=full&geometries=geojson`;
+  const customBase = getCustomRouterBase();
+  const osrmBase = customBase ?? DEFAULT_OSRM_FOOT_BASE;
 
   const req = enqueueTask(
     key,
     async () => {
-      for (
-        let attempt = 0;
-        attempt <= PRIORITY_RETRY_DELAYS_MS.length;
-        attempt++
-      ) {
-        const outcome = await requestOnce(url);
-        if (outcome.result) {
-          remember(key, outcome.result);
-          return outcome.result;
-        }
-        if (!outcome.retryable) return null;
+      const delays =
+        priority || promotedKeys.has(key)
+          ? PRIORITY_RETRY_DELAYS_MS
+          : BG_RETRY_DELAYS_MS;
+
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           return null;
         }
-        const delays =
-          priority || promotedKeys.has(key)
-            ? PRIORITY_RETRY_DELAYS_MS
-            : BG_RETRY_DELAYS_MS;
+        const now = Date.now();
+        const isHigh = priority || promotedKeys.has(key);
+        const providers: Array<() => Promise<RequestOutcome>> = [];
+        if (customBase) {
+          providers.push(() => requestOsrm(customBase, from, to));
+        } else if (isHigh) {
+          if (now >= osrmCooldownUntil) {
+            providers.push(() => requestOsrm(osrmBase, from, to));
+          }
+          if (now >= valhallaCooldownUntil) {
+            providers.push(() => requestValhalla(from, to));
+          }
+        } else {
+          if (now >= valhallaCooldownUntil) {
+            providers.push(() => requestValhalla(from, to));
+          }
+          if (now >= osrmCooldownUntil) {
+            providers.push(() => requestOsrm(osrmBase, from, to));
+          }
+        }
+        // If both are in cooldown, still try both so we recover as soon as allowed
+        if (providers.length === 0) {
+          providers.push(
+            () => requestValhalla(from, to),
+            () => requestOsrm(osrmBase, from, to)
+          );
+        }
+
+        let anyRetryable = false;
+        for (const call of providers) {
+          const outcome = await call();
+          if (outcome.result) {
+            remember(key, outcome.result);
+            return outcome.result;
+          }
+          if (outcome.retryable) anyRetryable = true;
+        }
+        if (!anyRetryable) return null;
         if (attempt >= delays.length) return null;
         await sleep(delays[attempt]);
       }

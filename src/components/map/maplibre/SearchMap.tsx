@@ -958,7 +958,7 @@ interface SearchMapProps {
   bottomInset?: number;
 }
 
-const MAP_ROUTE_TIMEOUT_MS = 4500;
+const MAP_ROUTE_TIMEOUT_MS = 6500;
 
 const SearchMap = ({
   itinerary,

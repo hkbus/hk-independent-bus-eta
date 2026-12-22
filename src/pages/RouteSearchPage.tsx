@@ -57,6 +57,7 @@ import {
   SearchTransitLeg,
   WalkCap,
   formatClockTime,
+  formatDuration,
   formatFare,
   getDefaultLeaveTime,
   getLeaveDate,
@@ -177,6 +178,19 @@ const RouteSearch = () => {
   );
   const [etaGateOpen, setEtaGateOpen] = useState(false);
   const [etaWaitTimedOut, setEtaWaitTimedOut] = useState(false);
+  const [effectiveDurations, setEffectiveDurations] = useState<
+    Record<string, number>
+  >({});
+  const handleEffectiveDurationChange = useCallback(
+    (itineraryId: string, totalMin: number) => {
+      setEffectiveDurations((prev) =>
+        prev[itineraryId] === totalMin
+          ? prev
+          : { ...prev, [itineraryId]: totalMin }
+      );
+    },
+    []
+  );
   const handleEtaSettled = useCallback((routeKey: string) => {
     setSettledEtaKeys((prev) => {
       if (prev.has(routeKey)) return prev;
@@ -249,6 +263,9 @@ const RouteSearch = () => {
     setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
     setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
     setSettledEtaKeys((prev) => (prev.size === 0 ? prev : new Set()));
+    setEffectiveDurations((prev) =>
+      Object.keys(prev).length === 0 ? prev : {}
+    );
     setEtaGateOpen(false);
     setEtaWaitTimedOut(false);
   }, [isLiveDepartWindow, leaveTime]);
@@ -256,6 +273,9 @@ const RouteSearch = () => {
   useEffect(() => {
     if (status === "searching" || !locations.end) {
       setSettledEtaKeys((prev) => (prev.size === 0 ? prev : new Set()));
+      setEffectiveDurations((prev) =>
+        Object.keys(prev).length === 0 ? prev : {}
+      );
       setEtaGateOpen(false);
       setEtaWaitTimedOut(false);
     }
@@ -488,7 +508,17 @@ const RouteSearch = () => {
       return 0;
     };
 
-    return [...groups].sort((a, b) => getGroupTier(a) - getGroupTier(b));
+    const getEffectiveMin = (g: (typeof groups)[number]): number =>
+      effectiveDurations[g.primary.id] ?? g.primary.estTotalMin;
+
+    return [...groups].sort((a, b) => {
+      const tierDiff = getGroupTier(a) - getGroupTier(b);
+      if (tierDiff !== 0) return tierDiff;
+      if (sortBy === "best") {
+        return getEffectiveMin(a) - getEffectiveMin(b);
+      }
+      return 0;
+    });
   }, [
     activeResults,
     routeList,
@@ -497,6 +527,8 @@ const RouteSearch = () => {
     isLiveDepartWindow,
     noEtaRouteKeys,
     missedItineraryIds,
+    effectiveDurations,
+    sortBy,
     stopOverrides,
   ]);
 
@@ -847,7 +879,7 @@ const RouteSearch = () => {
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
               <Typography component="h2" sx={bigDurationSx}>
-                {displayTotalMin} {t("分鐘")}
+                {formatDuration(displayTotalMin, language)}
               </Typography>
               {fareText && (
                 <Typography component="span" sx={detailFareSx}>
@@ -1128,6 +1160,7 @@ const RouteSearch = () => {
                       onUnavailableRoute={handleUnavailableRoute}
                       onEtaAvailabilityChange={handleEtaAvailabilityChange}
                       onEtaSettled={handleEtaSettled}
+                      onEffectiveDurationChange={handleEffectiveDurationChange}
                       onMissedConnectionChange={handleMissedConnectionChange}
                     />
                   ))}

@@ -136,11 +136,35 @@ export const shouldUseExactEtaFormat = (
   return departMs - nowMs >= ETA_EXACT_TIME_THRESHOLD_MIN * 60000;
 };
 
+export const formatDuration = (
+  totalMin: number,
+  language: "zh" | "en"
+): string => {
+  const safeMin = Math.max(0, Math.round(totalMin));
+  const days = Math.floor(safeMin / 1440);
+  const hours = Math.floor((safeMin % 1440) / 60);
+  const mins = safeMin % 60;
+  const parts: string[] = [];
+
+  if (language === "zh") {
+    if (days > 0) parts.push(`${days} 日`);
+    if (hours > 0) parts.push(`${hours} 小時`);
+    if (mins > 0 || parts.length === 0) parts.push(`${mins} 分鐘`);
+    return parts.join(" ");
+  }
+
+  if (days > 0) parts.push(`${days} ${days === 1 ? "day" : "days"}`);
+  if (hours > 0) parts.push(`${hours} ${hours === 1 ? "hr" : "hrs"}`);
+  if (mins > 0 || parts.length === 0) parts.push(`${mins} min`);
+  return parts.join(" ");
+};
+
 export const formatEtaDisplay = (
   etaMs: number,
   nowMs: number,
   t: (key: string) => string,
-  useExact: boolean = false
+  useExact: boolean = false,
+  language?: "zh" | "en"
 ): string => {
   if (useExact) {
     return formatClockTime(new Date(etaMs));
@@ -148,6 +172,9 @@ export const formatEtaDisplay = (
   const diffMin = Math.round((etaMs - nowMs) / 60000);
   if (diffMin < 1) {
     return t("即將抵達");
+  }
+  if (language) {
+    return formatDuration(diffMin, language);
   }
   return `${diffMin} ${t("分鐘")}`;
 };

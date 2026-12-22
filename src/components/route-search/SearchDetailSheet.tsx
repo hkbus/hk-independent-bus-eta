@@ -34,6 +34,7 @@ import {
   SearchWalkLeg,
   formatClockTime,
   formatDisplayName,
+  formatDuration,
   formatEtaDisplay,
   formatFare,
   getBadgeTextColor,
@@ -391,7 +392,8 @@ const SearchDetailSheet = ({
                       <Box sx={walkInfoSx}>
                         <ScheduleIcon sx={{ fontSize: 14 }} />
                         <span>
-                          {t("候車約")} {legTimes[idx + 1].waitMin} {t("分鐘")}
+                          {t("候車約")}{" "}
+                          {formatDuration(legTimes[idx + 1].waitMin, language)}
                         </span>
                       </Box>
                     )}
@@ -956,7 +958,7 @@ const LegLiveEtas = ({
           const clock = formatClockTime(new Date(e.etaMs));
           const text = useExact
             ? clock
-            : `${formatEtaDisplay(e.etaMs, nowMs, t, false)} (${clock})`;
+            : `${formatEtaDisplay(e.etaMs, nowMs, t, false, language)} (${clock})`;
           const beforeArrival = e.etaMs < departMs;
           const isPrimary = idx === firstCatchableIdx;
           return (
