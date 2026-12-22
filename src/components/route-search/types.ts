@@ -1,4 +1,9 @@
-import type { Company, Location } from "hk-bus-eta";
+import type {
+  Company,
+  Location,
+  StopListEntry,
+  StopMap,
+} from "hk-bus-eta";
 
 export type SearchSortBy = "best" | "transfers" | "walk";
 export type WalkCap = 300 | 500 | 800;
@@ -183,6 +188,138 @@ export interface ItineraryGroup {
   legOptions: SearchTransitLeg[][];
 }
 
+const getDistanceMeters = (a: Location, b: Location): number => {
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+};
+
+const getBearingDeg = (from: Location, to: Location): number | null => {
+  if (getDistanceMeters(from, to) < 5) return null;
+  const dLng = ((to.lng - from.lng) * Math.PI) / 180;
+  const lat1 = (from.lat * Math.PI) / 180;
+  const lat2 = (to.lat * Math.PI) / 180;
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+};
+
+const getBearingDiffDeg = (a: number, b: number): number => {
+  const diff = Math.abs(a - b) % 360;
+  return diff > 180 ? 360 - diff : diff;
+};
+
+const normalizeStopName = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, "")
+    .replace(/（[^）]*）/g, "")
+    .replace(/[\s,.\-_'’/]+/g, "")
+    .trim();
+
+const isStopMapLinked = (
+  a: string,
+  b: string,
+  stopMap: StopMap
+): boolean => {
+  if (a === b) return true;
+  if (stopMap[a]?.some(([, mappedId]) => mappedId === b)) return true;
+  if (stopMap[b]?.some(([, mappedId]) => mappedId === a)) return true;
+  return false;
+};
+
+interface LegEndpointMeta {
+  boardId: string;
+  alightId: string;
+  boardLoc: Location | null;
+  alightLoc: Location | null;
+  boardBearing: number | null;
+  alightBearing: number | null;
+}
+
+const getLegEndpoints = (
+  leg: SearchTransitLeg,
+  routeList: Record<string, { stops: Record<string, string[]> }>,
+  stopList: Record<string, StopListEntry>
+): LegEndpointMeta => {
+  const route = routeList[leg.routeId];
+  const stops = route ? getRouteStopsForCompany(route.stops, leg.co) : [];
+  const boardId = stops[leg.on] ?? `${leg.routeId}:${leg.on}`;
+  const alightId = stops[leg.off] ?? `${leg.routeId}:${leg.off}`;
+  const boardLoc = stopList[boardId]?.location ?? null;
+  const alightLoc = stopList[alightId]?.location ?? null;
+  const nextBoardLoc =
+    stopList[stops[Math.min(leg.off, leg.on + 1)]]?.location ?? alightLoc;
+  const prevAlightLoc =
+    stopList[stops[Math.max(leg.on, leg.off - 1)]]?.location ?? boardLoc;
+
+  return {
+    boardId,
+    alightId,
+    boardLoc,
+    alightLoc,
+    boardBearing:
+      boardLoc && nextBoardLoc ? getBearingDeg(boardLoc, nextBoardLoc) : null,
+    alightBearing:
+      prevAlightLoc && alightLoc
+        ? getBearingDeg(prevAlightLoc, alightLoc)
+        : null,
+  };
+};
+
+const CLOSE_STOP_METERS = 45;
+const SAME_NAME_STOP_METERS = 120;
+
+const areStopsSameSide = (
+  idA: string,
+  locA: Location | null,
+  bearingA: number | null,
+  idB: string,
+  locB: Location | null,
+  bearingB: number | null,
+  stopList: Record<string, StopListEntry>,
+  stopMap: StopMap
+): boolean => {
+  if (idA === idB) return true;
+
+  // Reject opposite-side stops when travel bearings diverge significantly
+  const bearingDiff =
+    bearingA !== null && bearingB !== null
+      ? getBearingDiffDeg(bearingA, bearingB)
+      : null;
+
+  if (isStopMapLinked(idA, idB, stopMap)) {
+    return bearingDiff === null || bearingDiff <= 95;
+  }
+
+  if (!locA || !locB) return false;
+  if (bearingDiff !== null && bearingDiff > 75) return false;
+
+  const dist = getDistanceMeters(locA, locB);
+  if (dist <= CLOSE_STOP_METERS) return true;
+
+  const entryA = stopList[idA];
+  const entryB = stopList[idB];
+  if (entryA && entryB && dist <= SAME_NAME_STOP_METERS) {
+    const zhA = normalizeStopName(entryA.name.zh);
+    const zhB = normalizeStopName(entryB.name.zh);
+    const enA = normalizeStopName(entryA.name.en);
+    const enB = normalizeStopName(entryB.name.en);
+    if ((zhA && zhA === zhB) || (enA && enA === enB)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 export const getItineraryStopSignature = (
   it: SearchItinerary,
   routeList: Record<string, { stops: Record<string, string[]> }>
@@ -201,39 +338,80 @@ export const getItineraryStopSignature = (
 
 export const groupItineraries = (
   itineraries: SearchItinerary[],
-  routeList: Record<string, { stops: Record<string, string[]> }>
+  routeList: Record<string, { stops: Record<string, string[]> }>,
+  stopList: Record<string, StopListEntry> = {},
+  stopMap: StopMap = {}
 ): ItineraryGroup[] => {
-  const map = new Map<string, ItineraryGroup>();
+  const groups: Array<{ group: ItineraryGroup; endpoints: LegEndpointMeta[] }> =
+    [];
+
   for (const it of itineraries) {
-    const key = getItineraryStopSignature(it, routeList);
-    if (!key) continue;
-    let group = map.get(key);
     const transitLegs = it.legs.filter(
       (l): l is SearchTransitLeg => l.type === "transit"
     );
-    if (!group) {
-      group = {
-        key,
-        primary: it,
-        items: [it],
-        legOptions: transitLegs.map((leg) => [leg]),
-      };
-      map.set(key, group);
+    if (transitLegs.length === 0) continue;
+    const endpoints = transitLegs.map((leg) =>
+      getLegEndpoints(leg, routeList, stopList)
+    );
+
+    const matched = groups.find((entry) => {
+      if (entry.endpoints.length !== endpoints.length) return false;
+      return endpoints.every((ep, idx) => {
+        const ref = entry.endpoints[idx];
+        return (
+          areStopsSameSide(
+            ref.boardId,
+            ref.boardLoc,
+            ref.boardBearing,
+            ep.boardId,
+            ep.boardLoc,
+            ep.boardBearing,
+            stopList,
+            stopMap
+          ) &&
+          areStopsSameSide(
+            ref.alightId,
+            ref.alightLoc,
+            ref.alightBearing,
+            ep.alightId,
+            ep.alightLoc,
+            ep.alightBearing,
+            stopList,
+            stopMap
+          )
+        );
+      });
+    });
+
+    if (!matched) {
+      groups.push({
+        endpoints,
+        group: {
+          key: getItineraryStopSignature(it, routeList),
+          primary: it,
+          items: [it],
+          legOptions: transitLegs.map((leg) => [leg]),
+        },
+      });
       continue;
     }
-    group.items.push(it);
+
+    matched.group.items.push(it);
     transitLegs.forEach((leg, idx) => {
-      if (!group!.legOptions[idx]) {
-        group!.legOptions[idx] = [leg];
+      const list = matched.group.legOptions[idx];
+      if (!list) {
+        matched.group.legOptions[idx] = [leg];
         return;
       }
-      const exists = group!.legOptions[idx].some(
-        (existing) => existing.route === leg.route && existing.co === leg.co
-      );
-      if (!exists) {
-        group!.legOptions[idx].push(leg);
+      if (
+        !list.some(
+          (existing) => existing.route === leg.route && existing.co === leg.co
+        )
+      ) {
+        list.push(leg);
       }
     });
   }
-  return Array.from(map.values());
+
+  return groups.map((entry) => entry.group);
 };

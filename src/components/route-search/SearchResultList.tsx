@@ -2,6 +2,7 @@ import { useContext, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, ButtonBase, SxProps, Theme, Typography } from "@mui/material";
 import { grey } from "@mui/material/colors";
+import { WarningAmberRounded as WarningIcon } from "@mui/icons-material";
 import { useEtas } from "../../hooks/useEtas";
 import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
@@ -80,6 +81,13 @@ const SearchResultList = ({
     return Number.isFinite(diff) ? Math.max(0, diff) : null;
   }, [isFutureDeparture, etas]);
 
+  const hasNoCurrentEta =
+    Boolean(etaRouteKey) &&
+    isOnline &&
+    !isFutureDeparture &&
+    etas !== null &&
+    nextWaitMin === null;
+
   const fromStopName = useMemo(() => {
     if (!firstLeg) return "";
     const route = routeList[firstLeg.routeId];
@@ -152,6 +160,25 @@ const SearchResultList = ({
                 · {transferLabel}
               </Typography>
             </>
+          ) : hasNoCurrentEta ? (
+            <Box
+              component="span"
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "3px",
+                verticalAlign: "middle",
+              }}
+            >
+              <WarningIcon sx={noEtaWarnIconSx} />
+              <Typography component="span" sx={noEtaWarnTextSx}>
+                {t("暫無即時預報")}
+              </Typography>
+              <Typography component="span" sx={mutedTextSx}>
+                {" "}
+                · {transferLabel}
+              </Typography>
+            </Box>
           ) : (
             <Typography component="span" sx={mutedTextSx}>
               {transferLabel}
@@ -239,6 +266,17 @@ const etaHighlightSx: SxProps<Theme> = {
   fontWeight: 600,
   color: (t) => t.palette.warning.main,
   fontVariantNumeric: "tabular-nums",
+};
+
+const noEtaWarnIconSx: SxProps<Theme> = {
+  fontSize: 14,
+  color: (t) => (t.palette.mode === "dark" ? "#fbbf24" : "#b45309"),
+};
+
+const noEtaWarnTextSx: SxProps<Theme> = {
+  fontSize: "0.78rem",
+  fontWeight: 600,
+  color: (t) => (t.palette.mode === "dark" ? "#fbbf24" : "#b45309"),
 };
 
 const mutedTextSx: SxProps<Theme> = {

@@ -16,6 +16,7 @@ import {
   KeyboardArrowUp as ArrowUpIcon,
   Place as PlaceIcon,
   OpenInNew as OpenInNewIcon,
+  WarningAmberRounded as WarningIcon,
 } from "@mui/icons-material";
 import type { Company, Location } from "hk-bus-eta";
 import DbContext from "../../context/DbContext";
@@ -27,6 +28,7 @@ import { getLineColor } from "../../utils";
 import RouteBadgeChain from "./RouteBadgeChain";
 import {
   SearchItinerary,
+  SearchTransitLeg,
   SearchWalkLeg,
   formatClockTime,
   formatFare,
@@ -43,6 +45,7 @@ import {
 
 interface SearchDetailSheetProps {
   itinerary: SearchItinerary;
+  legOptions?: SearchTransitLeg[][];
   startLocation: Location;
   endLocation: Location;
   startLabel: string;
@@ -51,10 +54,12 @@ interface SearchDetailSheetProps {
   baseTimestamp?: number;
   hideHeader?: boolean;
   isStartCurrentLocation?: boolean;
+  isFutureDeparture?: boolean;
 }
 
 const SearchDetailSheet = ({
   itinerary,
+  legOptions,
   startLocation,
   endLocation,
   startLabel,
@@ -63,6 +68,7 @@ const SearchDetailSheet = ({
   baseTimestamp,
   hideHeader = false,
   isStartCurrentLocation = true,
+  isFutureDeparture = false,
 }: SearchDetailSheetProps) => {
   const {
     db: { routeList, stopList },
@@ -158,13 +164,15 @@ const SearchDetailSheet = ({
               </Typography>
             )}
           </Box>
-          <RouteBadgeChain legs={itinerary.legs} />
+          <RouteBadgeChain legs={itinerary.legs} legOptions={legOptions} />
         </Box>
       )}
 
       {/* Step timeline */}
       <Box sx={timelineSx}>
-        {itinerary.legs.map((leg, idx) => {
+        {(() => {
+          let transitIdx = 0;
+          return itinerary.legs.map((leg, idx) => {
           const times = legTimes[idx];
           if (leg.type === "walk") {
             const isFirst = idx === 0;
@@ -243,6 +251,11 @@ const SearchDetailSheet = ({
             );
           }
 
+          const currentTransitIdx = transitIdx++;
+          const groupAlts = legOptions?.[currentTransitIdx];
+          const altLegs = groupAlts && groupAlts.length > 0 ? groupAlts : [leg];
+          const isGrouped = altLegs.length > 1;
+
           const route = routeList[leg.routeId];
           if (!route) return null;
           const stops = getRouteStopsForCompany(route.stops, leg.co);
@@ -284,55 +297,144 @@ const SearchDetailSheet = ({
                 <Box sx={{ pb: 1.5, minWidth: 0 }}>
                   <Box sx={stopHeaderSx}>
                     <Typography sx={stopTitleSx}>{onName}</Typography>
-                    <Link
-                      component={RouterLink}
-                      to={`/${language}/route/${leg.routeId.toLowerCase()}/${onStopId},${onSeq}`}
-                      underline="none"
-                      sx={detailLinkSx}
-                    >
-                      {t("詳情")} ›
-                    </Link>
+                    {!isGrouped && (
+                      <Link
+                        component={RouterLink}
+                        to={`/${language}/route/${leg.routeId.toLowerCase()}/${onStopId},${onSeq}`}
+                        underline="none"
+                        sx={detailLinkSx}
+                      >
+                        {t("詳情")} ›
+                      </Link>
+                    )}
                   </Box>
 
-                  <Box
-                    sx={{
-                      mt: 0.75,
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 0.4,
-                    }}
-                  >
+                  {isGrouped ? (
                     <Box
                       sx={{
+                        mt: 0.75,
                         display: "flex",
-                        alignItems: "center",
-                        gap: 1,
-                        flexWrap: "wrap",
+                        flexDirection: "column",
+                        gap: 0.65,
+                      }}
+                    >
+                      {altLegs.map((altLeg) => {
+                        const altRoute = routeList[altLeg.routeId];
+                        if (!altRoute) return null;
+                        const altStops = getRouteStopsForCompany(
+                          altRoute.stops,
+                          altLeg.co
+                        );
+                        const altOnSeq = Math.min(
+                          altLeg.off - 1,
+                          Math.max(
+                            altLeg.on,
+                            altLeg.on + (stopOverrides[altLeg.key] ?? 0)
+                          )
+                        );
+                        const altOnStopId = altStops[altOnSeq];
+                        const altCos = (altRoute.co ?? [
+                          altLeg.co,
+                        ]) as Company[];
+                        const altColor = getReadableLineColor(
+                          altCos,
+                          altLeg.route,
+                          getLineColor(altCos, altLeg.route)
+                        );
+                        return (
+                          <Box
+                            key={altLeg.key}
+                            sx={{
+                              display: "flex",
+                              alignItems: "flex-start",
+                              justifyContent: "space-between",
+                              gap: 1,
+                            }}
+                          >
+                            <Box sx={{ minWidth: 0, flex: 1 }}>
+                              <Box
+                                sx={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 0.75,
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                <Box
+                                  component="span"
+                                  sx={{
+                                    ...badgeSx,
+                                    backgroundColor: altColor,
+                                    color: getBadgeTextColor(altColor),
+                                  }}
+                                >
+                                  {altLeg.route}
+                                </Box>
+                                <LegLiveEtas
+                                  routeId={altLeg.routeId}
+                                  seq={altOnSeq}
+                                  isFutureDeparture={isFutureDeparture}
+                                  inline={true}
+                                />
+                              </Box>
+                            </Box>
+                            <Link
+                              component={RouterLink}
+                              to={`/${language}/route/${altLeg.routeId.toLowerCase()}/${altOnStopId},${altOnSeq}`}
+                              underline="none"
+                              sx={detailLinkSx}
+                            >
+                              {t("詳情")} ›
+                            </Link>
+                          </Box>
+                        );
+                      })}
+                    </Box>
+                  ) : (
+                    <Box
+                      sx={{
+                        mt: 0.75,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 0.4,
                       }}
                     >
                       <Box
-                        component="span"
                         sx={{
-                          ...badgeSx,
-                          backgroundColor: lineColor,
-                          color: getBadgeTextColor(lineColor),
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 1,
+                          flexWrap: "wrap",
                         }}
                       >
-                        {leg.route}
+                        <Box
+                          component="span"
+                          sx={{
+                            ...badgeSx,
+                            backgroundColor: lineColor,
+                            color: getBadgeTextColor(lineColor),
+                          }}
+                        >
+                          {leg.route}
+                        </Box>
+                        <Typography
+                          component="span"
+                          sx={{ fontSize: "0.8rem", fontWeight: 500 }}
+                        >
+                          {t("往")} {route.dest[language]}
+                        </Typography>
                       </Box>
-                      <Typography
-                        component="span"
-                        sx={{ fontSize: "0.8rem", fontWeight: 500 }}
-                      >
-                        {t("往")} {route.dest[language]}
+                      <Typography component="span" sx={metaSx}>
+                        {companies.map((c) => t(c)).join("+")}
+                        {leg.fare !== null ? ` · ${formatFare(leg.fare)}` : ""}
                       </Typography>
+                      <LegLiveEtas
+                        routeId={leg.routeId}
+                        seq={onSeq}
+                        isFutureDeparture={isFutureDeparture}
+                      />
                     </Box>
-                    <Typography component="span" sx={metaSx}>
-                      {companies.map((c) => t(c)).join("+")}
-                      {leg.fare !== null ? ` · ${formatFare(leg.fare)}` : ""}
-                    </Typography>
-                    <LegLiveEtas routeId={leg.routeId} seq={onSeq} />
-                  </Box>
+                  )}
 
                   {intermediateIds.length > 0 ? (
                     <Box sx={{ mt: 0.75 }}>
@@ -389,7 +491,8 @@ const SearchDetailSheet = ({
               </Box>
             </Box>
           );
-        })}
+          });
+        })()}
 
         {/* Quiet external maps comparison footer */}
         <Box sx={compareFooterSx}>
@@ -424,12 +527,24 @@ const SearchDetailSheet = ({
   );
 };
 
-const LegLiveEtas = ({ routeId, seq }: { routeId: string; seq: number }) => {
+const LegLiveEtas = ({
+  routeId,
+  seq,
+  isFutureDeparture = false,
+  inline = false,
+}: {
+  routeId: string;
+  seq: number;
+  isFutureDeparture?: boolean;
+  inline?: boolean;
+}) => {
   const { t } = useTranslation();
   const onlineStatus = useOnline();
   const isOnline = onlineStatus === "online";
-  const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, !isOnline);
+  const disabled = !isOnline || isFutureDeparture;
+  const etas = useEtas(`${routeId.toUpperCase()}/${seq}`, disabled);
 
+  if (isFutureDeparture) return null;
   if (!isOnline) {
     return (
       <Typography component="span" sx={metaSx}>
@@ -442,19 +557,35 @@ const LegLiveEtas = ({ routeId, seq }: { routeId: string; seq: number }) => {
   const valid = etas.filter((e) => e.eta).slice(0, 3);
   if (valid.length === 0) {
     return (
-      <Typography component="span" sx={metaSx}>
-        {t("即時預報")}：{t("未有班次資料")}
-      </Typography>
+      <Box
+        component="span"
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "4px",
+          fontSize: "0.75rem",
+          fontWeight: 600,
+          color: (theme) =>
+            theme.palette.mode === "dark" ? "#fbbf24" : "#b45309",
+        }}
+      >
+        <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
+        <span>
+          {inline
+            ? t("暫無即時預報")
+            : t("暫無即時到站資料 — 或非服務／暫停班次")}
+        </span>
+      </Box>
     );
   }
 
   return (
     <Typography
-      component="div"
+      component={inline ? "span" : "div"}
       sx={{ fontSize: "0.78rem", fontVariantNumeric: "tabular-nums" }}
     >
       <Box component="span" sx={{ color: "text.secondary" }}>
-        {t("即時預報")}：
+        {t("即時預報")}{" "}
       </Box>
       {valid.map((e, idx) => {
         const diff = Math.round(

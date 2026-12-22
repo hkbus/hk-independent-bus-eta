@@ -255,6 +255,8 @@ const resources = {
       今日: "Today",
       尾班車提示: "Shows routes operating around late-night service (23:30).",
       移除最近搜尋: "Remove recent search",
+      暫無即時預報: "No current ETA",
+      "暫無即時到站資料 — 或非服務／暫停班次": "No current ETA — may be out of schedule",
     },
   },
   zh: {
