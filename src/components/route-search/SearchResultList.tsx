@@ -1,4 +1,10 @@
-import { useContext, useMemo } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Box, ButtonBase, SxProps, Theme, Typography } from "@mui/material";
 import { grey } from "@mui/material/colors";
@@ -28,6 +34,44 @@ interface SearchResultRowProps {
   onSelect: (id: string) => void;
   stopOverrides: Record<string, number>;
 }
+
+interface EtaCheckItem {
+  key: string;
+  label: string;
+  isPrimary: boolean;
+}
+
+interface EtaCheckResult {
+  hasEta: boolean;
+  nextWaitMin: number | null;
+}
+
+const BusEtaProbe = ({
+  routeKey,
+  disabled,
+  onResult,
+}: {
+  routeKey: string;
+  disabled: boolean;
+  onResult: (key: string, result: EtaCheckResult) => void;
+}) => {
+  const etas = useEtas(routeKey, disabled);
+
+  useEffect(() => {
+    if (disabled || etas === null) return;
+    const valid = etas.find((e) => e.eta);
+    let nextWaitMin: number | null = null;
+    if (valid && valid.eta) {
+      const diff = Math.round(
+        (new Date(valid.eta).getTime() - Date.now()) / 60000
+      );
+      if (Number.isFinite(diff)) nextWaitMin = Math.max(0, diff);
+    }
+    onResult(routeKey, { hasEta: nextWaitMin !== null, nextWaitMin });
+  }, [routeKey, disabled, etas, onResult]);
+
+  return null;
+};
 
 const SearchResultList = ({
   itinerary,
@@ -63,30 +107,74 @@ const SearchResultList = ({
       )
     : 0;
 
-  const etaRouteKey =
-    firstLeg && isOnline && isActive && fetchLiveEta && !isFutureDeparture
-      ? `${firstLeg.routeId.toUpperCase()}/${onSeq}`
-      : "";
+  const canFetchEta =
+    isOnline && isActive && fetchLiveEta && !isFutureDeparture;
 
-  // Lazily fetch ETA only for visible top active rows when leaving now
-  const etas = useEtas(etaRouteKey, !etaRouteKey);
-
-  const nextWaitMin = useMemo(() => {
-    if (isFutureDeparture || !etas || etas.length === 0) return null;
-    const valid = etas.find((e) => e.eta);
-    if (!valid || !valid.eta) return null;
-    const diff = Math.round(
-      (new Date(valid.eta).getTime() - Date.now()) / 60000
+  // Check every transit leg and every grouped alternative bus in this row
+  const busChecks = useMemo<EtaCheckItem[]>(() => {
+    const transitLegs = itinerary.legs.filter(
+      (l): l is SearchTransitLeg => l.type === "transit"
     );
-    return Number.isFinite(diff) ? Math.max(0, diff) : null;
-  }, [isFutureDeparture, etas]);
+    const seen = new Set<string>();
+    const list: EtaCheckItem[] = [];
+    transitLegs.forEach((leg, tIdx) => {
+      const alts = legOptions?.[tIdx];
+      const candidates = alts && alts.length > 0 ? alts : [leg];
+      candidates.forEach((cand) => {
+        const seq = Math.min(
+          cand.off - 1,
+          Math.max(cand.on, cand.on + (stopOverrides[cand.key] ?? 0))
+        );
+        const key = `${cand.routeId.toUpperCase()}/${seq}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          list.push({
+            key,
+            label: cand.co === "mtr" ? t(cand.route) : cand.route,
+            isPrimary: tIdx === 0 && cand.key === leg.key,
+          });
+        }
+      });
+    });
+    return list;
+  }, [itinerary.legs, legOptions, stopOverrides, t]);
 
-  const hasNoCurrentEta =
-    Boolean(etaRouteKey) &&
-    isOnline &&
-    !isFutureDeparture &&
-    etas !== null &&
-    nextWaitMin === null;
+  const [etaResults, setEtaResults] = useState<Record<string, EtaCheckResult>>(
+    {}
+  );
+
+  const handleEtaResult = useCallback((key: string, result: EtaCheckResult) => {
+    setEtaResults((prev) => {
+      const cur = prev[key];
+      if (
+        cur &&
+        cur.hasEta === result.hasEta &&
+        cur.nextWaitMin === result.nextWaitMin
+      ) {
+        return prev;
+      }
+      return { ...prev, [key]: result };
+    });
+  }, []);
+
+  const primaryCheck = busChecks.find((b) => b.isPrimary) ?? busChecks[0];
+  const nextWaitMin =
+    canFetchEta && primaryCheck
+      ? (etaResults[primaryCheck.key]?.nextWaitMin ?? null)
+      : null;
+
+  const missingRoutes = useMemo(() => {
+    if (!canFetchEta) return [];
+    return busChecks
+      .filter((b) => etaResults[b.key]?.hasEta === false)
+      .map((b) => b.label);
+  }, [canFetchEta, busChecks, etaResults]);
+
+  const hasNoCurrentEta = missingRoutes.length > 0;
+  const noEtaLabel =
+    busChecks.length > 1 && missingRoutes.length > 0
+      ? `${t("暫無即時預報")} (${missingRoutes.join(", ")})`
+      : t("暫無即時預報");
 
   const fromStopName = useMemo(() => {
     if (!firstLeg) return "";
@@ -131,6 +219,15 @@ const SearchResultList = ({
       sx={rowSx(selected, isActive)}
       focusRipple
     >
+      {canFetchEta &&
+        busChecks.map((b) => (
+          <BusEtaProbe
+            key={b.key}
+            routeKey={b.key}
+            disabled={false}
+            onResult={handleEtaResult}
+          />
+        ))}
       <Box sx={topLineSx}>
         <RouteBadgeChain legs={itinerary.legs} legOptions={legOptions} />
         <Typography component="span" sx={durationSx}>
@@ -172,7 +269,7 @@ const SearchResultList = ({
             >
               <WarningIcon sx={noEtaWarnIconSx} />
               <Typography component="span" sx={noEtaWarnTextSx}>
-                {t("暫無即時預報")}
+                {noEtaLabel}
               </Typography>
               <Typography component="span" sx={mutedTextSx}>
                 {" "}
@@ -189,6 +286,21 @@ const SearchResultList = ({
           {timeSpan}
         </Typography>
       </Box>
+
+      {isActive && isOnline && nextWaitMin !== null && hasNoCurrentEta && (
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+          }}
+        >
+          <WarningIcon sx={noEtaWarnIconSx} />
+          <Typography component="span" sx={noEtaWarnTextSx}>
+            {noEtaLabel}
+          </Typography>
+        </Box>
+      )}
 
       <Box sx={bottomLineSx}>
         <Typography component="span" sx={fromSx}>
