@@ -218,41 +218,123 @@ const DestinationPin = ({ end }: { end: GeoLocation | null }) => {
   );
 };
 
-// ~220 m threshold in degrees so grossly mismatched waypoint files fall back safely.
-const MAX_SNAP_ERROR_DEG_SQ = 0.002 * 0.002;
+// Reject waypoint slices if any ridden stop sits > ~80 m from the road centerline
+// (catches mismatched bounds, special detours, or wrong-direction circular shapes).
+const MAX_STOP_SNAP_DEG_SQ = 0.00072 * 0.00072;
+
+interface SegmentMatch {
+  segIdx: number;
+  t: number; // 0..1 along segment [segIdx, segIdx + 1]
+  point: [number, number]; // [lng, lat]
+  distSq: number;
+}
+
+const projectPointToSegment = (
+  a: GeoLocation,
+  b: GeoLocation,
+  p: GeoLocation,
+  cosLat: number
+): { t: number; point: [number, number]; distSq: number } => {
+  const ax = a.lng * cosLat;
+  const ay = a.lat;
+  const bx = b.lng * cosLat;
+  const by = b.lat;
+  const px = p.lng * cosLat;
+  const py = p.lat;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  const t =
+    lenSq > 0
+      ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq))
+      : 0;
+  const projX = ax + t * dx;
+  const projY = ay + t * dy;
+  const ex = px - projX;
+  const ey = py - projY;
+  return {
+    t,
+    point: [a.lng + t * (b.lng - a.lng), a.lat + t * (b.lat - a.lat)],
+    distSq: ex * ex + ey * ey,
+  };
+};
 
 const snapStopsForward = (
   path: GeoLocation[],
   stops: GeoLocation[]
-): { indices: number[]; avgDistSq: number } => {
+): { matches: SegmentMatch[]; avgDistSq: number } => {
   const cosLat = Math.cos((path[0].lat * Math.PI) / 180);
-  const distSq = (a: GeoLocation, b: GeoLocation) => {
-    const dx = (a.lng - b.lng) * cosLat;
-    const dy = a.lat - b.lat;
-    return dx * dx + dy * dy;
-  };
-  const indices: number[] = [];
-  let searchFrom = 0;
+  const segCount = Math.max(0, path.length - 1);
+  const matches: SegmentMatch[] = [];
+  let minSeg = 0;
+  let minT = 0;
   let totalDistSq = 0;
+
   for (let s = 0; s < stops.length; s++) {
     const stop = stops[s];
-    let bestIdx = searchFrom;
-    let bestDist = Infinity;
-    for (let i = searchFrom; i < path.length; i++) {
-      const d = distSq(path[i], stop);
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
+    let best: SegmentMatch = {
+      segIdx: minSeg,
+      t: minT,
+      point: [path[minSeg].lng, path[minSeg].lat],
+      distSq: Infinity,
+    };
+    for (let i = minSeg; i < segCount; i++) {
+      const proj = projectPointToSegment(path[i], path[i + 1], stop, cosLat);
+      if (i === minSeg && proj.t < minT) continue;
+      if (proj.distSq < best.distSq) {
+        best = { segIdx: i, t: proj.t, point: proj.point, distSq: proj.distSq };
       }
     }
-    indices.push(bestIdx);
-    totalDistSq += bestDist;
-    searchFrom = bestIdx;
+    matches.push(best);
+    totalDistSq += best.distSq;
+    minSeg = best.segIdx;
+    minT = best.t;
   }
+
   return {
-    indices,
+    matches,
     avgDistSq: stops.length > 0 ? totalDistSq / stops.length : Infinity,
   };
+};
+
+const isMatchValidForRange = (
+  matches: SegmentMatch[],
+  onPos: number,
+  offPos: number
+): boolean => {
+  const start = matches[onPos];
+  const end = matches[offPos];
+  if (
+    end.segIdx < start.segIdx ||
+    (end.segIdx === start.segIdx && end.t <= start.t)
+  ) {
+    return false;
+  }
+  for (let i = onPos; i <= offPos; i++) {
+    if (matches[i].distSq > MAX_STOP_SNAP_DEG_SQ) return false;
+  }
+  return true;
+};
+
+const buildSlicedCoords = (
+  path: GeoLocation[],
+  matches: SegmentMatch[],
+  guideLocs: GeoLocation[],
+  onPos: number,
+  offPos: number
+): [number, number][] => {
+  const start = matches[onPos];
+  const end = matches[offPos];
+  const coords: [number, number][] = [
+    [guideLocs[onPos].lng, guideLocs[onPos].lat],
+    start.point,
+  ];
+  for (let i = start.segIdx + 1; i <= end.segIdx; i++) {
+    coords.push([path[i].lng, path[i].lat]);
+  }
+  coords.push(end.point);
+  coords.push([guideLocs[offPos].lng, guideLocs[offPos].lat]);
+  return coords;
 };
 
 const slicePathForLeg = (
@@ -273,30 +355,23 @@ const slicePathForLeg = (
 
   const guideLocs = guidePairs.map((p) => p.loc);
   const forward = snapStopsForward(path, guideLocs);
-  let chosenPath = path;
-  let chosen = forward;
-
-  if (
-    forward.indices[offPos] <= forward.indices[onPos] ||
-    forward.avgDistSq > MAX_SNAP_ERROR_DEG_SQ
-  ) {
-    const revPath = [...path].reverse();
-    const reversed = snapStopsForward(revPath, guideLocs);
-    if (
-      reversed.indices[offPos] > reversed.indices[onPos] &&
-      reversed.avgDistSq < forward.avgDistSq
-    ) {
-      chosenPath = revPath;
-      chosen = reversed;
-    }
+  if (isMatchValidForRange(forward.matches, onPos, offPos)) {
+    return buildSlicedCoords(path, forward.matches, guideLocs, onPos, offPos);
   }
 
-  const startIdx = chosen.indices[onPos];
-  const endIdx = chosen.indices[offPos];
-  if (endIdx <= startIdx || chosen.avgDistSq > MAX_SNAP_ERROR_DEG_SQ) {
-    return null;
+  const revPath = [...path].reverse();
+  const reversed = snapStopsForward(revPath, guideLocs);
+  if (isMatchValidForRange(reversed.matches, onPos, offPos)) {
+    return buildSlicedCoords(
+      revPath,
+      reversed.matches,
+      guideLocs,
+      onPos,
+      offPos
+    );
   }
-  return chosenPath.slice(startIdx, endIdx + 1).map((p) => [p.lng, p.lat]);
+
+  return null;
 };
 
 interface TransitLegLayerProps {
