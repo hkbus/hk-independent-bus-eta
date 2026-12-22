@@ -88,7 +88,7 @@ export const getLeaveDate = (leaveTime: LeaveTime): Date => {
 };
 
 export const ETA_FETCH_HORIZON_MS = 90 * 60 * 1000;
-export const ETA_FETCH_PAST_GRACE_MS = 10 * 60 * 1000;
+export const ETA_FETCH_PAST_GRACE_MS = 30 * 60 * 1000;
 export const ETA_EXACT_TIME_THRESHOLD_MIN = 30;
 
 export const isNearEnoughForLiveEta = (
@@ -120,6 +120,12 @@ export const isSameNightWindow = (
   if (nowHkt < 5 && targetHkt >= 5) return false;
   return true;
 };
+
+export const isEffectiveNowMode = (
+  leaveMode: LeaveTimeMode,
+  departMs: number,
+  nowMs: number = Date.now()
+): boolean => leaveMode === "now" || isSameNightWindow(departMs, nowMs);
 
 export const shouldUseExactEtaFormat = (
   leaveMode: LeaveTimeMode,

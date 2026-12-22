@@ -178,11 +178,13 @@ const LeaveTimePickerDialog = ({
   useEffect(() => {
     if (!open) return;
     const now = new Date();
+    const fallbackDate = formatIsoDate(now);
     const fallbackTime = formatClockTime(now);
-    const tStr = value.time || fallbackTime;
+    const isNow = value.mode === "now";
+    const tStr = isNow ? fallbackTime : value.time || fallbackTime;
     const [hh, mm] = tStr.split(":");
-    setTab(value.mode === "now" ? "leave" : value.mode);
-    setDateStr(value.date || formatIsoDate(now));
+    setTab(isNow ? "leave" : value.mode);
+    setDateStr(isNow ? fallbackDate : value.date || fallbackDate);
     setHourStr(hh || fallbackTime.split(":")[0]);
     setMinStr(mm || fallbackTime.split(":")[1]);
   }, [open, value]);

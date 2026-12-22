@@ -39,6 +39,7 @@ import {
   getBadgeTextColor,
   getReadableLineColor,
   getRouteStopsForCompany,
+  isEffectiveNowMode,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
   isSameNightWindow,
@@ -157,22 +158,26 @@ const SearchDetailSheet = ({
   }, [itinerary]);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const effectiveNow = isEffectiveNowMode(
+    leaveTimeMode,
+    baseTimestamp ?? nowMs,
+    nowMs
+  );
 
   useEffect(() => {
-    if (leaveTimeMode !== "now") return;
+    if (!effectiveNow) return;
     setNowMs(Date.now());
     const timer = window.setInterval(() => setNowMs(Date.now()), 15000);
     return () => window.clearInterval(timer);
-  }, [leaveTimeMode]);
+  }, [effectiveNow]);
 
   // Build cumulative clock schedule aligned to the earliest catchable live ETA
   // (>= arrival time at each stop). Never fabricate wait time when none match,
   // and flag legs where all live ETAs leave before the rider arrives.
   const legTimes = useMemo(() => {
-    let cursor =
-      leaveTimeMode === "now"
-        ? Math.max(baseTimestamp ?? nowMs, nowMs)
-        : (baseTimestamp ?? nowMs);
+    let cursor = effectiveNow
+      ? Math.max(baseTimestamp ?? nowMs, nowMs)
+      : (baseTimestamp ?? nowMs);
     let tIdx = 0;
     return itinerary.legs.map((leg) => {
       const rawStartMs = cursor;
@@ -231,7 +236,7 @@ const SearchDetailSheet = ({
   }, [
     itinerary.legs,
     legOptions,
-    leaveTimeMode,
+    effectiveNow,
     baseTimestamp,
     nowMs,
     routedWalks,

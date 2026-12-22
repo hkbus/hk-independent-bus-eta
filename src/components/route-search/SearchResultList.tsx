@@ -29,6 +29,7 @@ import {
   formatEtaDisplay,
   formatFare,
   getRouteStopsForCompany,
+  isEffectiveNowMode,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
   isSameNightWindow,
@@ -127,21 +128,12 @@ const BusEtaProbe = ({
     const isLiveWindow =
       isNowMode || (minEtaMs !== null && isSameNightWindow(minEtaMs, nowMs));
 
-    if (isNowMode) {
-      onAvailabilityChange?.(routeKey, hasEta);
+    if (isLiveWindow) {
+      onAvailabilityChange?.(routeKey, hasAnyFutureEta);
       // For MTR: empty UP/DOWN from live getSchedule.php means no trains are
       // currently operating on that direction; keep status:0 disruption messages
       // visible instead of silently hiding the route.
-      if (!hasEta && ((isMtr && !hasRemark) || (!isMtr && hasRemark))) {
-        onUnavailable?.(routeKey);
-      }
-    } else if (isLiveWindow) {
-      onAvailabilityChange?.(routeKey, hasAnyFutureEta);
-      if (
-        !hasAnyFutureEta &&
-        ((isMtr && !hasRemark) ||
-          (!isMtr && hasRemark && isLastBusPassedRemark(remarkText)))
-      ) {
+      if (!hasAnyFutureEta && ((isMtr && !hasRemark) || (!isMtr && hasRemark))) {
         onUnavailable?.(routeKey);
       }
     }
@@ -326,7 +318,12 @@ const SearchResultList = ({
     };
   }, [walkCacheVersion, itinerary.legs, itinerary.estTotalMin]);
 
-  const departAnchorMs = isNowMode
+  const isEffectiveNow = isEffectiveNowMode(
+    leaveTimeMode,
+    targetDepartMs,
+    nowMs
+  );
+  const departAnchorMs = isEffectiveNow
     ? Math.max(baseTimestamp ?? nowMs, nowMs)
     : (baseTimestamp ?? nowMs);
   const stopArrivalMs = departAnchorMs + initialWalkMin * 60000;
@@ -356,26 +353,20 @@ const SearchResultList = ({
       else byLeg.set(b.legIdx, [b]);
     });
     const labels: string[] = [];
-    const isSameNightSearch =
-      isNowMode || isSameNightWindow(targetDepartMs, nowMs);
     byLeg.forEach((checks) => {
       const allDown = checks.every((b) => {
         const res = etaResults[b.key];
         if (!res || res.hasEta) return false;
-        if (isNowMode) return true;
-        if (isSameNightSearch && !res.hasAnyFutureEta) return true;
+        if (isEffectiveNow) return !res.hasAnyFutureEta || res.hasRemark;
         if (!res.hasRemark) return false;
-        if (isLastBusPassedRemark(res.remarkText) && !isSameNightSearch) {
-          return false;
-        }
-        return true;
+        return !isLastBusPassedRemark(res.remarkText);
       });
       if (allDown) {
         checks.forEach((b) => labels.push(b.label));
       }
     });
     return labels;
-  }, [canFetchEta, busChecks, etaResults, isNowMode, targetDepartMs, nowMs]);
+  }, [canFetchEta, busChecks, etaResults, isEffectiveNow]);
 
   const hasNoCurrentEta = missingRoutes.length > 0;
   const noEtaLabel =

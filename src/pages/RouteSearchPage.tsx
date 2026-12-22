@@ -547,6 +547,10 @@ const RouteSearch = () => {
       setState((prev) => ({
         ...prev,
         locations: { ...prev.locations, start: address },
+        leaveTime:
+          prev.leaveTime.mode === "now"
+            ? getDefaultLeaveTime()
+            : prev.leaveTime,
         status: prev.locations.end ? "searching" : "idle",
         phase: prev.locations.end ? "direct" : null,
         results: [],
@@ -565,6 +569,10 @@ const RouteSearch = () => {
       setState((prev) => ({
         ...prev,
         locations: { ...prev.locations, end: address },
+        leaveTime:
+          prev.leaveTime.mode === "now"
+            ? getDefaultLeaveTime()
+            : prev.leaveTime,
         status: address ? "searching" : "idle",
         phase: address ? "direct" : null,
         results: [],
@@ -592,6 +600,10 @@ const RouteSearch = () => {
           start: newStart,
           end: newEnd,
         },
+        leaveTime:
+          prev.leaveTime.mode === "now"
+            ? getDefaultLeaveTime()
+            : prev.leaveTime,
         status: newEnd ? "searching" : "idle",
         phase: newEnd ? "direct" : null,
         results: [],
