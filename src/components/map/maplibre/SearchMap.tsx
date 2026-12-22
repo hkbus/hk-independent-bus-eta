@@ -47,7 +47,14 @@ const MapEffects = ({ center, start, end }: MapEffectsProps) => {
     if (center) {
       m.flyTo(center);
     } else if (end) {
-      m.fitBounds([start, end], { padding: 40 });
+      if (
+        Math.abs(start.lat - end.lat) < 0.0005 &&
+        Math.abs(start.lng - end.lng) < 0.0005
+      ) {
+        m.flyTo(start, { zoom: 15 });
+      } else {
+        m.fitBounds([start, end], { padding: 40, maxZoom: 16 });
+      }
     }
   }, [center, start, end, m]);
   return null;
