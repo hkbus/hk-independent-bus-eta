@@ -288,11 +288,19 @@ const SearchResultList = ({
           lastEtaMs: Math.max(...allLiveMs),
         };
       }
-      const boardMs = catchableMs.length > 0 ? Math.min(...catchableMs) : cursor;
+      const boardMs =
+        catchableMs.length > 0 ? Math.min(...catchableMs) : cursor;
       cursor = boardMs + (leg.estRideMin + 1) * 60000;
     }
     return null;
-  }, [canFetchEta, baseTimestamp, nowMs, itinerary.legs, busChecks, etaResults]);
+  }, [
+    canFetchEta,
+    baseTimestamp,
+    nowMs,
+    itinerary.legs,
+    busChecks,
+    etaResults,
+  ]);
 
   useEffect(() => {
     onMissedConnectionChange?.(itinerary.id, Boolean(missedConnection));
