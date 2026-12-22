@@ -1240,8 +1240,7 @@ const RouteSearch = () => {
                         for (const leg of g.primary.legs) {
                           if (leg.type !== "transit") continue;
                           const alts = g.legOptions[tIdx++];
-                          const cands =
-                            alts && alts.length > 0 ? alts : [leg];
+                          const cands = alts && alts.length > 0 ? alts : [leg];
                           const hasTerminusSchedule = cands.some((c) => {
                             if (c.co === "mtr") return false;
                             const seq = Math.min(
