@@ -239,14 +239,6 @@ const getBearingDiffDeg = (a: number, b: number): number => {
   return diff > 180 ? 360 - diff : diff;
 };
 
-const normalizeStopName = (name: string): string =>
-  name
-    .toLowerCase()
-    .replace(/\([^)]*\)/g, "")
-    .replace(/（[^）]*）/g, "")
-    .replace(/[\s,.\-_'’/]+/g, "")
-    .trim();
-
 const isStopMapLinked = (a: string, b: string, stopMap: StopMap): boolean => {
   if (a === b) return true;
   if (stopMap[a]?.some(([, mappedId]) => mappedId === b)) return true;
@@ -296,7 +288,6 @@ const getLegEndpoints = (
 };
 
 const CLOSE_STOP_METERS = 45;
-const SAME_NAME_STOP_METERS = 120;
 
 const areStopsSameSide = (
   idA: string,
@@ -305,7 +296,6 @@ const areStopsSameSide = (
   idB: string,
   locB: Location | null,
   bearingB: number | null,
-  stopList: Record<string, StopListEntry>,
   stopMap: StopMap
 ): boolean => {
   if (idA === idB) return true;
@@ -323,21 +313,7 @@ const areStopsSameSide = (
   if (!locA || !locB) return false;
   if (bearingDiff !== null && bearingDiff > 75) return false;
 
-  const dist = getDistanceMeters(locA, locB);
-  if (dist <= CLOSE_STOP_METERS) return true;
-
-  const entryA = stopList[idA];
-  const entryB = stopList[idB];
-  if (entryA && entryB && dist <= SAME_NAME_STOP_METERS) {
-    const zhA = normalizeStopName(entryA.name.zh);
-    const zhB = normalizeStopName(entryB.name.zh);
-    const enA = normalizeStopName(entryA.name.en);
-    const enB = normalizeStopName(entryB.name.en);
-    if ((zhA && zhA === zhB) || (enA && enA === enB)) {
-      return true;
-    }
-  }
-  return false;
+  return getDistanceMeters(locA, locB) <= CLOSE_STOP_METERS;
 };
 
 export const getItineraryStopSignature = (
@@ -387,7 +363,6 @@ export const groupItineraries = (
             ep.boardId,
             ep.boardLoc,
             ep.boardBearing,
-            stopList,
             stopMap
           ) &&
           areStopsSameSide(
@@ -397,7 +372,6 @@ export const groupItineraries = (
             ep.alightId,
             ep.alightLoc,
             ep.alightBearing,
-            stopList,
             stopMap
           )
         );
