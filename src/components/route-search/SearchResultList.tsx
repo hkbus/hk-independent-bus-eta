@@ -340,10 +340,7 @@ const SearchResultList = ({
                 {t("即時預報")}{" "}
               </Typography>
               {topEtas.map((item, idx) => (
-                <Box
-                  component="span"
-                  key={`${item.key}-${item.etaMs}-${idx}`}
-                >
+                <Box component="span" key={`${item.key}-${item.etaMs}-${idx}`}>
                   {idx > 0 && (
                     <Typography component="span" sx={mutedTextSx}>
                       {" · "}
