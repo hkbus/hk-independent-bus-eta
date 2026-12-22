@@ -142,11 +142,17 @@ const MapEffects = ({
   return null;
 };
 
-const OriginDot = ({ start }: { start: GeoLocation | null }) => {
+const OriginDot = ({
+  start,
+  isCurrentLocation,
+}: {
+  start: GeoLocation | null;
+  isCurrentLocation: boolean;
+}) => {
   if (!start) return null;
   return (
     <Marker longitude={start.lng} latitude={start.lat} anchor="center">
-      <Box sx={originDotSx} />
+      <Box sx={originDotSx(isCurrentLocation)} />
     </Marker>
   );
 };
@@ -530,7 +536,17 @@ const SearchMap = ({
             onStopClick={onStopClick}
           />
         ))}
-        <OriginDot start={end ? safeStart : null} />
+        <OriginDot
+          start={end ? safeStart : null}
+          isCurrentLocation={(() => {
+            if (geoPermission !== "granted") return false;
+            const g = checkPosition(geolocation.current);
+            return (
+              Math.abs(safeStart.lat - g.lat) < 0.0001 &&
+              Math.abs(safeStart.lng - g.lng) < 0.0001
+            );
+          })()}
+        />
         <DestinationPin end={end} />
         <SelfCircle variant="dot" />
         <CenterControl
@@ -595,14 +611,14 @@ const rootSx: SxProps<Theme> = {
   },
 };
 
-const originDotSx: SxProps<Theme> = {
+const originDotSx = (isCurrentLocation: boolean): SxProps<Theme> => ({
   width: 14,
   height: 14,
   borderRadius: "50%",
-  backgroundColor: "#1a73e8",
+  backgroundColor: isCurrentLocation ? "#1a73e8" : "#1e8e3e",
   border: "2.5px solid #ffffff",
   boxShadow: "0 1px 6px rgba(0,0,0,0.35)",
-};
+});
 
 const destPinSx: SxProps<Theme> = {
   width: 14,

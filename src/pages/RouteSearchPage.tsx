@@ -68,7 +68,7 @@ const RouteSearch = () => {
     AppTitle,
     db: { routeList, stopList, holidays, serviceDayMap },
   } = useContext(DbContext);
-  const { geolocation, energyMode, vibrateDuration, openUrl } =
+  const { geolocation, geoPermission, energyMode, vibrateDuration, openUrl } =
     useContext(AppContext);
   const {
     locations,
@@ -134,6 +134,16 @@ const RouteSearch = () => {
     () => (locations.start ? locations.start.location : geolocation.current),
     [locations.start, geolocation]
   );
+
+  const isStartCurrentLocation = useMemo(() => {
+    if (!locations.start || locations.start.isCurrentLocation) return true;
+    if (geoPermission !== "granted") return false;
+    const g = geolocation.current;
+    return (
+      Math.abs(locations.start.location.lat - g.lat) < 0.0001 &&
+      Math.abs(locations.start.location.lng - g.lng) < 0.0001
+    );
+  }, [locations.start, geolocation, geoPermission]);
 
   const leaveDate = useMemo(() => getLeaveDate(leaveTime), [leaveTime]);
   const isFutureDeparture = leaveTime.mode !== "now";
@@ -532,6 +542,7 @@ const RouteSearch = () => {
                 endLabel={locations.end.label}
                 stopOverrides={stopOverrides}
                 baseTimestamp={detailDepartMs}
+                isStartCurrentLocation={isStartCurrentLocation}
               />
             </Box>
           </Box>
@@ -587,6 +598,7 @@ const RouteSearch = () => {
                 stopOverrides={stopOverrides}
                 baseTimestamp={detailDepartMs}
                 hideHeader={true}
+                isStartCurrentLocation={isStartCurrentLocation}
               />
             </Box>
           </DraggableSheet>
@@ -737,7 +749,7 @@ const RouteSearch = () => {
       {/* Top chrome matching hkbus.app #fedb00 / #000 */}
       <Box sx={topInputChromeSx}>
         <Box sx={connectorColSx} aria-hidden="true">
-          <Box sx={connectorOriginSx} />
+          <Box sx={connectorOriginSx(isStartCurrentLocation)} />
           <Box sx={connectorDotsSx} />
           <PlaceIcon sx={{ fontSize: 16, color: "#ea4335" }} />
         </Box>
@@ -857,13 +869,13 @@ const connectorColSx: SxProps<Theme> = {
   flexShrink: 0,
 };
 
-const connectorOriginSx: SxProps<Theme> = {
+const connectorOriginSx = (isCurrentLocation: boolean): SxProps<Theme> => ({
   width: 10,
   height: 10,
   borderRadius: "50%",
-  backgroundColor: "#1a73e8",
+  backgroundColor: isCurrentLocation ? "#1a73e8" : "#1e8e3e",
   boxShadow: (t) => `0 0 0 2px ${t.palette.background.default}`,
-};
+});
 
 const connectorDotsSx: SxProps<Theme> = {
   width: 0,

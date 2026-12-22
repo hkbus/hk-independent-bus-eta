@@ -43,6 +43,7 @@ interface SearchDetailSheetProps {
   stopOverrides: Record<string, number>;
   baseTimestamp?: number;
   hideHeader?: boolean;
+  isStartCurrentLocation?: boolean;
 }
 
 const SearchDetailSheet = ({
@@ -54,6 +55,7 @@ const SearchDetailSheet = ({
   stopOverrides,
   baseTimestamp,
   hideHeader = false,
+  isStartCurrentLocation = true,
 }: SearchDetailSheetProps) => {
   const {
     db: { routeList, stopList },
@@ -173,7 +175,7 @@ const SearchDetailSheet = ({
                   {times.start}
                 </Typography>
                 <Box sx={spineColSx}>
-                  <Box sx={walkDotSx(isFirst)} />
+                  <Box sx={walkDotSx(isFirst, isStartCurrentLocation)} />
                   <Box sx={dottedLineSx} />
                 </Box>
                 <Box sx={{ pb: 2.5, minWidth: 0 }}>
@@ -499,15 +501,21 @@ const spineColSx: SxProps<Theme> = {
   alignItems: "center",
 };
 
-const walkDotSx = (isFirst: boolean): SxProps<Theme> => ({
-  width: 10,
-  height: 10,
-  borderRadius: "50%",
-  mt: "5px",
-  flexShrink: 0,
-  backgroundColor: isFirst ? "#1a73e8" : "background.paper",
-  border: isFirst ? "2px solid #1a73e8" : "2px solid #757575",
-});
+const walkDotSx = (
+  isFirst: boolean,
+  isCurrentLocation: boolean
+): SxProps<Theme> => {
+  const originColor = isCurrentLocation ? "#1a73e8" : "#1e8e3e";
+  return {
+    width: 10,
+    height: 10,
+    borderRadius: "50%",
+    mt: "5px",
+    flexShrink: 0,
+    backgroundColor: isFirst ? originColor : "background.paper",
+    border: isFirst ? `2px solid ${originColor}` : "2px solid #757575",
+  };
+};
 
 const transitDotSx = (color: string): SxProps<Theme> => ({
   width: 12,
