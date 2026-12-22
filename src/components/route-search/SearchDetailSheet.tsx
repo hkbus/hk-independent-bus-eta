@@ -169,10 +169,14 @@ const SearchDetailSheet = ({
       const candidates = alts && alts.length > 0 ? alts : [leg];
       const liveMs = candidates
         .map((c) => earliestEtas[c.key])
-        .filter((ms): ms is number => typeof ms === "number" && ms >= rawStartMs);
+        .filter(
+          (ms): ms is number => typeof ms === "number" && ms >= rawStartMs
+        );
       const boardMs = liveMs.length > 0 ? Math.min(...liveMs) : rawStartMs;
       const waitMin =
-        liveMs.length > 0 ? Math.max(0, Math.round((boardMs - rawStartMs) / 60000)) : 0;
+        liveMs.length > 0
+          ? Math.max(0, Math.round((boardMs - rawStartMs) / 60000))
+          : 0;
 
       const start = new Date(boardMs);
       cursor = boardMs + leg.estRideMin * 60000;
@@ -303,8 +307,7 @@ const SearchDetailSheet = ({
                       <Box sx={walkInfoSx}>
                         <ScheduleIcon sx={{ fontSize: 14 }} />
                         <span>
-                          {t("候車約")} {legTimes[idx + 1].waitMin}{" "}
-                          {t("分鐘")}
+                          {t("候車約")} {legTimes[idx + 1].waitMin} {t("分鐘")}
                         </span>
                       </Box>
                     )}
