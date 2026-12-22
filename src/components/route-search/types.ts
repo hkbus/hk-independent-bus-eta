@@ -114,6 +114,94 @@ export const formatEtaDisplay = (
   return `${diffMin} ${t("分鐘")}`;
 };
 
+const SPECIAL_CASING: Record<string, string> = {
+  CITYU: "CityU",
+  POLYU: "PolyU",
+};
+
+const KEEP_UPPER_WORDS = new Set([
+  "MTR",
+  "BBI",
+  "HK",
+  "HKG",
+  "HKIA",
+  "HZMB",
+  "HKUST",
+  "CUHK",
+  "HKU",
+  "KMB",
+  "CTB",
+  "LWB",
+  "NLB",
+  "GMB",
+  "LRT",
+  "PTI",
+  "NT",
+  "II",
+  "III",
+  "IV",
+  "VI",
+  "VII",
+  "VIII",
+  "IX",
+  "GF",
+  "MF",
+  "BF",
+  "UG",
+  "LG",
+  "PH",
+  "BLDG",
+]);
+
+const LOWER_CONNECTORS = new Set([
+  "of",
+  "the",
+  "at",
+  "to",
+  "in",
+  "on",
+  "for",
+  "and",
+  "or",
+  "by",
+]);
+
+export const formatDisplayName = (raw: string): string => {
+  if (!raw) return raw;
+  const letters = raw.match(/[A-Za-z]/g);
+  if (!letters || letters.length < 2) return raw;
+  // Leave already mixed-case / lowercase strings untouched
+  if (raw !== raw.toUpperCase()) return raw;
+
+  let isWordStart = true;
+  return raw.replace(
+    /([A-Za-z0-9']+)|([–—/(\s-]+)/g,
+    (match, word?: string, sep?: string) => {
+      if (sep) {
+        if (/[–—/(-]/.test(sep)) isWordStart = true;
+        return sep;
+      }
+      if (!word) return match;
+      const upper = word.toUpperCase();
+      const lower = word.toLowerCase();
+      let result: string;
+      if (SPECIAL_CASING[upper]) {
+        result = SPECIAL_CASING[upper];
+      } else if (KEEP_UPPER_WORDS.has(upper)) {
+        result = upper;
+      } else if (/^\d+[A-Z]$/.test(upper)) {
+        result = upper;
+      } else if (!isWordStart && LOWER_CONNECTORS.has(lower)) {
+        result = lower;
+      } else {
+        result = lower.replace(/^[a-z]/, (c) => c.toUpperCase());
+      }
+      isWordStart = false;
+      return result;
+    }
+  );
+};
+
 export interface SearchWalkLeg {
   type: "walk";
   from: Location;

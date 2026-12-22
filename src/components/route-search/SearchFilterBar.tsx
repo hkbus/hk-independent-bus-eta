@@ -19,6 +19,11 @@ import {
   Refresh as RefreshIcon,
   ArrowDropDown as ArrowDropDownIcon,
   Check as CheckIcon,
+  DirectionsBus as BusIcon,
+  Subway as SubwayIcon,
+  AirportShuttle as MinibusIcon,
+  Tram as TramIcon,
+  DirectionsBoat as FerryIcon,
 } from "@mui/icons-material";
 import useLanguage from "../../hooks/useTranslation";
 import LeaveTimePickerDialog from "./LeaveTimePickerDialog";
@@ -179,8 +184,38 @@ const SearchFilterBar = ({
                 <Checkbox size="small" checked={checked} sx={controlSx} />
               </ListItemIcon>
               <ListItemText
-                primaryTypographyProps={{ fontSize: "0.875rem" }}
-                primary={t(MODE_LABELS[mode])}
+                primaryTypographyProps={{
+                  fontSize: "0.875rem",
+                  sx: { display: "flex", alignItems: "center", gap: 0.75 },
+                }}
+                primary={
+                  <>
+                    {mode === "bus" && (
+                      <BusIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+                    )}
+                    {mode === "mtr" && (
+                      <SubwayIcon
+                        sx={{ fontSize: 18, color: "text.secondary" }}
+                      />
+                    )}
+                    {mode === "gmb" && (
+                      <MinibusIcon
+                        sx={{ fontSize: 18, color: "text.secondary" }}
+                      />
+                    )}
+                    {mode === "lightRail" && (
+                      <TramIcon
+                        sx={{ fontSize: 18, color: "text.secondary" }}
+                      />
+                    )}
+                    {mode === "ferry" && (
+                      <FerryIcon
+                        sx={{ fontSize: 18, color: "text.secondary" }}
+                      />
+                    )}
+                    <span>{t(MODE_LABELS[mode])}</span>
+                  </>
+                }
               />
             </MenuItem>
           );

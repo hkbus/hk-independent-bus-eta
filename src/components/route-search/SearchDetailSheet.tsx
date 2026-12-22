@@ -32,6 +32,7 @@ import {
   SearchTransitLeg,
   SearchWalkLeg,
   formatClockTime,
+  formatDisplayName,
   formatEtaDisplay,
   formatFare,
   getBadgeTextColor,
@@ -228,7 +229,9 @@ const SearchDetailSheet = ({
                         />
                       </Box>
                       <Box sx={{ pb: 1, minWidth: 0 }}>
-                        <Typography sx={stopTitleSx}>{endLabel}</Typography>
+                        <Typography sx={stopTitleSx}>
+                          {formatDisplayName(endLabel)}
+                        </Typography>
                       </Box>
                     </Box>
                   </Box>
@@ -236,7 +239,7 @@ const SearchDetailSheet = ({
               }
 
               const title = isFirst
-                ? startLabel
+                ? formatDisplayName(startLabel)
                 : leg.distanceMeters < 100
                   ? t("站內轉乘")
                   : t("步行至下一站");
@@ -275,8 +278,12 @@ const SearchDetailSheet = ({
             const intermediateIds = stops.slice(onSeq + 1, offSeq);
             const onStopId = stops[onSeq];
             const offStopId = stops[offSeq];
-            const onName = stopList[onStopId]?.name[language] ?? "";
-            const offName = stopList[offStopId]?.name[language] ?? "";
+            const onName = formatDisplayName(
+              stopList[onStopId]?.name[language] ?? ""
+            );
+            const offName = formatDisplayName(
+              stopList[offStopId]?.name[language] ?? ""
+            );
             const companies = (route.co ?? [leg.co]) as Company[];
             const lineColor = getReadableLineColor(
               companies,
@@ -388,7 +395,10 @@ const SearchDetailSheet = ({
                                       color: "text.primary",
                                     }}
                                   >
-                                    {t("往")} {altRoute.dest[language]}
+                                    {t("往")}{" "}
+                                    {formatDisplayName(
+                                      altRoute.dest[language]
+                                    )}
                                   </Typography>
                                   {altLeg.fare !== null && (
                                     <Typography
@@ -456,7 +466,7 @@ const SearchDetailSheet = ({
                             component="span"
                             sx={{ fontSize: "0.8rem", fontWeight: 500 }}
                           >
-                            {t("往")} {route.dest[language]}
+                            {t("往")} {formatDisplayName(route.dest[language])}
                           </Typography>
                         </Box>
                         <Typography component="span" sx={metaSx}>
@@ -499,7 +509,9 @@ const SearchDetailSheet = ({
                           <Box component="ul" sx={stopsListSx}>
                             {intermediateIds.map((sid, sIdx) => (
                               <Box component="li" key={`${sid}-${sIdx}`}>
-                                {stopList[sid]?.name[language] ?? sid}
+                                {formatDisplayName(
+                                  stopList[sid]?.name[language] ?? sid
+                                )}
                               </Box>
                             ))}
                           </Box>

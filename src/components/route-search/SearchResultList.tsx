@@ -13,6 +13,7 @@ import {
   SearchItinerary,
   SearchTransitLeg,
   formatClockTime,
+  formatDisplayName,
   formatEtaDisplay,
   formatFare,
   getRouteStopsForCompany,
@@ -255,7 +256,9 @@ const SearchResultList = ({
     if (!route) return "";
     const stops = getRouteStopsForCompany(route.stops, firstLeg.co);
     const sid = stops[onSeq];
-    return sid && stopList[sid] ? stopList[sid].name[language] : "";
+    return sid && stopList[sid]
+      ? formatDisplayName(stopList[sid].name[language])
+      : "";
   }, [firstLeg, onSeq, routeList, stopList, language]);
 
   const initialWalkMin =

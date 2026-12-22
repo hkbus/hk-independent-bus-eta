@@ -16,6 +16,7 @@ import { styled, useTheme } from "@mui/material/styles";
 import proj4 from "proj4";
 import { Location, StopList } from "hk-bus-eta";
 import useLanguage from "../../hooks/useTranslation";
+import { formatDisplayName } from "./types";
 
 export interface Address {
   label: string;
@@ -101,7 +102,9 @@ const AddressInput = ({
           if (controller.signal.aborted) return;
           setGeoSuggestions(
             suggestions.map(({ name, address, lat, lng }) => ({
-              label: [name[lang], address[lang]].filter((e) => e).join(" - "),
+              label: formatDisplayName(
+                [name[lang], address[lang]].filter((e) => e).join(" - ")
+              ),
               location: { lat, lng },
             }))
           );
@@ -162,7 +165,7 @@ const AddressInput = ({
           stop.name.en.toLowerCase().includes(lower)
       )
       .map((stop) => ({
-        label: `${stop.name[language]} - ${t("車站")}`,
+        label: `${formatDisplayName(stop.name[language])} - ${t("車站")}`,
         location: stop.location,
       }))
       .filter((opt) => {
@@ -389,6 +392,7 @@ const AddressInput = ({
       placeholder={placeholder}
       aria-label={placeholder}
       filterOption={() => true}
+      formatOptionLabel={(opt) => formatDisplayName(opt.label)}
       getOptionValue={(opt) =>
         `${opt.isRecent ? "r:" : "s:"}${getOptionKey(opt)}:${opt.location.lat.toFixed(5)},${opt.location.lng.toFixed(5)}`
       }
