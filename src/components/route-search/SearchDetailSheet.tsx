@@ -49,6 +49,13 @@ import {
   getWalkCacheKey,
 } from "./walkRouter";
 
+export interface ScheduleSummary {
+  itineraryId: string;
+  start: string;
+  end: string;
+  totalMin: number;
+}
+
 interface SearchDetailSheetProps {
   itinerary: SearchItinerary;
   legOptions?: SearchTransitLeg[][];
@@ -61,6 +68,7 @@ interface SearchDetailSheetProps {
   hideHeader?: boolean;
   isStartCurrentLocation?: boolean;
   leaveTimeMode?: LeaveTimeMode;
+  onScheduleChange?: (summary: ScheduleSummary) => void;
 }
 
 const SearchDetailSheet = ({
@@ -75,6 +83,7 @@ const SearchDetailSheet = ({
   hideHeader = false,
   isStartCurrentLocation = true,
   leaveTimeMode = "now",
+  onScheduleChange,
 }: SearchDetailSheetProps) => {
   const {
     db: { routeList, stopList },
@@ -159,6 +168,7 @@ const SearchDetailSheet = ({
         return {
           rawStartMs,
           startMs: start.getTime(),
+          endMs: end.getTime(),
           waitMin: 0,
           start: formatClockTime(start),
           end: formatClockTime(end),
@@ -185,6 +195,7 @@ const SearchDetailSheet = ({
       return {
         rawStartMs,
         startMs: boardMs,
+        endMs: end.getTime(),
         waitMin,
         start: formatClockTime(start),
         end: formatClockTime(end),
@@ -195,6 +206,25 @@ const SearchDetailSheet = ({
   const fareText = formatFare(itinerary.totalFare);
   const firstTime = legTimes[0]?.start ?? "";
   const lastTime = legTimes[legTimes.length - 1]?.end ?? "";
+  const totalScheduleMin =
+    legTimes.length > 0
+      ? Math.max(
+          1,
+          Math.round(
+            (legTimes[legTimes.length - 1].endMs - legTimes[0].startMs) / 60000
+          )
+        )
+      : itinerary.estTotalMin;
+
+  useEffect(() => {
+    if (!onScheduleChange || !firstTime || !lastTime) return;
+    onScheduleChange({
+      itineraryId: itinerary.id,
+      start: firstTime,
+      end: lastTime,
+      totalMin: totalScheduleMin,
+    });
+  }, [onScheduleChange, itinerary.id, firstTime, lastTime, totalScheduleMin]);
 
   const googleUrl = `https://www.google.com/maps/dir/?api=1&origin=${startLocation.lat},${startLocation.lng}&destination=${endLocation.lat},${endLocation.lng}&travelmode=transit`;
   const appleUrl = `https://maps.apple.com/?saddr=${startLocation.lat},${startLocation.lng}&daddr=${endLocation.lat},${endLocation.lng}&dirflg=r`;
@@ -207,7 +237,7 @@ const SearchDetailSheet = ({
           <Box sx={headerTopSx}>
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
               <Typography component="h2" sx={bigDurationSx}>
-                {itinerary.estTotalMin} {t("分鐘")}
+                {totalScheduleMin} {t("分鐘")}
               </Typography>
               <Typography component="span" sx={spanSx}>
                 {firstTime} – {lastTime}

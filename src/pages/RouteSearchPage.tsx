@@ -39,7 +39,9 @@ import { isHoliday, isRouteAvaliable } from "../timetable";
 import AddressInput, { Address } from "../components/route-search/AddressInput";
 import SearchMap from "../components/map/maplibre/SearchMap";
 import SearchResultList from "../components/route-search/SearchResultList";
-import SearchDetailSheet from "../components/route-search/SearchDetailSheet";
+import SearchDetailSheet, {
+  type ScheduleSummary,
+} from "../components/route-search/SearchDetailSheet";
 import SearchFilterBar from "../components/route-search/SearchFilterBar";
 import RouteBadgeChain from "../components/route-search/RouteBadgeChain";
 import DraggableSheet, {
@@ -154,6 +156,20 @@ const RouteSearch = () => {
   const [noEtaRouteKeys, setNoEtaRouteKeys] = useState<Set<string>>(
     () => new Set()
   );
+  const [detailSchedule, setDetailSchedule] = useState<ScheduleSummary | null>(
+    null
+  );
+  const handleScheduleChange = useCallback((summary: ScheduleSummary) => {
+    setDetailSchedule((prev) =>
+      prev &&
+      prev.itineraryId === summary.itineraryId &&
+      prev.start === summary.start &&
+      prev.end === summary.end &&
+      prev.totalMin === summary.totalMin
+        ? prev
+        : summary
+    );
+  }, []);
   const handleUnavailableRoute = useCallback((routeKey: string) => {
     setUnavailableRouteKeys((prev) => {
       if (prev.has(routeKey)) return prev;
@@ -638,10 +654,19 @@ const RouteSearch = () => {
           ? formatFare(Math.min(...groupFares))
           : `${formatFare(Math.min(...groupFares))}–${formatFare(Math.max(...groupFares))}`;
     const detailDepartMs = getItineraryDepartMs(selectedItinerary);
-    const arriveTime = formatClockTime(
-      new Date(detailDepartMs + selectedItinerary.estTotalMin * 60000)
-    );
-    const departTime = formatClockTime(new Date(detailDepartMs));
+    const matchedSchedule =
+      detailSchedule && detailSchedule.itineraryId === selectedItinerary.id
+        ? detailSchedule
+        : null;
+    const arriveTime =
+      matchedSchedule?.end ??
+      formatClockTime(
+        new Date(detailDepartMs + selectedItinerary.estTotalMin * 60000)
+      );
+    const departTime =
+      matchedSchedule?.start ?? formatClockTime(new Date(detailDepartMs));
+    const displayTotalMin =
+      matchedSchedule?.totalMin ?? selectedItinerary.estTotalMin;
 
     const handleBackToList = () => {
       setSheetSnap("default");
@@ -665,7 +690,7 @@ const RouteSearch = () => {
           <Box sx={{ minWidth: 0 }}>
             <Box sx={{ display: "flex", alignItems: "baseline", gap: 1 }}>
               <Typography component="h2" sx={bigDurationSx}>
-                {selectedItinerary.estTotalMin} {t("分鐘")}
+                {displayTotalMin} {t("分鐘")}
               </Typography>
               {fareText && (
                 <Typography component="span" sx={detailFareSx}>
@@ -719,6 +744,7 @@ const RouteSearch = () => {
                 baseTimestamp={detailDepartMs}
                 isStartCurrentLocation={isStartCurrentLocation}
                 leaveTimeMode={leaveTime.mode}
+                onScheduleChange={handleScheduleChange}
               />
             </Box>
           </Box>
@@ -777,6 +803,7 @@ const RouteSearch = () => {
                 hideHeader={true}
                 isStartCurrentLocation={isStartCurrentLocation}
                 leaveTimeMode={leaveTime.mode}
+                onScheduleChange={handleScheduleChange}
               />
             </Box>
           </DraggableSheet>
