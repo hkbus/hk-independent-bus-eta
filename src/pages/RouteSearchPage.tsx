@@ -65,6 +65,10 @@ import {
   subscribeWalkCache,
 } from "../components/route-search/walkRouter";
 import {
+  computeItinerarySchedule,
+  getRoutedWalkStats,
+} from "../components/route-search/schedule";
+import {
   DEFAULT_ENABLED_MODES,
   LeaveTime,
   SearchItinerary,
@@ -641,19 +645,13 @@ const RouteSearch = () => {
   ]);
 
   const groupedResults = useMemo(() => {
+    void walkCacheVersion;
     const groups = groupItineraries(
       activeResults,
       routeList,
       stopList,
       stopMap
     );
-    const hasLiveDurations = Object.keys(effectiveDurations).length > 0;
-    if (
-      !hasLiveDurations &&
-      (!isLiveDepartWindow ||
-        (noEtaRouteKeys.size === 0 && missedItineraryIds.size === 0))
-    )
-      return groups;
 
     const legHasNoEta = (leg: {
       routeId: string;
@@ -677,9 +675,6 @@ const RouteSearch = () => {
       return 0;
     };
 
-    const getEffectiveMin = (g: (typeof groups)[number]): number =>
-      effectiveDurations[g.primary.id] ?? g.primary.estTotalMin;
-
     const getMinGroupFare = (g: (typeof groups)[number]): number | null => {
       const fares = g.items
         .map((it) => it.totalFare)
@@ -687,42 +682,110 @@ const RouteSearch = () => {
       return fares.length > 0 ? Math.min(...fares) : null;
     };
 
+    const targetArriveMs =
+      leaveTime.mode === "arrive" ? leaveDate.getTime() : undefined;
+
+    // Precompute exact displayed duration and routed walk stats once per group
+    // so Fastest / Less walking / Fewest transfers / Best always match rows.
+    const meta = new Map<
+      string,
+      {
+        tier: number;
+        effectiveMin: number;
+        walkMin: number;
+        walkMeters: number;
+        fare: number | null;
+      }
+    >();
+    for (const g of groups) {
+      const walkStats = getRoutedWalkStats(g.primary);
+      const liveMin = isLiveDepartWindow
+        ? effectiveDurations[g.primary.id]
+        : undefined;
+      const effectiveMin =
+        liveMin !== undefined
+          ? liveMin
+          : computeItinerarySchedule({
+              itinerary: g.primary,
+              legOptions: g.legOptions,
+              stopOverrides,
+              routeList,
+              stopList,
+              holidays,
+              serviceDayMap,
+              leaveTimeMode: leaveTime.mode,
+              targetArriveMs,
+              departAnchorMs: getItineraryDepartMs(g.primary),
+              displayTotalMin: getItineraryWalkAdjustedTotalMin(g.primary),
+            }).effectiveTotalMin;
+      meta.set(g.primary.id, {
+        tier: isLiveDepartWindow ? getGroupTier(g) : 0,
+        effectiveMin,
+        walkMin: walkStats.totalWalkMin,
+        walkMeters: walkStats.totalWalkMeters,
+        fare: getMinGroupFare(g),
+      });
+    }
+
     return [...groups].sort((a, b) => {
-      if (isLiveDepartWindow) {
-        const tierDiff = getGroupTier(a) - getGroupTier(b);
-        if (tierDiff !== 0) return tierDiff;
+      const ma = meta.get(a.primary.id)!;
+      const mb = meta.get(b.primary.id)!;
+      if (isLiveDepartWindow && ma.tier !== mb.tier) {
+        return ma.tier - mb.tier;
       }
       if (sortBy === "fastest") {
-        const durDiff = getEffectiveMin(a) - getEffectiveMin(b);
-        if (durDiff !== 0) return durDiff;
-        return a.primary.totalWalkMeters - b.primary.totalWalkMeters;
+        if (ma.effectiveMin !== mb.effectiveMin) {
+          return ma.effectiveMin - mb.effectiveMin;
+        }
+        if (ma.walkMin !== mb.walkMin) return ma.walkMin - mb.walkMin;
+        return ma.walkMeters - mb.walkMeters;
       }
-      if (sortBy === "best") {
-        const scoreDiff =
-          getBestRouteScore(
-            getEffectiveMin(a),
-            a.primary.transfers,
-            a.primary.totalWalkMeters,
-            getMinGroupFare(a),
-            a.primary.legs
-          ) -
-          getBestRouteScore(
-            getEffectiveMin(b),
-            b.primary.transfers,
-            b.primary.totalWalkMeters,
-            getMinGroupFare(b),
-            b.primary.legs
-          );
-        if (scoreDiff !== 0) return scoreDiff;
-        return getEffectiveMin(a) - getEffectiveMin(b);
+      if (sortBy === "walk") {
+        if (ma.walkMin !== mb.walkMin) return ma.walkMin - mb.walkMin;
+        if (ma.walkMeters !== mb.walkMeters) {
+          return ma.walkMeters - mb.walkMeters;
+        }
+        return ma.effectiveMin - mb.effectiveMin;
       }
-      return 0;
+      if (sortBy === "transfers") {
+        if (a.primary.transfers !== b.primary.transfers) {
+          return a.primary.transfers - b.primary.transfers;
+        }
+        if (ma.effectiveMin !== mb.effectiveMin) {
+          return ma.effectiveMin - mb.effectiveMin;
+        }
+        return ma.walkMin - mb.walkMin;
+      }
+      const scoreDiff =
+        getBestRouteScore(
+          ma.effectiveMin,
+          a.primary.transfers,
+          ma.walkMeters,
+          ma.fare,
+          a.primary.legs
+        ) -
+        getBestRouteScore(
+          mb.effectiveMin,
+          b.primary.transfers,
+          mb.walkMeters,
+          mb.fare,
+          b.primary.legs
+        );
+      if (scoreDiff !== 0) return scoreDiff;
+      return ma.effectiveMin - mb.effectiveMin;
     });
   }, [
     activeResults,
     routeList,
     stopList,
     stopMap,
+    holidays,
+    serviceDayMap,
+    leaveTime.mode,
+    leaveDate,
+    getItineraryDepartMs,
+    getItineraryWalkAdjustedTotalMin,
+    walkCacheVersion,
     isLiveDepartWindow,
     noEtaRouteKeys,
     missedItineraryIds,

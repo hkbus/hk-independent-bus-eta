@@ -88,6 +88,11 @@ const getOptionKey = (addr: Address): string => addr.label.trim().toLowerCase();
 const coordsClose = (a: Location, b: Location): boolean =>
   Math.abs(a.lat - b.lat) < 0.0001 && Math.abs(a.lng - b.lng) < 0.0001;
 
+// Wider threshold (~300m) for collapsing identically named stops/places
+// (e.g. multiple bays at the same terminus all labeled "沙田站 / 巴士站").
+const coordsNearby = (a: Location, b: Location, maxMeters = 300): boolean =>
+  haversineDistanceMeters(a, b) <= maxMeters;
+
 const stripOption = (opt: AddressOption | null): Address | null => {
   if (!opt || opt.action) return null;
   return {
@@ -513,19 +518,35 @@ const AddressInput = ({
       });
     });
     stopMatches.sort((a, b) => b.score - a.score);
-    candidates.push(...stopMatches.slice(0, 8));
+    const dedupedStops: AddressOption[] = [];
+    for (const stop of stopMatches) {
+      const stopKey = getOptionKey(stop);
+      const isDupStop = dedupedStops.some(
+        (existing) =>
+          existing.kind === stop.kind &&
+          getOptionKey(existing) === stopKey &&
+          coordsNearby(existing.location, stop.location, 300)
+      );
+      if (!isDupStop) {
+        dedupedStops.push(stop);
+        if (dedupedStops.length >= 8) break;
+      }
+    }
+    candidates.push(...dedupedStops);
 
     // Sort strictly by text/source relevance and dedupe near-identical hits
     candidates.sort((a, b) => b.score - a.score);
     const deduped: AddressOption[] = [];
     for (const item of candidates) {
       const key = getOptionKey(item);
+      const sub = (item.subtitle || "").trim().toLowerCase();
       const isDup = deduped.some(
         (existing) =>
           existing.kind !== "current" &&
           item.kind !== "current" &&
           getOptionKey(existing) === key &&
-          coordsClose(existing.location, item.location)
+          (existing.subtitle || "").trim().toLowerCase() === sub &&
+          coordsNearby(existing.location, item.location, 300)
       );
       if (!isDup) deduped.push(item);
     }
