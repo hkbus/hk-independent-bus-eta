@@ -856,6 +856,29 @@ onmessage = (e) => {
 
     const bestTriples = new Map();
     const MAX_PREFIXES = 4;
+    const MAX_RAIL_PREFIXES = 2;
+    const upsertPrefix = (list, maxLen, cand) => {
+      const existingIdx = list.findIndex((x) => x.r1Id === cand.r1Id);
+      if (existingIdx !== -1) {
+        if (cand.normCost < list[existingIdx].normCost) {
+          list[existingIdx] = cand;
+        }
+        return;
+      }
+      if (list.length < maxLen) {
+        list.push(cand);
+        return;
+      }
+      let worstIdx = 0;
+      for (let k = 1; k < list.length; k++) {
+        if (list[k].normCost > list[worstIdx].normCost) {
+          worstIdx = k;
+        }
+      }
+      if (cand.normCost < list[worstIdx].normCost) {
+        list[worstIdx] = cand;
+      }
+    };
     const allRouteIds = Object.keys(routeStopsCache);
     for (let r = 0; r < allRouteIds.length; r++) {
       const r2Id = allRouteIds[r];
@@ -865,6 +888,7 @@ onmessage = (e) => {
       const r2IsMtr = co2 === "mtr";
 
       let bestPrefixes = []; // top 4 distinct r1 prefixes seen before current index
+      let bestRailPrefixes = []; // reserved top 2 MTR/Light Rail r1 prefixes
 
       for (let i = 0; i < s2.length; i++) {
         const sid2 = s2[i];
@@ -874,7 +898,36 @@ onmessage = (e) => {
         const cy = Math.floor((loc.lat * mPerLat) / CELL);
 
         // Combine current best prefixes with suffixes reachable at stop i
-        if (bestPrefixes.length > 0) {
+        if (bestPrefixes.length > 0 || bestRailPrefixes.length > 0) {
+          const tryPrefixList = (
+            prefixes,
+            suf,
+            r3Id,
+            xfer2Min
+          ) => {
+            for (let pIdx = 0; pIdx < prefixes.length; pIdx++) {
+              const pre = prefixes[pIdx];
+              if (pre.on2 >= i || pre.r1Id === r3Id) continue;
+              const totalCost =
+                pre.normCost + cum2[i] + xfer2Min + suf.cost;
+              const tripleKey = `${pre.r1Id}>${r2Id}>${r3Id}`;
+              const prev = bestTriples.get(tripleKey);
+              if (!prev || totalCost < prev.cost) {
+                bestTriples.set(tripleKey, {
+                  r1Id: pre.r1Id,
+                  on1: pre.on1,
+                  off1: pre.off1,
+                  r2Id,
+                  on2: pre.on2,
+                  off2: i,
+                  r3Id,
+                  on3: suf.on,
+                  off3: suf.off,
+                  cost: totalCost,
+                });
+              }
+            }
+          };
           for (let dx = -1; dx <= 1; dx++) {
             for (let dy = -1; dy <= 1; dy++) {
               const eBucket = endReachGrid.get(toCellKey(cx + dx, cy + dy));
@@ -892,28 +945,8 @@ onmessage = (e) => {
                     r2IsMtr && suf.mode === "mtr"
                       ? getMtrTransferWalkMin(sid2, sid3, d2) + 2
                       : xfer2Default;
-                  for (let pIdx = 0; pIdx < bestPrefixes.length; pIdx++) {
-                    const pre = bestPrefixes[pIdx];
-                    if (pre.on2 >= i || pre.r1Id === suf.routeId) continue;
-                    const totalCost =
-                      pre.normCost + cum2[i] + xfer2Min + suf.cost;
-                    const tripleKey = `${pre.r1Id}>${r2Id}>${suf.routeId}`;
-                    const prev = bestTriples.get(tripleKey);
-                    if (!prev || totalCost < prev.cost) {
-                      bestTriples.set(tripleKey, {
-                        r1Id: pre.r1Id,
-                        on1: pre.on1,
-                        off1: pre.off1,
-                        r2Id,
-                        on2: pre.on2,
-                        off2: i,
-                        r3Id: suf.routeId,
-                        on3: suf.on,
-                        off3: suf.off,
-                        cost: totalCost,
-                      });
-                    }
-                  }
+                  tryPrefixList(bestPrefixes, suf, suf.routeId, xfer2Min);
+                  tryPrefixList(bestRailPrefixes, suf, suf.routeId, xfer2Min);
                 }
               }
             }
@@ -940,44 +973,16 @@ onmessage = (e) => {
                     : xfer1Default;
                 const candCost = pre.cost + xfer1Min;
                 // Exact DP normalization: cost(start -> i) - cum2[i]
-                const normCost = candCost - cum2[i];
-                const existingIdx = bestPrefixes.findIndex(
-                  (x) => x.r1Id === pre.routeId
-                );
-                if (existingIdx !== -1) {
-                  if (normCost < bestPrefixes[existingIdx].normCost) {
-                    bestPrefixes[existingIdx] = {
-                      r1Id: pre.routeId,
-                      on1: pre.on,
-                      off1: pre.off,
-                      on2: i,
-                      normCost,
-                    };
-                  }
-                } else if (bestPrefixes.length < MAX_PREFIXES) {
-                  bestPrefixes.push({
-                    r1Id: pre.routeId,
-                    on1: pre.on,
-                    off1: pre.off,
-                    on2: i,
-                    normCost,
-                  });
-                } else {
-                  let worstIdx = 0;
-                  for (let k = 1; k < bestPrefixes.length; k++) {
-                    if (bestPrefixes[k].normCost > bestPrefixes[worstIdx].normCost) {
-                      worstIdx = k;
-                    }
-                  }
-                  if (normCost < bestPrefixes[worstIdx].normCost) {
-                    bestPrefixes[worstIdx] = {
-                      r1Id: pre.routeId,
-                      on1: pre.on,
-                      off1: pre.off,
-                      on2: i,
-                      normCost,
-                    };
-                  }
+                const cand = {
+                  r1Id: pre.routeId,
+                  on1: pre.on,
+                  off1: pre.off,
+                  on2: i,
+                  normCost: candCost - cum2[i],
+                };
+                upsertPrefix(bestPrefixes, MAX_PREFIXES, cand);
+                if (pre.mode === "mtr" || pre.mode === "lightRail") {
+                  upsertPrefix(bestRailPrefixes, MAX_RAIL_PREFIXES, cand);
                 }
               }
             }
@@ -1339,9 +1344,29 @@ onmessage = (e) => {
         return cost <= prev + slack;
       };
 
+      const hasRedundantRailLeg = (fullLegs) => {
+        for (let i = 0; i < fullLegs.length - 1; i++) {
+          const a = fullLegs[i];
+          const b = fullLegs[i + 1];
+          const ra = routeStopsCache[a.routeId];
+          const rb = routeStopsCache[b.routeId];
+          if (!isRailCo(ra.co) || !isRailCo(rb.co)) continue;
+          const onStopA = ra.stops[a.on];
+          for (let k = 0; k < b.off; k++) {
+            if (rb.stops[k] === onStopA) return true;
+          }
+          const offStopB = rb.stops[b.off];
+          for (let k = a.on + 1; k < ra.stops.length; k++) {
+            if (ra.stops[k] === offStopB) return true;
+          }
+        }
+        return false;
+      };
+
       const bestPureRailChains = new Map();
       const bestMixedRailChains = new Map();
       const recordChain = (fullLegs, endCost, isPure) => {
+        if (hasRedundantRailLeg(fullLegs)) return;
         const chainKey = fullLegs
           .map(
             (l) =>
@@ -1522,6 +1547,17 @@ onmessage = (e) => {
             nextTotalLegs + 1 <= 5 &&
             endFeedersByRailStop.size > 0
           ) {
+            let bestDirectEndCost = Infinity;
+            if (endOpts) {
+              for (let k = 0; k < endOpts.length; k++) {
+                const o = endOpts[k];
+                if (o.idx > nextOn) {
+                  const c =
+                    baseCost + (cumNext[o.idx] - cumNext[nextOn]) + o.dist / 75;
+                  if (c < bestDirectEndCost) bestDirectEndCost = c;
+                }
+              }
+            }
             const firstRouteId = state.legs[0]?.routeId;
             for (let off = nextOn + 1; off < sNext.length; off++) {
               const nextSid = sNext[off];
@@ -1535,6 +1571,7 @@ onmessage = (e) => {
                 if (lm.routeId === firstRouteId) continue;
                 const endCost = arriveCost + lm.cost;
                 if (endCost > maxAllowedRailMin) continue;
+                if (bestDirectEndCost <= endCost + 5) continue;
                 recordChain(
                   state.legs.concat([
                     { routeId: nextRid, on: nextOn, off },
