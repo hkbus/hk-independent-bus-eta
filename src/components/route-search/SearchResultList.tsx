@@ -327,21 +327,6 @@ const SearchResultList = ({
   );
   const hasMultipleFirstLegBuses = firstLegChecks.length > 1;
 
-  // Pick the earliest 2 valid ETAs across all buses on the first boarding leg
-  const topEtas = useMemo(() => {
-    if (!canFetchEta) return [];
-    const merged: Array<{ etaMs: number; label: string; key: string }> = [];
-    firstLegChecks.forEach((b) => {
-      const res = etaResults[b.key];
-      if (!res || !res.etaMsList.length) return;
-      res.etaMsList.forEach((etaMs) => {
-        merged.push({ etaMs, label: b.label, key: b.key });
-      });
-    });
-    merged.sort((a, b) => a.etaMs - b.etaMs);
-    return merged.slice(0, 2);
-  }, [canFetchEta, firstLegChecks, etaResults]);
-
   const walkCacheVersion = useSyncExternalStore(
     subscribeWalkCache,
     getWalkCacheVersion
@@ -741,6 +726,31 @@ const SearchResultList = ({
   ]);
 
   const stopArrivalMs = scheduleStartMs + initialWalkMin * 60000;
+
+  // Reserve space for catchable ETAs (>= stopArrivalMs) so earlier uncatchable
+  // arrivals do not crowd out the earliest bus/train you can actually catch.
+  const topEtas = useMemo(() => {
+    if (!canFetchEta) return [];
+    const merged: Array<{ etaMs: number; label: string; key: string }> = [];
+    firstLegChecks.forEach((b) => {
+      const res = etaResults[b.key];
+      if (!res || !res.etaMsList.length) return;
+      res.etaMsList.forEach((etaMs) => {
+        merged.push({ etaMs, label: b.label, key: b.key });
+      });
+    });
+    merged.sort((a, b) => a.etaMs - b.etaMs);
+    const before = merged.filter((e) => e.etaMs < stopArrivalMs);
+    const catchable = merged.filter((e) => e.etaMs >= stopArrivalMs);
+    if (catchable.length === 0) {
+      return before.slice(-2);
+    }
+    const maxBefore = Math.max(0, 2 - Math.min(1, catchable.length));
+    return before
+      .slice(maxBefore === 0 ? before.length : -maxBefore)
+      .concat(catchable)
+      .slice(0, 2);
+  }, [canFetchEta, firstLegChecks, etaResults, stopArrivalMs]);
 
   const topScheduled = useMemo(() => {
     if (!firstLeg || topEtas.length > 0) return [];
