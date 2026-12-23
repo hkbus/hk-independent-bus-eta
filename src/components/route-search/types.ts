@@ -328,6 +328,7 @@ export interface SearchWalkLeg {
   distanceMeters: number;
   estMin: number;
   labelKey?: "origin" | "dest" | "transfer";
+  isMtrTransfer?: boolean;
   warn?: "long-walk";
 }
 

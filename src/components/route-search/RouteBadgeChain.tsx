@@ -53,7 +53,9 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
 
   useEffect(() => {
     legs.forEach((leg) => {
-      if (leg.type !== "walk" || leg.distanceMeters < 25) return;
+      if (leg.type !== "walk" || leg.isMtrTransfer || leg.distanceMeters < 25) {
+        return;
+      }
       if (!getCachedWalkRoute(leg.from, leg.to)) {
         void fetchWalkRoute(leg.from, leg.to);
       }
@@ -63,6 +65,7 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
   // Show transit legs plus walk legs before first stop, at transfers, and after last stop
   const visible = legs.filter((leg) => {
     if (leg.type === "transit") return true;
+    if (leg.isMtrTransfer) return leg.estMin >= 4;
     const routed = getCachedWalkRoute(leg.from, leg.to);
     return (routed ? routed.distanceMeters : leg.distanceMeters) >= 30;
   });
@@ -73,7 +76,9 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
     <Box sx={chainSx}>
       {visible.map((leg, idx) => {
         if (leg.type === "walk") {
-          const routed = getCachedWalkRoute(leg.from, leg.to);
+          const routed = leg.isMtrTransfer
+            ? null
+            : getCachedWalkRoute(leg.from, leg.to);
           const walkMin = routed ? routed.durationMin : leg.estMin;
           return (
             <Box key={`w-${idx}`} sx={stepSx}>

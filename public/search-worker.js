@@ -62,6 +62,40 @@ const parseFare = (route, onIdx, isHoliday) => {
 
 const estimateWalkMin = (meters) => Math.max(1, Math.round(meters / 75));
 
+// Real-world paid-area & linked MTR interchange walking times (minutes) where
+// straight-line station-center distance underestimates actual corridor length.
+const MTR_TRANSFER_MIN = {
+  "MEF|MEF": 7, // Mei Foo (TWL <-> TML long underground corridor)
+  "AUS|KOW": 8, // Austin <-> Kowloon (footbridge / Elements)
+  "CEN|HOK": 6, // Central <-> Hong Kong (moving-walkway concourse)
+  "ETS|TST": 6, // East TST <-> TST (out-of-station subway)
+  "QUB|QUB": 5, // Quarry Bay (ISL <-> TKL long escalator tunnel)
+  "ADM|ADM": 4, // Admiralty (4-line mega-interchange)
+  "HOM|HOM": 4, // Ho Man Tin (KTL <-> TML multi-level)
+  "HUH|HUH": 4, // Hung Hom (EAL <-> TML multi-level)
+  "KOT|KOT": 4, // Kowloon Tong (EAL <-> KTL corridor)
+  "DIH|DIH": 3, // Diamond Hill (KTL <-> TML)
+  "NAC|NAC": 3, // Nam Cheong (TCL <-> TML)
+  "TAW|TAW": 3, // Tai Wai (EAL <-> TML)
+  "LAK|LAK": 2, // Lai King (TWL <-> TCL cross-platform)
+  "MOK|MOK": 2, // Mong Kok (cross-platform)
+  "NOP|NOP": 2, // North Point (ISL <-> TKL)
+  "PRE|PRE": 2, // Prince Edward (cross-platform)
+  "TIK|TIK": 2, // Tiu Keng Leng (KTL <-> TKL cross-platform)
+  "YAT|YAT": 2, // Yau Tong (KTL <-> TKL cross-platform)
+  "YMT|YMT": 2, // Yau Ma Tei (cross-platform / 1-level)
+};
+
+const getMtrTransferWalkMin = (stopIdA, stopIdB, meters) => {
+  const a = String(stopIdA || "").toUpperCase();
+  const b = String(stopIdB || "").toUpperCase();
+  const key = a <= b ? `${a}|${b}` : `${b}|${a}`;
+  if (Object.prototype.hasOwnProperty.call(MTR_TRANSFER_MIN, key)) {
+    return MTR_TRANSFER_MIN[key];
+  }
+  return Math.max(3, estimateWalkMin(meters));
+};
+
 const estimateRideMin = (co, route, stopList, stops, on, off) => {
   const stopCount = Math.max(1, off - on);
   let dist = 0;
@@ -143,6 +177,7 @@ const buildItinerary = (
     labelKey: "origin",
   });
 
+  let mtrToMtrTransfers = 0;
   for (let i = 0; i < legsSpec.length; i++) {
     const spec = legsSpec[i];
     const route = routeList[spec.routeId];
@@ -176,13 +211,19 @@ const buildItinerary = (
       fare,
     });
 
-    const offLoc = stopList[stops[spec.off]].location;
+    const offStopId = stops[spec.off];
+    const offLoc = stopList[offStopId].location;
     if (i < legsSpec.length - 1) {
       const nextSpec = legsSpec[i + 1];
       const nextMeta = pickCanonicalStops(routeList[nextSpec.routeId]);
-      const nextOnLoc = stopList[nextMeta.stops[nextSpec.on]].location;
+      const nextOnStopId = nextMeta.stops[nextSpec.on];
+      const nextOnLoc = stopList[nextOnStopId].location;
       const xferM = Math.round(getDistance(offLoc, nextOnLoc));
-      const xferMin = estimateWalkMin(xferM);
+      const isMtrTransfer = co === "mtr" && nextMeta.co === "mtr";
+      if (isMtrTransfer) mtrToMtrTransfers++;
+      const xferMin = isMtrTransfer
+        ? getMtrTransferWalkMin(offStopId, nextOnStopId, xferM)
+        : estimateWalkMin(xferM);
       totalWalkMeters += xferM;
       totalWalkMin += xferMin;
       legs.push({
@@ -192,7 +233,11 @@ const buildItinerary = (
         distanceMeters: xferM,
         estMin: xferMin,
         labelKey: "transfer",
-        warn: xferM > 200 ? "long-walk" : undefined,
+        ...(isMtrTransfer
+          ? { isMtrTransfer: true }
+          : xferM > 200
+            ? { warn: "long-walk" }
+            : {}),
       });
     } else {
       const endWalkM = Math.round(getDistance(offLoc, end));
@@ -211,7 +256,11 @@ const buildItinerary = (
   }
 
   const transfers = legsSpec.length - 1;
-  const estTotalMin = totalWalkMin + totalRideMin + transfers * 4;
+  // MTR->MTR transfers already include realistic corridor walk time in xferMin,
+  // so add a 2 min train wait instead of a 4 min street transfer buffer.
+  const transferWaitMin =
+    mtrToMtrTransfers * 2 + (transfers - mtrToMtrTransfers) * 4;
+  const estTotalMin = totalWalkMin + totalRideMin + transferWaitMin;
   const id = legsSpec.map((l) => `${l.routeId}:${l.on}-${l.off}`).join("|");
 
   return {
@@ -391,6 +440,14 @@ onmessage = (e) => {
     // All KMB/CTB entries with freq:null also lack gtfsId, jt, and fares:
     // they are event/racecourse/special/orphan-duplicate services (e.g. PN12,
     // PB3, 945, SP*, 101R, 888, duplicate 962C/N962) with no defined schedule.
+    // Skip internal/special Light Rail variants (SPR, 506P*, 507P*, 610P*,
+    // 720*, 751*) so only regular scheduled Light Rail routes appear.
+    if (
+      primaryCo === "lightRail" &&
+      (route.route === "SPR" || /\*$/.test(String(route.route || "")))
+    ) {
+      continue;
+    }
     if (!route.freq && (primaryCo === "kmb" || primaryCo === "ctb")) {
       continue;
     }
@@ -789,7 +846,7 @@ onmessage = (e) => {
           bucket = [];
           grid.set(key, bucket);
         }
-        bucket.push({ loc, entries });
+        bucket.push({ sid, loc, entries });
       });
       return grid;
     };
@@ -804,12 +861,14 @@ onmessage = (e) => {
       const r2Id = allRouteIds[r];
       if (directRouteSet.has(r2Id)) continue;
       if (startRouteMap[r2Id] && endRouteMap[r2Id]) continue;
-      const { stops: s2, cumMin: cum2 } = routeStopsCache[r2Id];
+      const { co: co2, stops: s2, cumMin: cum2 } = routeStopsCache[r2Id];
+      const r2IsMtr = co2 === "mtr";
 
       let bestPrefixes = []; // top 4 distinct r1 prefixes seen before current index
 
       for (let i = 0; i < s2.length; i++) {
-        const loc = stopList[s2[i]]?.location;
+        const sid2 = s2[i];
+        const loc = stopList[sid2]?.location;
         if (!loc) continue;
         const cx = Math.floor((loc.lng * mPerLng) / CELL);
         const cy = Math.floor((loc.lat * mPerLat) / CELL);
@@ -821,13 +880,18 @@ onmessage = (e) => {
               const eBucket = endReachGrid.get(toCellKey(cx + dx, cy + dy));
               if (!eBucket) continue;
               for (let b = 0; b < eBucket.length; b++) {
-                const { loc: loc3, entries } = eBucket[b];
+                const { sid: sid3, loc: loc3, entries } = eBucket[b];
                 const dSq2 = flatDistSq(loc, loc3);
                 if (dSq2 > maxXferWalkSq) continue;
-                const xfer2Min = Math.sqrt(dSq2) / 75 + 4;
+                const d2 = Math.sqrt(dSq2);
+                const xfer2Default = d2 / 75 + 4;
                 for (let eIdx = 0; eIdx < entries.length; eIdx++) {
                   const suf = entries[eIdx];
                   if (suf.routeId === r2Id) continue;
+                  const xfer2Min =
+                    r2IsMtr && suf.mode === "mtr"
+                      ? getMtrTransferWalkMin(sid2, sid3, d2) + 2
+                      : xfer2Default;
                   for (let pIdx = 0; pIdx < bestPrefixes.length; pIdx++) {
                     const pre = bestPrefixes[pIdx];
                     if (pre.on2 >= i || pre.r1Id === suf.routeId) continue;
@@ -862,13 +926,18 @@ onmessage = (e) => {
             const sBucket = startReachGrid.get(toCellKey(cx + dx, cy + dy));
             if (!sBucket) continue;
             for (let b = 0; b < sBucket.length; b++) {
-              const { loc: loc1, entries } = sBucket[b];
+              const { sid: sid1, loc: loc1, entries } = sBucket[b];
               const dSq1 = flatDistSq(loc1, loc);
               if (dSq1 > maxXferWalkSq) continue;
-              const xfer1Min = Math.sqrt(dSq1) / 75 + 4;
+              const d1 = Math.sqrt(dSq1);
+              const xfer1Default = d1 / 75 + 4;
               for (let eIdx = 0; eIdx < entries.length; eIdx++) {
                 const pre = entries[eIdx];
                 if (pre.routeId === r2Id) continue;
+                const xfer1Min =
+                  r2IsMtr && pre.mode === "mtr"
+                    ? getMtrTransferWalkMin(sid1, sid2, d1) + 2
+                    : xfer1Default;
                 const candCost = pre.cost + xfer1Min;
                 // Exact DP normalization: cost(start -> i) - cum2[i]
                 const normCost = candCost - cum2[i];
@@ -1044,6 +1113,7 @@ onmessage = (e) => {
             bestByRoute.set(rid, {
               routeId: rid,
               onIdx: entries[k].idx,
+              toSid: sidB,
               dist,
               line: railLineByRoute.get(rid),
               co: routeStopsCache[rid].co,
@@ -1403,7 +1473,10 @@ onmessage = (e) => {
           const nextOn = xfer.onIdx;
           if (nextOn >= sNext.length - 1) continue;
 
-          const xferMin = xfer.dist / 75 + 4;
+          const xferMin =
+            state.co === "mtr" && xfer.co === "mtr"
+              ? getMtrTransferWalkMin(state.sid, xfer.toSid, xfer.dist) + 2
+              : xfer.dist / 75 + 4;
           const baseCost = state.cost + xferMin;
           if (baseCost > maxAllowedRailMin) continue;
 

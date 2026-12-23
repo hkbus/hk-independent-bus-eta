@@ -47,7 +47,9 @@ export const getRoutedWalkStats = (it: SearchItinerary): RoutedWalkStats => {
   let totalWalkMeters = 0;
   for (const leg of it.legs) {
     if (leg.type !== "walk") continue;
-    const routed = getCachedWalkRoute(leg.from, leg.to);
+    const routed = leg.isMtrTransfer
+      ? null
+      : getCachedWalkRoute(leg.from, leg.to);
     totalWalkMin += routed ? routed.durationMin : leg.estMin;
     totalWalkMeters += routed ? routed.distanceMeters : leg.distanceMeters;
   }
@@ -96,7 +98,9 @@ export const computeItinerarySchedule = ({
     from: { lat: number; lng: number };
     to: { lat: number; lng: number };
     estMin: number;
+    isMtrTransfer?: boolean;
   }) => {
+    if (leg.isMtrTransfer) return leg.estMin;
     const routed = getCachedWalkRoute(leg.from, leg.to);
     return routed ? routed.durationMin : leg.estMin;
   };

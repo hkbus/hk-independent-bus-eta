@@ -133,7 +133,7 @@ const SearchDetailSheet = ({
   useEffect(() => {
     let cancelled = false;
     const walkLegs = itinerary.legs.filter(
-      (l): l is SearchWalkLeg => l.type === "walk"
+      (l): l is SearchWalkLeg => l.type === "walk" && !l.isMtrTransfer
     );
     if (walkLegs.length === 0) return;
 
@@ -181,10 +181,14 @@ const SearchDetailSheet = ({
   // arriving by targetArriveMs in arrive-by mode. Fall back to published
   // scheduled times (exact at terminus, estimated via stop offset mid-route).
   const legTimes = useMemo(() => {
-    const getWalkDur = (leg: SearchWalkLeg) =>
-      routedWalks[getWalkCacheKey(leg.from, leg.to)]?.durationMin ??
-      getCachedWalkRoute(leg.from, leg.to)?.durationMin ??
-      leg.estMin;
+    const getWalkDur = (leg: SearchWalkLeg) => {
+      if (leg.isMtrTransfer) return leg.estMin;
+      return (
+        routedWalks[getWalkCacheKey(leg.from, leg.to)]?.durationMin ??
+        getCachedWalkRoute(leg.from, leg.to)?.durationMin ??
+        leg.estMin
+      );
+    };
 
     const getTransitIdxAt = (idx: number) => {
       let c = 0;
@@ -586,11 +590,14 @@ const SearchDetailSheet = ({
             if (leg.type === "walk") {
               const isFirst = idx === 0;
               const isLast = idx === itinerary.legs.length - 1;
-              const routed = routedWalks[getWalkCacheKey(leg.from, leg.to)];
+              const routed = leg.isMtrTransfer
+                ? undefined
+                : routedWalks[getWalkCacheKey(leg.from, leg.to)];
               const displayMin = routed ? routed.durationMin : leg.estMin;
               const displayMeters = routed
                 ? routed.distanceMeters
                 : leg.distanceMeters;
+              const showMeters = !(leg.isMtrTransfer && displayMeters === 0);
               const walkDetail = (
                 <Box
                   sx={{
@@ -600,7 +607,8 @@ const SearchDetailSheet = ({
                 >
                   <WalkIcon sx={{ fontSize: 15 }} />
                   <span>
-                    {t("步行約")} {displayMin} {t("分鐘")}（{displayMeters}m）
+                    {t("步行約")} {displayMin} {t("分鐘")}
+                    {showMeters ? `（${displayMeters}m）` : ""}
                     {leg.warn && !routed ? ` · ${t("直線距離較長")}` : ""}
                   </span>
                 </Box>
@@ -666,7 +674,9 @@ const SearchDetailSheet = ({
                 (prevLeg.co === "mtr") !== (nextLeg.co === "mtr");
               const isInStationTransfer =
                 !isCrossModeMtr &&
-                (isMtrToMtr ? leg.distanceMeters < 100 : displayMeters < 100);
+                (isMtrToMtr
+                  ? leg.distanceMeters < 200
+                  : displayMeters < 100);
               const title = isFirst
                 ? formatDisplayName(startLabel)
                 : isInStationTransfer

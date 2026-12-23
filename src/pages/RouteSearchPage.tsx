@@ -388,7 +388,7 @@ const RouteSearch = () => {
     (it: SearchItinerary) => {
       void walkCacheVersion;
       const delta = it.legs.reduce((sum, leg) => {
-        if (leg.type !== "walk") return sum;
+        if (leg.type !== "walk" || leg.isMtrTransfer) return sum;
         const routed = getCachedWalkRoute(leg.from, leg.to);
         return sum + (routed ? routed.durationMin - leg.estMin : 0);
       }, 0);
@@ -517,7 +517,9 @@ const RouteSearch = () => {
       let hasPendingMtrUpstream = false;
       for (const leg of it.legs) {
         if (leg.type === "walk") {
-          const routed = getCachedWalkRoute(leg.from, leg.to);
+          const routed = leg.isMtrTransfer
+            ? null
+            : getCachedWalkRoute(leg.from, leg.to);
           cursorMs += (routed ? routed.durationMin : leg.estMin) * 60000;
           continue;
         }

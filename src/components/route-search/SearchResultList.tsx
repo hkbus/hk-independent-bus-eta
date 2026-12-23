@@ -337,7 +337,9 @@ const SearchResultList = ({
     let firstWalk = 0;
     itinerary.legs.forEach((leg, idx) => {
       if (leg.type !== "walk") return;
-      const routed = getCachedWalkRoute(leg.from, leg.to);
+      const routed = leg.isMtrTransfer
+        ? null
+        : getCachedWalkRoute(leg.from, leg.to);
       const dur = routed ? routed.durationMin : leg.estMin;
       if (idx === 0) firstWalk = dur;
       delta += dur - leg.estMin;
