@@ -1279,12 +1279,20 @@ const LegLiveEtas = ({
       : isNowMode
         ? nowMs
         : Math.max(nowMs, departMs);
-    return etas
+    const filtered = etas
       .filter((e) => e.eta)
       .map((e) => ({ co: e.co, etaMs: new Date(e.eta).getTime() }))
       .filter(({ etaMs }) => Number.isFinite(etaMs) && etaMs >= floorMs)
-      .sort((a, b) => a.etaMs - b.etaMs)
-      .slice(0, 3);
+      .sort((a, b) => a.etaMs - b.etaMs);
+    // Reserve space for catchable ETAs (>= departMs) so earlier uncatchable
+    // arrivals do not crowd out the earliest bus/train you can actually catch.
+    const before = filtered.filter((e) => e.etaMs < departMs);
+    const catchable = filtered.filter((e) => e.etaMs >= departMs);
+    if (catchable.length === 0) {
+      return before.slice(-2);
+    }
+    const maxBefore = Math.max(0, 3 - Math.min(2, catchable.length));
+    return before.slice(maxBefore === 0 ? before.length : -maxBefore).concat(catchable).slice(0, 3);
   }, [etas, isTransfer, isNowMode, nowMs, departMs]);
 
   useEffect(() => {
