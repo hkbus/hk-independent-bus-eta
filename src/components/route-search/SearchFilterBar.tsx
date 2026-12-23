@@ -4,7 +4,6 @@ import {
   Box,
   ButtonBase,
   Checkbox,
-  Divider,
   IconButton,
   ListItemIcon,
   ListItemText,
@@ -13,7 +12,6 @@ import {
   Radio,
   SxProps,
   Theme,
-  Typography,
 } from "@mui/material";
 import {
   Refresh as RefreshIcon,
@@ -32,7 +30,6 @@ import {
   MODE_FILTER_ORDER,
   SearchModeFilter,
   SearchSortBy,
-  WalkCap,
   formatClockTime,
   formatIsoDate,
   getLeaveDate,
@@ -42,12 +39,10 @@ interface SearchFilterBarProps {
   leaveTime: LeaveTime;
   enabledModes: Record<SearchModeFilter, boolean>;
   sortBy: SearchSortBy;
-  walkCap: WalkCap;
   onRefresh: () => void;
   onLeaveTimeChange: (next: LeaveTime) => void;
   onToggleMode: (mode: SearchModeFilter) => void;
   onSortChange: (sort: SearchSortBy) => void;
-  onWalkCapChange: (cap: WalkCap) => void;
 }
 
 const MODE_LABELS: Record<SearchModeFilter, string> = {
@@ -57,8 +52,6 @@ const MODE_LABELS: Record<SearchModeFilter, string> = {
   lightRail: "lightRail",
   ferry: "ferry",
 };
-
-const WALK_CAP_OPTIONS: WalkCap[] = [300, 500, 800];
 
 const formatPillDate = (date: Date, language: string): string => {
   const sameYear = date.getFullYear() === new Date().getFullYear();
@@ -77,12 +70,10 @@ const SearchFilterBar = ({
   leaveTime,
   enabledModes,
   sortBy,
-  walkCap,
   onRefresh,
   onLeaveTimeChange,
   onToggleMode,
   onSortChange,
-  onWalkCapChange,
 }: SearchFilterBarProps) => {
   const { t } = useTranslation();
   const language = useLanguage();
@@ -108,7 +99,7 @@ const SearchFilterBar = ({
 
   const enabledCount = MODE_FILTER_ORDER.filter((m) => enabledModes[m]).length;
   const modesFiltered = enabledCount < MODE_FILTER_ORDER.length;
-  const sortFiltered = sortBy !== "best" || walkCap !== 500;
+  const sortFiltered = sortBy !== "best";
 
   return (
     <Box sx={barSx}>
@@ -255,25 +246,6 @@ const SearchFilterBar = ({
             />
           </MenuItem>
         ))}
-        <Divider sx={{ my: 0.5 }} />
-        <Typography sx={menuSectionLabelSx}>{t("步行距離上限")}</Typography>
-        {WALK_CAP_OPTIONS.map((cap) => (
-          <MenuItem
-            key={cap}
-            onClick={() => {
-              onWalkCapChange(cap);
-              setFilterAnchor(null);
-            }}
-          >
-            <ListItemIcon sx={{ minWidth: 32 }}>
-              <Radio size="small" checked={walkCap === cap} sx={controlSx} />
-            </ListItemIcon>
-            <ListItemText
-              primaryTypographyProps={{ fontSize: "0.875rem" }}
-              primary={`≤ ${cap}m`}
-            />
-          </MenuItem>
-        ))}
       </Menu>
     </Box>
   );
@@ -373,13 +345,4 @@ const controlSx: SxProps<Theme> = {
     color: (t) =>
       t.palette.mode === "dark" ? t.palette.primary.main : "#1967d2",
   },
-};
-
-const menuSectionLabelSx: SxProps<Theme> = {
-  px: 2,
-  pt: 0.5,
-  pb: 0.25,
-  fontSize: "0.75rem",
-  fontWeight: 600,
-  color: "text.secondary",
 };

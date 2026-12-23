@@ -126,9 +126,9 @@ const resources = {
       "Route Search description": "Search routes from origin to destination",
       "Route Search constraint": "Constraints:",
       "Route Search caption 1":
-        "Supports bus, MTR, minibus, light rail & ferry (up to 1 transfer)",
+        "Supports bus, MTR, minibus, light rail & ferry (up to 2 transfers)",
       "Route Search caption 2":
-        "Customize modes and max walking distance in Modes & Filter by",
+        "Customize modes and sorting in Modes & Filter by",
       "Route Search caption 3":
         "Shows live ETAs and hides services whose last bus has passed",
       星期一至五: "Monday to Friday",
@@ -335,9 +335,9 @@ const resources = {
       "Route Search description": "搜尋由起點到終點的路線",
       "Route Search constraint": "條件如下：",
       "Route Search caption 1":
-        "支援巴士、港鐵、小巴、輕鐵及渡輪（最多轉車1次）",
+        "支援巴士、港鐵、小巴、輕鐵及渡輪（最多轉車2次）",
       "Route Search caption 2":
-        "可於「交通工具」及「篩選條件」自訂選項與步行距離上限",
+        "可於「交通工具」及「篩選條件」自訂選項",
       "Route Search caption 3":
         "即時查閱到站時間，並隱藏已過尾班車或暫無服務的選項",
       recent: "最近搜尋",

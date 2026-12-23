@@ -392,17 +392,15 @@ const AddressInput = ({
       (t("住家").toLowerCase().includes(lower) ||
         savedHome.label.toLowerCase().includes(lower))
     ) {
-      const d = distFromUser(savedHome.location);
       candidates.push({
         ...savedHome,
         kind: "home",
-        distanceMeters: d,
+        distanceMeters: distFromUser(savedHome.location),
         score: scorePlaceMatch(
           savedHome.label,
           savedHome.subtitle ?? "",
           trimmed,
-          d,
-          30
+          35
         ),
       });
     }
@@ -411,17 +409,15 @@ const AddressInput = ({
       (t("公司").toLowerCase().includes(lower) ||
         savedWork.label.toLowerCase().includes(lower))
     ) {
-      const d = distFromUser(savedWork.location);
       candidates.push({
         ...savedWork,
         kind: "work",
-        distanceMeters: d,
+        distanceMeters: distFromUser(savedWork.location),
         score: scorePlaceMatch(
           savedWork.label,
           savedWork.subtitle ?? "",
           trimmed,
-          d,
-          30
+          35
         ),
       });
     }
@@ -430,18 +426,16 @@ const AddressInput = ({
         item.label.toLowerCase().includes(lower) ||
         (item.subtitle ?? "").toLowerCase().includes(lower)
       ) {
-        const d = distFromUser(item.location);
         candidates.push({
           ...item,
           kind: "starred",
-          distanceMeters: d,
+          distanceMeters: distFromUser(item.location),
           isStarred: true,
           score: scorePlaceMatch(
             item.label,
             item.subtitle ?? "",
             trimmed,
-            d,
-            25
+            28
           ),
         });
       }
@@ -452,41 +446,43 @@ const AddressInput = ({
         item.label.toLowerCase().includes(lower) ||
         (item.subtitle ?? "").toLowerCase().includes(lower)
       ) {
-        const d = distFromUser(item.location);
         candidates.push({
           ...item,
           kind: "recent",
-          distanceMeters: d,
+          distanceMeters: distFromUser(item.location),
           isStarred: isStarredAddr(item),
           score: scorePlaceMatch(
             item.label,
             item.subtitle ?? "",
             trimmed,
-            d,
-            20
+            22
           ),
         });
       }
     });
 
-    // Ranked geodata places (LandsD + OGCIO ALS)
+    // Ranked geodata places (LandsD native rank + OGCIO ALS score)
     geoSuggestions.forEach((item) => {
-      const d = distFromUser(item.location);
       candidates.push({
         ...item,
-        distanceMeters: d,
+        distanceMeters: distFromUser(item.location),
         isStarred: isStarredAddr(item),
         score: scorePlaceMatch(
           item.label,
           item.subtitle ?? "",
           trimmed,
-          d,
-          12 + Math.min(10, item.score / 10)
+          10 + Math.min(25, item.score * 0.25)
         ),
       });
     });
 
-    // Ranked transit stops (capped fairly so places aren't buried under stops)
+    // Ranked transit stops (MTR promoted; ordinary bus stops sit behind matching places unless query mentions "stop"/"站")
+    const wantsStop =
+      lower.includes("站") ||
+      lower.includes("stop") ||
+      lower.includes("station") ||
+      lower.includes("bus") ||
+      lower.includes("mtr");
     const stopMatches: AddressOption[] = [];
     Object.entries(stopList).forEach(([stopId, stop]) => {
       if (
@@ -498,21 +494,25 @@ const AddressInput = ({
       const isMtr = Boolean(mtrStopIds?.has(stopId));
       const title = formatDisplayName(stop.name[language]);
       const subtitle = t(isMtr ? "港鐵站" : "巴士站");
-      const d = distFromUser(stop.location);
       stopMatches.push({
         label: title,
         subtitle,
         location: stop.location,
         kind: isMtr ? "mtr-stop" : "bus-stop",
-        distanceMeters: d,
+        distanceMeters: distFromUser(stop.location),
         isStarred: isStarredAddr({ label: title, location: stop.location }),
-        score: scorePlaceMatch(title, subtitle, trimmed, d, isMtr ? 16 : 0),
+        score: scorePlaceMatch(
+          title,
+          subtitle,
+          trimmed,
+          isMtr ? 18 : wantsStop ? 6 : -8
+        ),
       });
     });
     stopMatches.sort((a, b) => b.score - a.score);
     candidates.push(...stopMatches.slice(0, 8));
 
-    // Sort by combined relevance + proximity score and dedupe near-identical hits
+    // Sort strictly by text/source relevance and dedupe near-identical hits
     candidates.sort((a, b) => b.score - a.score);
     const deduped: AddressOption[] = [];
     for (const item of candidates) {

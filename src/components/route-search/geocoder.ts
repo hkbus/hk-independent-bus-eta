@@ -273,44 +273,64 @@ export const searchPlaces = async (
 };
 
 /**
- * Scores a candidate suggestion by text match quality and proximity so exact
- * landmark/address matches rise above distant partial bus-stop hits.
+ * Scores a candidate suggestion purely by text match quality, multi-token
+ * relevance, title conciseness, and source relevance (distance is NOT used
+ * for ranking — only displayed as reference info on each row).
  */
 export const scorePlaceMatch = (
   title: string,
   subtitle: string,
   query: string,
-  distanceMeters: number | null,
   baseBoost: number = 0
 ): number => {
   const q = query.trim().toLowerCase();
   const t = title.trim().toLowerCase();
   const s = subtitle.trim().toLowerCase();
+  const combined = `${t} ${s}`;
   let score = baseBoost;
 
   if (q) {
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const normalizedT = t
+      .replace(/\s*\(.*?\)\s*/g, " ")
+      .replace(/\s+station$/i, "")
+      .replace(/站$/, "")
+      .trim();
+
     if (t === q) {
-      score += 120;
+      score += 200;
+    } else if (normalizedT === q) {
+      score += 170;
     } else if (t.startsWith(q)) {
-      score += 80;
+      score += 110;
     } else if (
       t.includes(` ${q}`) ||
       t.includes(`-${q}`) ||
-      t.includes(`(${q}`)
+      t.includes(`(${q}`) ||
+      t.includes(`,${q}`)
     ) {
-      score += 55;
+      score += 75;
     } else if (t.includes(q)) {
-      score += 40;
+      score += 55;
+    } else if (
+      tokens.length > 1 &&
+      tokens.every((tok) => t.includes(tok))
+    ) {
+      score += 65;
+    } else if (
+      tokens.length > 1 &&
+      tokens.every((tok) => combined.includes(tok))
+    ) {
+      score += 35;
+    } else if (s.startsWith(q)) {
+      score += 25;
     } else if (s.includes(q)) {
-      score += 15;
+      score += 12;
     }
-    // Slight preference for tighter titles (e.g. "Times Square" over long suffixes)
-    score -= Math.min(20, Math.max(0, t.length - q.length) * 0.25);
-  }
 
-  if (distanceMeters !== null && Number.isFinite(distanceMeters)) {
-    // Up to +25 points for very close places, tapering off over ~15 km
-    score += 25 * Math.exp(-distanceMeters / 6000);
+    // Prefer concise landmark/place titles over long compound building/block strings
+    const excess = Math.max(0, t.length - q.length);
+    score -= Math.min(28, excess * 0.5);
   }
 
   return score;

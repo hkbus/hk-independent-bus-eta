@@ -256,7 +256,7 @@ onmessage = (e) => {
     stopList,
     start,
     end,
-    walkCapMeters = 500,
+    walkCapMeters = 800,
     transferWalkCapMeters,
     isHoliday = false,
   } = e.data || {};
@@ -270,7 +270,7 @@ onmessage = (e) => {
   const maxXferWalk =
     typeof transferWalkCapMeters === "number"
       ? transferWalkCapMeters
-      : Math.min(maxWalk, 350);
+      : Math.min(maxWalk, 450);
 
   const stopIds = Object.keys(stopList);
 
@@ -417,6 +417,13 @@ onmessage = (e) => {
     }
   }
 
+  const maxXferWalkSq = maxXferWalk * maxXferWalk;
+  const flatDistSq = (a, b) => {
+    const dx = (b.lng - a.lng) * mPerLng;
+    const dy = (b.lat - a.lat) * mPerLat;
+    return dx * dx + dy * dy;
+  };
+
   // Track best transfer option per (r1, r2) pair
   const bestXferPairs = new Map();
   const directBestMin =
@@ -447,8 +454,9 @@ onmessage = (e) => {
           if (!bucket) continue;
           for (let b = 0; b < bucket.length; b++) {
             const cand = bucket[b];
-            const xferDist = getDistance(loc1, cand.loc);
-            if (xferDist > maxXferWalk) continue;
+            const dSq = flatDistSq(loc1, cand.loc);
+            if (dSq > maxXferWalkSq) continue;
+            const xferDist = Math.sqrt(dSq);
 
             // Quick lower bound on exact pair key
             const r2Id = cand.routeId;
@@ -525,8 +533,304 @@ onmessage = (e) => {
     postMessage({ type: "result", phase: "transfer", value: transferResults });
   }
 
+  // 4) Phase 3: 2-transfer routes (3 legs: r1 -> r2 -> r3) via O(total_stops)
+  // meet-in-the-middle. Skipped when a very fast direct route already exists.
+  const transferBestMin =
+    transferResults.length > 0 ? transferResults[0].estTotalMin : Infinity;
+  let transfer2Results = [];
+  const shouldRunPhase3 =
+    !(directResults.length > 0 && directBestMin <= 18) &&
+    !(transferResults.length >= 3 && transferBestMin <= 22);
+
+  if (shouldRunPhase3) {
+    const modeBucket = (co) => {
+      if (co === "mtr") return "mtr";
+      if (co === "lightRail") return "lr";
+      if (co && co.startsWith("gmb")) return "gmb";
+      if (co === "sunferry" || co === "hkkf" || co === "fortuneferry") {
+        return "ferry";
+      }
+      return "bus";
+    };
+
+    const insertBestPerStop = (map, sid, entry) => {
+      let arr = map.get(sid);
+      if (!arr) {
+        map.set(sid, [entry]);
+        return;
+      }
+      const sameModeIdx = arr.findIndex((x) => x.mode === entry.mode);
+      if (sameModeIdx !== -1) {
+        if (entry.cost < arr[sameModeIdx].cost) {
+          arr[sameModeIdx] = entry;
+        }
+        return;
+      }
+      if (arr.length < 3) {
+        arr.push(entry);
+      } else {
+        let worstIdx = 0;
+        for (let k = 1; k < arr.length; k++) {
+          if (arr[k].cost > arr[worstIdx].cost) worstIdx = k;
+        }
+        if (entry.cost < arr[worstIdx].cost) {
+          arr[worstIdx] = entry;
+        }
+      }
+    };
+
+    // Stops reachable after riding 1 leg from start
+    const startReachByStop = new Map();
+    for (let i = 0; i < startRouteIds.length; i++) {
+      const r1Id = startRouteIds[i];
+      if (directRouteSet.has(r1Id)) continue;
+      const { co: co1, stops: s1 } = routeStopsCache[r1Id];
+      const m1 = modeBucket(co1);
+      const opts = startRouteMap[r1Id].options;
+      const minStartIdx = opts.reduce((mn, o) => (o.idx < mn ? o.idx : mn), Infinity);
+      for (let off1 = minStartIdx + 1; off1 < s1.length; off1++) {
+        const sid = s1[off1];
+        if (!stopList[sid]?.location) continue;
+        let bestOn1 = -1;
+        let bestOn1Dist = Infinity;
+        for (let k = 0; k < opts.length; k++) {
+          const o = opts[k];
+          if (o.idx < off1 && o.dist < bestOn1Dist) {
+            bestOn1 = o.idx;
+            bestOn1Dist = o.dist;
+          }
+        }
+        if (bestOn1 === -1) continue;
+        const cost = bestOn1Dist + (off1 - bestOn1) * (m1 === "mtr" ? 55 : 95);
+        insertBestPerStop(startReachByStop, sid, {
+          routeId: r1Id,
+          mode: m1,
+          on: bestOn1,
+          off: off1,
+          cost,
+        });
+      }
+    }
+
+    // Stops from which 1 leg reaches end
+    const endReachByStop = new Map();
+    for (let i = 0; i < endRouteIds.length; i++) {
+      const r3Id = endRouteIds[i];
+      if (directRouteSet.has(r3Id)) continue;
+      const { co: co3, stops: s3 } = routeStopsCache[r3Id];
+      const m3 = modeBucket(co3);
+      const opts = endRouteMap[r3Id].options;
+      const maxEndIdx = opts.reduce((mx, o) => (o.idx > mx ? o.idx : mx), -1);
+      for (let on3 = 0; on3 < maxEndIdx; on3++) {
+        const sid = s3[on3];
+        if (!stopList[sid]?.location) continue;
+        let bestOff3 = -1;
+        let bestOff3Dist = Infinity;
+        for (let k = 0; k < opts.length; k++) {
+          const o = opts[k];
+          if (o.idx > on3 && o.dist < bestOff3Dist) {
+            bestOff3 = o.idx;
+            bestOff3Dist = o.dist;
+          }
+        }
+        if (bestOff3 === -1) continue;
+        const cost = bestOff3Dist + (bestOff3 - on3) * (m3 === "mtr" ? 55 : 95);
+        insertBestPerStop(endReachByStop, sid, {
+          routeId: r3Id,
+          mode: m3,
+          on: on3,
+          off: bestOff3,
+          cost,
+        });
+      }
+    }
+
+    const indexStopMapToGrid = (stopMap) => {
+      const grid = new Map();
+      stopMap.forEach((entries, sid) => {
+        const loc = stopList[sid]?.location;
+        if (!loc) return;
+        const cx = Math.floor((loc.lng * mPerLng) / CELL);
+        const cy = Math.floor((loc.lat * mPerLat) / CELL);
+        const key = toCellKey(cx, cy);
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push({ loc, entries });
+      });
+      return grid;
+    };
+
+    const startReachGrid = indexStopMapToGrid(startReachByStop);
+    const endReachGrid = indexStopMapToGrid(endReachByStop);
+
+    const bestTriples = new Map();
+    const allRouteIds = Object.keys(routeStopsCache);
+    for (let r = 0; r < allRouteIds.length; r++) {
+      const r2Id = allRouteIds[r];
+      if (directRouteSet.has(r2Id)) continue;
+      if (startRouteMap[r2Id] && endRouteMap[r2Id]) continue;
+      const { co: co2, stops: s2 } = routeStopsCache[r2Id];
+      const stopStepCost = modeBucket(co2) === "mtr" ? 55 : 95;
+
+      let bestPrefixes = []; // top 2 distinct r1 prefixes seen before current index
+
+      for (let i = 0; i < s2.length; i++) {
+        const loc = stopList[s2[i]]?.location;
+        if (!loc) continue;
+        const cx = Math.floor((loc.lng * mPerLng) / CELL);
+        const cy = Math.floor((loc.lat * mPerLat) / CELL);
+
+        // Combine current best prefixes with suffixes reachable at stop i
+        if (bestPrefixes.length > 0) {
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const eBucket = endReachGrid.get(toCellKey(cx + dx, cy + dy));
+              if (!eBucket) continue;
+              for (let b = 0; b < eBucket.length; b++) {
+                const { loc: loc3, entries } = eBucket[b];
+                const dSq2 = flatDistSq(loc, loc3);
+                if (dSq2 > maxXferWalkSq) continue;
+                const xfer2Dist = Math.sqrt(dSq2);
+                for (let eIdx = 0; eIdx < entries.length; eIdx++) {
+                  const suf = entries[eIdx];
+                  if (suf.routeId === r2Id) continue;
+                  for (let pIdx = 0; pIdx < bestPrefixes.length; pIdx++) {
+                    const pre = bestPrefixes[pIdx];
+                    if (pre.on2 >= i || pre.r1Id === suf.routeId) continue;
+                    const midStops = i - pre.on2;
+                    const totalCost =
+                      pre.cost +
+                      midStops * stopStepCost +
+                      xfer2Dist * 1.4 +
+                      suf.cost;
+                    const tripleKey = `${pre.r1Id}>${r2Id}>${suf.routeId}`;
+                    const prev = bestTriples.get(tripleKey);
+                    if (!prev || totalCost < prev.cost) {
+                      bestTriples.set(tripleKey, {
+                        r1Id: pre.r1Id,
+                        on1: pre.on1,
+                        off1: pre.off1,
+                        r2Id,
+                        on2: pre.on2,
+                        off2: i,
+                        r3Id: suf.routeId,
+                        on3: suf.on,
+                        off3: suf.off,
+                        cost: totalCost,
+                      });
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Update best prefixes boarding r2 at stop i
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const sBucket = startReachGrid.get(toCellKey(cx + dx, cy + dy));
+            if (!sBucket) continue;
+            for (let b = 0; b < sBucket.length; b++) {
+              const { loc: loc1, entries } = sBucket[b];
+              const dSq1 = flatDistSq(loc1, loc);
+              if (dSq1 > maxXferWalkSq) continue;
+              const xfer1Dist = Math.sqrt(dSq1);
+              for (let eIdx = 0; eIdx < entries.length; eIdx++) {
+                const pre = entries[eIdx];
+                if (pre.routeId === r2Id) continue;
+                const candCost = pre.cost + xfer1Dist * 1.4;
+                // Normalize cost backward to index 0 so prefixes at different i compare fairly
+                const normCost = candCost - i * stopStepCost;
+                const existingIdx = bestPrefixes.findIndex(
+                  (x) => x.r1Id === pre.routeId
+                );
+                if (existingIdx !== -1) {
+                  if (normCost < bestPrefixes[existingIdx].normCost) {
+                    bestPrefixes[existingIdx] = {
+                      r1Id: pre.routeId,
+                      on1: pre.on,
+                      off1: pre.off,
+                      on2: i,
+                      cost: candCost,
+                      normCost,
+                    };
+                  }
+                } else if (bestPrefixes.length < 2) {
+                  bestPrefixes.push({
+                    r1Id: pre.routeId,
+                    on1: pre.on,
+                    off1: pre.off,
+                    on2: i,
+                    cost: candCost,
+                    normCost,
+                  });
+                } else {
+                  const worstIdx =
+                    bestPrefixes[0].normCost > bestPrefixes[1].normCost ? 0 : 1;
+                  if (normCost < bestPrefixes[worstIdx].normCost) {
+                    bestPrefixes[worstIdx] = {
+                      r1Id: pre.routeId,
+                      on1: pre.on,
+                      off1: pre.off,
+                      on2: i,
+                      cost: candCost,
+                      normCost,
+                    };
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const sortedTriples = Array.from(bestTriples.values())
+      .sort((a, b) => a.cost - b.cost)
+      .slice(0, 220);
+    const maxAllowed3LegMin = Math.min(
+      directBestMin + 30,
+      transferBestMin + 22
+    );
+    const hasBaseline =
+      directResults.length > 0 || transferResults.length > 0;
+    const transfer2Candidates = [];
+    for (let i = 0; i < sortedTriples.length; i++) {
+      const t = sortedTriples[i];
+      const it = buildItinerary(
+        routeList,
+        stopList,
+        start,
+        end,
+        [
+          { routeId: t.r1Id, on: t.on1, off: t.off1 },
+          { routeId: t.r2Id, on: t.on2, off: t.off2 },
+          { routeId: t.r3Id, on: t.on3, off: t.off3 },
+        ],
+        isHoliday
+      );
+      if (!hasBaseline || it.estTotalMin <= maxAllowed3LegMin) {
+        transfer2Candidates.push(it);
+      }
+    }
+
+    transfer2Results = keepBestByKey(transfer2Candidates, routeChainKey, 15);
+    if (transfer2Results.length > 0) {
+      postMessage({
+        type: "result",
+        phase: "transfer2",
+        value: transfer2Results,
+      });
+    }
+  }
+
   postMessage({
     type: "done",
-    count: directResults.length + transferResults.length,
+    count:
+      directResults.length + transferResults.length + transfer2Results.length,
   });
 };

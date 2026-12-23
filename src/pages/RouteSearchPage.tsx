@@ -67,7 +67,6 @@ import {
   SearchModeFilter,
   SearchSortBy,
   SearchTransitLeg,
-  WalkCap,
   getBestRouteScore,
   formatClockTime,
   formatDuration,
@@ -94,7 +93,6 @@ const RouteSearch = () => {
   const {
     locations,
     sortBy,
-    walkCap,
     enabledModes,
     leaveTime,
     status,
@@ -446,7 +444,8 @@ const RouteSearch = () => {
       stopList,
       start: startLocation,
       end: locations.end.location,
-      walkCapMeters: walkCap,
+      walkCapMeters: 800,
+      transferWalkCapMeters: 450,
       isHoliday: refHoliday,
     });
 
@@ -481,9 +480,10 @@ const RouteSearch = () => {
     };
   }, [
     status,
+    locations.start,
     locations.end,
+    isEndCurrentLocation,
     startLocation,
-    walkCap,
     leaveTime,
     routeList,
     stopList,
@@ -1055,26 +1055,6 @@ const RouteSearch = () => {
     [vibrateDuration, setState]
   );
 
-  const handleWalkCapChange = useCallback(
-    (nextCap: WalkCap) => {
-      vibrate(vibrateDuration);
-      setState((prev) => {
-        if (prev.walkCap === nextCap) return prev;
-        return {
-          ...prev,
-          walkCap: nextCap,
-          status: prev.locations.end ? "searching" : "idle",
-          phase: prev.locations.end ? "direct" : null,
-          results: [],
-          selectedId: null,
-          view: "list",
-          stopOverrides: {},
-        };
-      });
-    },
-    [vibrateDuration, setState]
-  );
-
   const isSearching = status === "searching";
   const hasStopOverride = Object.values(stopOverrides).some((v) => v !== 0);
   const allModesOn = Object.values(enabledModes).every(Boolean);
@@ -1272,12 +1252,10 @@ const RouteSearch = () => {
         leaveTime={leaveTime}
         enabledModes={enabledModes}
         sortBy={sortBy}
-        walkCap={walkCap}
         onRefresh={handleRefresh}
         onLeaveTimeChange={handleLeaveTimeChange}
         onToggleMode={handleToggleMode}
         onSortChange={handleSortChange}
-        onWalkCapChange={handleWalkCapChange}
       />
     </Box>
   );
@@ -1354,14 +1332,6 @@ const RouteSearch = () => {
                       sx={relaxBtnSx}
                     >
                       {t("交通工具")}：{t("all")}
-                    </ButtonBase>
-                  )}
-                  {walkCap < 800 && (
-                    <ButtonBase
-                      onClick={() => handleWalkCapChange(800)}
-                      sx={relaxBtnSx}
-                    >
-                      {t("步行上限 800m")}
                     </ButtonBase>
                   )}
                 </Box>
