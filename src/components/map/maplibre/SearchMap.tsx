@@ -956,9 +956,38 @@ interface SearchMapProps {
   onStopClick: (legKey: string, offset: number) => void;
   /** Height in px covered by the bottom sheet so camera centers in the visible area. */
   bottomInset?: number;
+  pickMode?: boolean;
+  onCenterChange?: (loc: GeoLocation) => void;
 }
 
 const MAP_ROUTE_TIMEOUT_MS = 1500;
+
+const MapCenterReporter = ({
+  pickMode,
+  onCenterChange,
+}: {
+  pickMode: boolean;
+  onCenterChange?: (loc: GeoLocation) => void;
+}) => {
+  const m = useImperativeMap();
+  useEffect(() => {
+    if (!pickMode || !onCenterChange) return;
+    const rawMap = m.getRawMap();
+    if (!rawMap) return;
+    const report = () => {
+      const c = rawMap.getCenter();
+      if (c && Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
+        onCenterChange({ lat: c.lat, lng: c.lng });
+      }
+    };
+    report();
+    rawMap.on("moveend", report);
+    return () => {
+      rawMap.off("moveend", report);
+    };
+  }, [m, pickMode, onCenterChange]);
+  return null;
+};
 
 const SearchMap = ({
   itinerary,
@@ -967,6 +996,8 @@ const SearchMap = ({
   stopOverrides,
   onStopClick,
   bottomInset = 0,
+  pickMode = false,
+  onCenterChange,
 }: SearchMapProps) => {
   const {
     db: { routeList, stopList },
@@ -1139,10 +1170,14 @@ const SearchMap = ({
       >
         <MapEffects
           flyTarget={flyState}
-          boundsPoints={boundsPoints}
-          fitKey={fitKey}
+          boundsPoints={pickMode ? [] : boundsPoints}
+          fitKey={pickMode ? "pick" : fitKey}
           bottomInset={bottomInset}
           mapReady={mapReady}
+        />
+        <MapCenterReporter
+          pickMode={pickMode}
+          onCenterChange={onCenterChange}
         />
         <WalkLines
           itinerary={itinerary}

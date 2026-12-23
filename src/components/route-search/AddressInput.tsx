@@ -9,23 +9,55 @@ import Select, {
 } from "react-select";
 import { Box, IconButton } from "@mui/material";
 import {
+  AddLocationAlt as MapPickIcon,
   Close as CloseIcon,
+  DirectionsBus as BusIcon,
+  DirectionsSubway as SubwayIcon,
+  Edit as EditIcon,
   History as HistoryIcon,
+  Home as HomeIcon,
+  MyLocation as MyLocationIcon,
+  Place as PlaceIcon,
+  Star as StarIcon,
+  StarBorder as StarBorderIcon,
+  Work as WorkIcon,
 } from "@mui/icons-material";
 import { styled, useTheme } from "@mui/material/styles";
-import proj4 from "proj4";
-import { Location, StopList } from "hk-bus-eta";
+import type { Location, StopList } from "hk-bus-eta";
 import useLanguage from "../../hooks/useTranslation";
 import { formatDisplayName } from "./types";
+import {
+  formatDistance,
+  haversineDistanceMeters,
+  scorePlaceMatch,
+  searchPlaces,
+} from "./geocoder";
 
 export interface Address {
   label: string;
+  subtitle?: string;
   location: Location;
   isCurrentLocation?: boolean;
 }
 
+type OptionKind =
+  | "current"
+  | "pick-map"
+  | "home"
+  | "work"
+  | "starred"
+  | "recent"
+  | "mtr-stop"
+  | "bus-stop"
+  | "place";
+
 interface AddressOption extends Address {
-  isRecent?: boolean;
+  kind: OptionKind;
+  distanceMeters: number | null;
+  score: number;
+  isDisabled?: boolean;
+  action?: "pick-map" | "set-home" | "set-work";
+  isStarred?: boolean;
 }
 
 interface AddressInputProps {
@@ -35,17 +67,52 @@ interface AddressInputProps {
   value: Address | null;
   recentLocations?: Address[];
   onRemoveRecent?: (addr: Address) => void;
+  savedHome?: Address | null;
+  savedWork?: Address | null;
+  starredPlaces?: Address[];
+  onRequestSetSaved?: (slot: "home" | "work") => void;
+  onClearSaved?: (slot: "home" | "work") => void;
+  onToggleStarred?: (addr: Address) => void;
+  onPickOnMap?: () => void;
+  userLocation?: Location | null;
+  hasGeoFix?: boolean;
+  isOtherCurrentLocation?: boolean;
+  otherRole?: "start" | "end";
+  mtrStopIds?: Set<string>;
 }
 
 const getOptionKey = (addr: Address): string => addr.label.trim().toLowerCase();
 
+// Safe helper comparing two locations (~11m threshold)
+const coordsClose = (a: Location, b: Location): boolean =>
+  Math.abs(a.lat - b.lat) < 0.0001 && Math.abs(a.lng - b.lng) < 0.0001;
+
 const stripOption = (opt: AddressOption | null): Address | null => {
-  if (!opt) return null;
+  if (!opt || opt.action) return null;
   return {
     label: opt.label,
+    ...(opt.subtitle ? { subtitle: opt.subtitle } : {}),
     location: opt.location,
     ...(opt.isCurrentLocation ? { isCurrentLocation: true } : {}),
   };
+};
+
+const renderHighlighted = (text: string, query: string) => {
+  const q = query.trim();
+  if (!q) return text;
+  const lower = text.toLowerCase();
+  const qLower = q.toLowerCase();
+  const idx = lower.indexOf(qLower);
+  if (idx < 0) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <Box component="strong" sx={{ fontWeight: 700 }}>
+        {text.slice(idx, idx + q.length)}
+      </Box>
+      {text.slice(idx + q.length)}
+    </>
+  );
 };
 
 const AddressInput = ({
@@ -55,6 +122,18 @@ const AddressInput = ({
   value,
   recentLocations = [],
   onRemoveRecent,
+  savedHome = null,
+  savedWork = null,
+  starredPlaces = [],
+  onRequestSetSaved,
+  onClearSaved,
+  onToggleStarred,
+  onPickOnMap,
+  userLocation = null,
+  hasGeoFix = false,
+  isOtherCurrentLocation = false,
+  otherRole = "start",
+  mtrStopIds,
 }: AddressInputProps) => {
   const { t } = useTranslation();
   const language = useLanguage();
@@ -65,17 +144,54 @@ const AddressInput = ({
   const [geoSuggestions, setGeoSuggestions] = useState<AddressOption[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  const recentOptions = useMemo<AddressOption[]>(
-    () => recentLocations.map((addr) => ({ ...addr, isRecent: true })),
-    [recentLocations]
+  const distFromUser = useCallback(
+    (loc: Location): number | null => {
+      if (!hasGeoFix || !userLocation) return null;
+      return haversineDistanceMeters(userLocation, loc);
+    },
+    [hasGeoFix, userLocation]
+  );
+
+  const isStarredAddr = useCallback(
+    (addr: Address) =>
+      starredPlaces.some(
+        (s) =>
+          getOptionKey(s) === getOptionKey(addr) ||
+          coordsClose(s.location, addr.location)
+      ),
+    [starredPlaces]
   );
 
   // Refs keep the stable custom Option component up to date without losing focus
+  const inputQueryRef = useRef(inputValue);
+  inputQueryRef.current = inputValue;
+
   const onRemoveRecentRef = useRef(onRemoveRecent);
   onRemoveRecentRef.current = onRemoveRecent;
 
-  const removeLabelRef = useRef(t("移除最近搜尋"));
-  removeLabelRef.current = t("移除最近搜尋");
+  const onToggleStarredRef = useRef(onToggleStarred);
+  onToggleStarredRef.current = onToggleStarred;
+
+  const onRequestSetSavedRef = useRef(onRequestSetSaved);
+  onRequestSetSavedRef.current = onRequestSetSaved;
+
+  const onClearSavedRef = useRef(onClearSaved);
+  onClearSavedRef.current = onClearSaved;
+
+  const labelsRef = useRef({
+    removeRecent: t("移除最近搜尋"),
+    star: t("收藏地點"),
+    unstar: t("取消收藏"),
+    setAddr: t("設定位置"),
+    removeSaved: t("移除已儲存地點"),
+  });
+  labelsRef.current = {
+    removeRecent: t("移除最近搜尋"),
+    star: t("收藏地點"),
+    unstar: t("取消收藏"),
+    setAddr: t("設定位置"),
+    removeSaved: t("移除已儲存地點"),
+  };
 
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
@@ -95,17 +211,17 @@ const AddressInput = ({
       abortController.current = controller;
       setIsLoading(true);
 
-      loadAddressFromGeodata(trimmed, {
-        signal: controller.signal,
-      })
-        .then((suggestions) => {
+      searchPlaces(trimmed, lang, { signal: controller.signal })
+        .then((places) => {
           if (controller.signal.aborted) return;
           setGeoSuggestions(
-            suggestions.map(({ name, address, lat, lng }) => ({
-              label: formatDisplayName(
-                [name[lang], address[lang]].filter((e) => e).join(" - ")
-              ),
-              location: { lat, lng },
+            places.map((p) => ({
+              label: p.title,
+              subtitle: p.subtitle,
+              location: p.location,
+              kind: "place",
+              distanceMeters: null,
+              score: p.sourceScore,
             }))
           );
           setIsLoading(false);
@@ -147,77 +263,445 @@ const AddressInput = ({
     [fetchGeodata, language]
   );
 
-  // Always reactive: show all recents when empty, or matching recents on top while typing
   const visibleOptions = useMemo<AddressOption[]>(() => {
     const trimmed = inputValue.trim();
-    if (!trimmed) return recentOptions;
+
+    const quickActions: AddressOption[] = [];
+    if (userLocation) {
+      quickActions.push({
+        label: t("你的位置"),
+        subtitle: isOtherCurrentLocation
+          ? otherRole === "start"
+            ? t("已設為起點")
+            : t("已設為終點")
+          : t("使用目前位置"),
+        location: userLocation,
+        isCurrentLocation: true,
+        kind: "current",
+        distanceMeters: null,
+        score: 1000,
+        isDisabled: isOtherCurrentLocation,
+      });
+    }
+    if (onPickOnMap) {
+      quickActions.push({
+        label: t("在地圖上選擇"),
+        subtitle: t("移動地圖選擇位置"),
+        location: userLocation ?? { lat: 22.3027, lng: 114.1772 },
+        kind: "pick-map",
+        action: "pick-map",
+        distanceMeters: null,
+        score: 990,
+      });
+    }
+
+    if (!trimmed) {
+      const savedRows: AddressOption[] = [];
+      if (onRequestSetSaved || savedHome) {
+        savedRows.push(
+          savedHome
+            ? {
+                ...savedHome,
+                label: t("住家"),
+                subtitle: savedHome.subtitle
+                  ? `${savedHome.label} · ${savedHome.subtitle}`
+                  : savedHome.label,
+                kind: "home",
+                distanceMeters: distFromUser(savedHome.location),
+                score: 900,
+              }
+            : {
+                label: t("住家"),
+                subtitle: t("設定位置"),
+                location: userLocation ?? { lat: 22.3027, lng: 114.1772 },
+                kind: "home",
+                action: "set-home",
+                distanceMeters: null,
+                score: 900,
+              }
+        );
+      }
+      if (onRequestSetSaved || savedWork) {
+        savedRows.push(
+          savedWork
+            ? {
+                ...savedWork,
+                label: t("公司"),
+                subtitle: savedWork.subtitle
+                  ? `${savedWork.label} · ${savedWork.subtitle}`
+                  : savedWork.label,
+                kind: "work",
+                distanceMeters: distFromUser(savedWork.location),
+                score: 890,
+              }
+            : {
+                label: t("公司"),
+                subtitle: t("設定位置"),
+                location: userLocation ?? { lat: 22.3027, lng: 114.1772 },
+                kind: "work",
+                action: "set-work",
+                distanceMeters: null,
+                score: 890,
+              }
+        );
+      }
+
+      const starredRows: AddressOption[] = starredPlaces.map((addr) => ({
+        ...addr,
+        kind: "starred",
+        distanceMeters: distFromUser(addr.location),
+        score: 800,
+        isStarred: true,
+      }));
+
+      const seenCoords: Location[] = [
+        ...(savedHome ? [savedHome.location] : []),
+        ...(savedWork ? [savedWork.location] : []),
+        ...starredPlaces.map((s) => s.location),
+      ];
+
+      const recentRows: AddressOption[] = recentLocations
+        .filter((addr) => !seenCoords.some((c) => coordsClose(c, addr.location)))
+        .map((addr) => ({
+          ...addr,
+          kind: "recent",
+          distanceMeters: distFromUser(addr.location),
+          score: 700,
+          isStarred: isStarredAddr(addr),
+        }));
+
+      return quickActions.concat(savedRows, starredRows, recentRows);
+    }
 
     const lower = trimmed.toLowerCase();
-    const matchingRecents = recentOptions.filter((item) =>
-      item.label.toLowerCase().includes(lower)
-    );
-    const seenKeys = new Set(matchingRecents.map(getOptionKey));
+    const candidates: AddressOption[] = [];
 
-    const stopAddresses: AddressOption[] = Object.values(stopList)
-      .filter(
-        (stop) =>
-          stop.name.zh.includes(trimmed) ||
-          stop.name.en.toLowerCase().includes(lower)
-      )
-      .map((stop) => ({
-        label: `${formatDisplayName(stop.name[language])} - ${t("車站")}`,
-        location: stop.location,
-      }))
-      .filter((opt) => {
-        const key = getOptionKey(opt);
-        if (seenKeys.has(key)) return false;
-        seenKeys.add(key);
-        return true;
-      })
-      .slice(0, 10);
+    // Include matching quick actions if user types relevant words
+    const showCurrentForQuery =
+      userLocation &&
+      (t("你的位置").toLowerCase().includes(lower) ||
+        "your location".includes(lower) ||
+        "my location".includes(lower));
+    if (showCurrentForQuery) {
+      candidates.push({ ...quickActions[0], score: 500 });
+    }
 
-    const dedupedGeo = geoSuggestions.filter((opt) => {
-      const key = getOptionKey(opt);
-      if (seenKeys.has(key)) return false;
-      seenKeys.add(key);
-      return true;
+    // Matching saved places (starred + home/work labels)
+    if (
+      savedHome &&
+      (t("住家").toLowerCase().includes(lower) ||
+        savedHome.label.toLowerCase().includes(lower))
+    ) {
+      const d = distFromUser(savedHome.location);
+      candidates.push({
+        ...savedHome,
+        kind: "home",
+        distanceMeters: d,
+        score: scorePlaceMatch(
+          savedHome.label,
+          savedHome.subtitle ?? "",
+          trimmed,
+          d,
+          30
+        ),
+      });
+    }
+    if (
+      savedWork &&
+      (t("公司").toLowerCase().includes(lower) ||
+        savedWork.label.toLowerCase().includes(lower))
+    ) {
+      const d = distFromUser(savedWork.location);
+      candidates.push({
+        ...savedWork,
+        kind: "work",
+        distanceMeters: d,
+        score: scorePlaceMatch(
+          savedWork.label,
+          savedWork.subtitle ?? "",
+          trimmed,
+          d,
+          30
+        ),
+      });
+    }
+    starredPlaces.forEach((item) => {
+      if (
+        item.label.toLowerCase().includes(lower) ||
+        (item.subtitle ?? "").toLowerCase().includes(lower)
+      ) {
+        const d = distFromUser(item.location);
+        candidates.push({
+          ...item,
+          kind: "starred",
+          distanceMeters: d,
+          isStarred: true,
+          score: scorePlaceMatch(
+            item.label,
+            item.subtitle ?? "",
+            trimmed,
+            d,
+            25
+          ),
+        });
+      }
     });
 
-    return matchingRecents.concat(stopAddresses, dedupedGeo);
-  }, [inputValue, recentOptions, stopList, language, t, geoSuggestions]);
+    recentLocations.forEach((item) => {
+      if (
+        item.label.toLowerCase().includes(lower) ||
+        (item.subtitle ?? "").toLowerCase().includes(lower)
+      ) {
+        const d = distFromUser(item.location);
+        candidates.push({
+          ...item,
+          kind: "recent",
+          distanceMeters: d,
+          isStarred: isStarredAddr(item),
+          score: scorePlaceMatch(
+            item.label,
+            item.subtitle ?? "",
+            trimmed,
+            d,
+            20
+          ),
+        });
+      }
+    });
+
+    // Ranked geodata places (LandsD + OGCIO ALS)
+    geoSuggestions.forEach((item) => {
+      const d = distFromUser(item.location);
+      candidates.push({
+        ...item,
+        distanceMeters: d,
+        isStarred: isStarredAddr(item),
+        score: scorePlaceMatch(
+          item.label,
+          item.subtitle ?? "",
+          trimmed,
+          d,
+          12 + Math.min(10, item.score / 10)
+        ),
+      });
+    });
+
+    // Ranked transit stops (capped fairly so places aren't buried under stops)
+    const stopMatches: AddressOption[] = [];
+    Object.entries(stopList).forEach(([stopId, stop]) => {
+      if (
+        !stop.name.zh.includes(trimmed) &&
+        !stop.name.en.toLowerCase().includes(lower)
+      ) {
+        return;
+      }
+      const isMtr = Boolean(mtrStopIds?.has(stopId));
+      const title = formatDisplayName(stop.name[language]);
+      const subtitle = t(isMtr ? "港鐵站" : "巴士站");
+      const d = distFromUser(stop.location);
+      stopMatches.push({
+        label: title,
+        subtitle,
+        location: stop.location,
+        kind: isMtr ? "mtr-stop" : "bus-stop",
+        distanceMeters: d,
+        isStarred: isStarredAddr({ label: title, location: stop.location }),
+        score: scorePlaceMatch(title, subtitle, trimmed, d, isMtr ? 16 : 0),
+      });
+    });
+    stopMatches.sort((a, b) => b.score - a.score);
+    candidates.push(...stopMatches.slice(0, 8));
+
+    // Sort by combined relevance + proximity score and dedupe near-identical hits
+    candidates.sort((a, b) => b.score - a.score);
+    const deduped: AddressOption[] = [];
+    for (const item of candidates) {
+      const key = getOptionKey(item);
+      const isDup = deduped.some(
+        (existing) =>
+          existing.kind !== "current" &&
+          item.kind !== "current" &&
+          getOptionKey(existing) === key &&
+          coordsClose(existing.location, item.location)
+      );
+      if (!isDup) deduped.push(item);
+    }
+
+    return deduped.slice(0, 18);
+  }, [
+    inputValue,
+    userLocation,
+    isOtherCurrentLocation,
+    otherRole,
+    onPickOnMap,
+    onRequestSetSaved,
+    savedHome,
+    savedWork,
+    starredPlaces,
+    recentLocations,
+    geoSuggestions,
+    stopList,
+    language,
+    t,
+    distFromUser,
+    isStarredAddr,
+    mtrStopIds,
+  ]);
 
   const customComponents = useMemo(
     () => ({
       Option: (props: OptionProps<AddressOption, false>) => {
         const { data } = props;
-        const canRemove = Boolean(data.isRecent && onRemoveRecentRef.current);
+        const dark = isDarkRef.current;
+        const mutedColor = dark ? "#a3a3a3" : "#5f6368";
+        const accentBlue = dark ? "#60a5fa" : "#1a73e8";
+        const query = inputQueryRef.current;
+
+        const canRemoveRecent = Boolean(
+          data.kind === "recent" && onRemoveRecentRef.current
+        );
+        const canStar = Boolean(
+          onToggleStarredRef.current &&
+            !data.action &&
+            data.kind !== "current" &&
+            data.kind !== "pick-map" &&
+            data.kind !== "home" &&
+            data.kind !== "work"
+        );
+        const canEditSaved = Boolean(
+          (data.kind === "home" || data.kind === "work") &&
+            !data.action &&
+            onRequestSetSavedRef.current
+        );
+
+        const iconNode = (() => {
+          switch (data.kind) {
+            case "current":
+              return (
+                <MyLocationIcon
+                  sx={{
+                    fontSize: 18,
+                    color: data.isDisabled ? mutedColor : accentBlue,
+                  }}
+                />
+              );
+            case "pick-map":
+              return <MapPickIcon sx={{ fontSize: 19, color: accentBlue }} />;
+            case "home":
+              return <HomeIcon sx={{ fontSize: 19, color: mutedColor }} />;
+            case "work":
+              return <WorkIcon sx={{ fontSize: 19, color: mutedColor }} />;
+            case "starred":
+              return <StarIcon sx={{ fontSize: 19, color: "#f59e0b" }} />;
+            case "recent":
+              return <HistoryIcon sx={{ fontSize: 18, color: mutedColor }} />;
+            case "mtr-stop":
+              return <SubwayIcon sx={{ fontSize: 18, color: "#1976d2" }} />;
+            case "bus-stop":
+              return <BusIcon sx={{ fontSize: 18, color: mutedColor }} />;
+            default:
+              return <PlaceIcon sx={{ fontSize: 19, color: mutedColor }} />;
+          }
+        })();
+
+        const distText =
+          data.distanceMeters !== null
+            ? formatDistance(data.distanceMeters)
+            : "";
+
         return (
           <selectComponents.Option {...props}>
             <Box
               sx={{
                 display: "flex",
                 alignItems: "center",
-                gap: 1,
+                gap: 1.25,
                 width: "100%",
                 minWidth: 0,
+                opacity: data.isDisabled ? 0.5 : 1,
               }}
             >
-              {data.isRecent && (
-                <HistoryIcon
-                  sx={{
-                    fontSize: 17,
-                    flexShrink: 0,
-                    color: isDarkRef.current ? "#a3a3a3" : "#5f6368",
-                  }}
-                />
-              )}
-              <Box sx={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>
-                {data.label}
+              <Box
+                sx={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: "50%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                  backgroundColor:
+                    data.kind === "current" || data.kind === "pick-map"
+                      ? dark
+                        ? "rgba(96,165,250,0.14)"
+                        : "rgba(26,115,232,0.1)"
+                      : dark
+                        ? "rgba(255,255,255,0.06)"
+                        : "rgba(0,0,0,0.05)",
+                }}
+              >
+                {iconNode}
               </Box>
-              {canRemove && (
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Box
+                  sx={{
+                    fontSize: "0.875rem",
+                    fontWeight:
+                      data.kind === "current" || data.kind === "pick-map"
+                        ? 600
+                        : 500,
+                    lineHeight: 1.25,
+                    wordBreak: "break-word",
+                    color:
+                      (data.kind === "current" || data.kind === "pick-map") &&
+                      !data.isDisabled
+                        ? accentBlue
+                        : "inherit",
+                  }}
+                >
+                  {data.kind === "current" ||
+                  data.kind === "pick-map" ||
+                  data.action
+                    ? data.label
+                    : renderHighlighted(data.label, query)}
+                </Box>
+                {data.subtitle && (
+                  <Box
+                    sx={{
+                      fontSize: "0.75rem",
+                      color: mutedColor,
+                      lineHeight: 1.25,
+                      mt: "2px",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {data.subtitle}
+                  </Box>
+                )}
+              </Box>
+              {distText && (
+                <Box
+                  sx={{
+                    fontSize: "0.72rem",
+                    color: mutedColor,
+                    whiteSpace: "nowrap",
+                    fontVariantNumeric: "tabular-nums",
+                    flexShrink: 0,
+                  }}
+                >
+                  {distText}
+                </Box>
+              )}
+              {canStar && (
                 <IconButton
                   size="small"
-                  aria-label={removeLabelRef.current}
+                  aria-label={
+                    data.isStarred
+                      ? labelsRef.current.unstar
+                      : labelsRef.current.star
+                  }
                   onMouseDown={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -228,22 +712,95 @@ const AddressInput = ({
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    onRemoveRecentRef.current?.(stripOption(data) ?? data);
+                    const addr = stripOption(data);
+                    if (addr) onToggleStarredRef.current?.(addr);
                   }}
                   sx={{
-                    p: 0.5,
-                    mr: -0.5,
+                    p: 0.4,
                     flexShrink: 0,
-                    color: isDarkRef.current ? "#a3a3a3" : "#5f6368",
-                    "&:hover": {
-                      color: isDarkRef.current ? "#ffffff" : "#111111",
-                      backgroundColor: isDarkRef.current
-                        ? "rgba(255,255,255,0.1)"
-                        : "rgba(0,0,0,0.06)",
-                    },
+                    color: data.isStarred ? "#f59e0b" : mutedColor,
                   }}
                 >
-                  <CloseIcon sx={{ fontSize: 16 }} />
+                  {data.isStarred ? (
+                    <StarIcon sx={{ fontSize: 16 }} />
+                  ) : (
+                    <StarBorderIcon sx={{ fontSize: 16 }} />
+                  )}
+                </IconButton>
+              )}
+              {canEditSaved && (
+                <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+                  <IconButton
+                    size="small"
+                    aria-label={labelsRef.current.setAddr}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onTouchStart={(e) => {
+                      e.stopPropagation();
+                    }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (data.kind === "home" || data.kind === "work") {
+                        onRequestSetSavedRef.current?.(data.kind);
+                      }
+                    }}
+                    sx={{ p: 0.4, color: mutedColor }}
+                  >
+                    <EditIcon sx={{ fontSize: 15 }} />
+                  </IconButton>
+                  {onClearSavedRef.current && (
+                    <IconButton
+                      size="small"
+                      aria-label={labelsRef.current.removeSaved}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onTouchStart={(e) => {
+                        e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (data.kind === "home" || data.kind === "work") {
+                          onClearSavedRef.current?.(data.kind);
+                        }
+                      }}
+                      sx={{ p: 0.4, mr: -0.5, color: mutedColor }}
+                    >
+                      <CloseIcon sx={{ fontSize: 15 }} />
+                    </IconButton>
+                  )}
+                </Box>
+              )}
+              {canRemoveRecent && (
+                <IconButton
+                  size="small"
+                  aria-label={labelsRef.current.removeRecent}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const addr = stripOption(data);
+                    if (addr) onRemoveRecentRef.current?.(addr);
+                  }}
+                  sx={{
+                    p: 0.4,
+                    mr: -0.5,
+                    flexShrink: 0,
+                    color: mutedColor,
+                  }}
+                >
+                  <CloseIcon sx={{ fontSize: 15 }} />
                 </IconButton>
               )}
             </Box>
@@ -332,25 +889,30 @@ const AddressInput = ({
       menuList: (base) => ({
         ...base,
         padding: 0,
+        maxHeight: "340px",
         backgroundColor: isDark ? "#1a1a1a" : "#ffffff",
       }),
       option: (base, state) => ({
         ...base,
         fontSize: "0.875rem",
-        padding: "8px 12px",
-        cursor: "pointer",
+        padding: "9px 12px",
+        cursor: state.isDisabled ? "not-allowed" : "pointer",
         borderBottom: isDark ? "1px solid #262626" : "1px solid #eeeeee",
-        backgroundColor: state.isSelected
+        backgroundColor: state.isDisabled
           ? isDark
-            ? "#2e2a00"
-            : "#e8f0fe"
-          : state.isFocused
+            ? "#1a1a1a"
+            : "#fafafa"
+          : state.isSelected
             ? isDark
-              ? "#262626"
-              : "#f5f5f5"
-            : isDark
-              ? "#1a1a1a"
-              : "#ffffff",
+              ? "#2e2a00"
+              : "#e8f0fe"
+            : state.isFocused
+              ? isDark
+                ? "#262626"
+                : "#f5f5f5"
+              : isDark
+                ? "#1a1a1a"
+                : "#ffffff",
         color: state.isSelected
           ? isDark
             ? theme.palette.primary.main
@@ -359,7 +921,13 @@ const AddressInput = ({
             ? "#f5f5f5"
             : "#111111",
         ":active": {
-          backgroundColor: isDark ? "#333333" : "#e8f0fe",
+          backgroundColor: state.isDisabled
+            ? isDark
+              ? "#1a1a1a"
+              : "#fafafa"
+            : isDark
+              ? "#333333"
+              : "#e8f0fe",
         },
       }),
       noOptionsMessage: (base) => ({
@@ -376,31 +944,63 @@ const AddressInput = ({
     [isDark, theme.palette.primary.main]
   );
 
+  const selectedOption = useMemo<AddressOption | null>(() => {
+    if (!value) return null;
+    return {
+      ...value,
+      kind: value.isCurrentLocation ? "current" : "place",
+      distanceMeters: null,
+      score: 0,
+    };
+  }, [value]);
+
   return (
     <AddressSelect
       isClearable
-      value={value}
+      value={selectedOption}
       inputValue={inputValue}
       onInputChange={handleInputChange}
       options={visibleOptions}
       isLoading={isLoading}
-      menuIsOpen={
-        inputValue.trim().length === 0 && recentOptions.length === 0
-          ? false
-          : undefined
-      }
       placeholder={placeholder}
       aria-label={placeholder}
       filterOption={() => true}
+      isOptionDisabled={(opt) => Boolean(opt.isDisabled)}
       formatOptionLabel={(opt) => formatDisplayName(opt.label)}
       getOptionValue={(opt) =>
-        `${opt.isRecent ? "r:" : "s:"}${getOptionKey(opt)}:${opt.location.lat.toFixed(5)},${opt.location.lng.toFixed(5)}`
+        `${opt.kind}:${getOptionKey(opt)}:${opt.location.lat.toFixed(5)},${opt.location.lng.toFixed(5)}`
       }
       components={customComponents}
       noOptionsMessage={({ inputValue: q }) =>
         q.trim() ? t("route-search-no-result") : null
       }
-      onChange={(newVal) => onChange(stripOption(newVal ?? null))}
+      onChange={(newVal) => {
+        if (!newVal) {
+          onChange(null);
+          return;
+        }
+        if (newVal.action === "pick-map") {
+          onPickOnMap?.();
+          return;
+        }
+        if (newVal.action === "set-home") {
+          onRequestSetSaved?.("home");
+          return;
+        }
+        if (newVal.action === "set-work") {
+          onRequestSetSaved?.("work");
+          return;
+        }
+        if (newVal.kind === "home" && savedHome) {
+          onChange(savedHome);
+          return;
+        }
+        if (newVal.kind === "work" && savedWork) {
+          onChange(savedWork);
+          return;
+        }
+        onChange(stripOption(newVal));
+      }}
       classNamePrefix="react-select"
       menuPortalTarget={typeof document !== "undefined" ? document.body : null}
       styles={selectStyles}
@@ -408,57 +1008,8 @@ const AddressInput = ({
   );
 };
 
-interface Suggestion {
-  address: { zh: string; en: string };
-  name: { zh: string; en: string };
-  lat: number;
-  lng: number;
-}
-
-interface GeoAddrData {
-  x: number;
-  y: number;
-  addressZH: string;
-  addressEN: string;
-  nameZH: string;
-  nameEN: string;
-}
-
-const loadAddressFromGeodata = async (
-  addr: string,
-  options: RequestInit
-): Promise<Suggestion[]> => {
-  if (!addr || !navigator.onLine) return [];
-
-  // use www.map.gov.hk api, potentially add als.ogcio.gov.hk api
-  const res = await fetch(
-    `https://www.map.gov.hk/gs/api/v1.0.0/locationSearch?q=${encodeURIComponent(
-      addr
-    )}`,
-    options
-  );
-  if (!res.ok) return [];
-  const suggestions: GeoAddrData[] = await res.json();
-  if (!Array.isArray(suggestions)) return [];
-
-  return suggestions.map((sug) => {
-    const [lng, lat] = proj4(
-      // from EPSG:2326 to EPSG:4326
-      "+proj=tmerc +lat_0=22.31213333333334 +lon_0=114.1785555555556 +k=1 +x_0=836694.05 +y_0=819069.8 +ellps=intl +towgs84=-162.619,-276.959,-161.764,0.067753,-2.24365,-1.15883,-1.09425 +units=m +no_defs",
-      "+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs",
-      [sug.x, sug.y]
-    );
-    return {
-      address: { zh: sug.addressZH, en: sug.addressEN },
-      name: { zh: sug.nameZH, en: sug.nameEN },
-      lat,
-      lng,
-    };
-  });
-};
-
 export default AddressInput;
 
-const AddressSelect = styled(Select<AddressOption>)({
+const AddressSelect = styled(Select<AddressOption, false>)({
   width: "100%",
 });

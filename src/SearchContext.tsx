@@ -15,13 +15,25 @@ export type SearchStatus = "idle" | "searching" | "done";
 export type SearchPhase = "direct" | "transfer" | null;
 
 const RECENT_LOCATIONS_STORAGE_KEY = "routeSearchRecentLocations";
+const SAVED_PLACES_STORAGE_KEY = "routeSearchSavedPlaces";
 const PREFERENCES_STORAGE_KEY = "routeSearchPreferences";
 const SESSION_STORAGE_KEY = "routeSearchSession";
 const MAX_RECENT_LOCATIONS = 10;
 
-const VALID_SORT_BY = new Set<SearchSortBy>(["best", "transfers", "walk"]);
+const VALID_SORT_BY = new Set<SearchSortBy>([
+  "best",
+  "fastest",
+  "transfers",
+  "walk",
+]);
 const VALID_WALK_CAPS = new Set<WalkCap>([300, 500, 800]);
 const VALID_LEAVE_MODES = new Set(["now", "leave", "arrive", "last"]);
+
+export interface SavedPlaces {
+  home: Address | null;
+  work: Address | null;
+  starred: Address[];
+}
 
 interface StoredSearchPreferences {
   sortBy: SearchSortBy;
@@ -42,6 +54,13 @@ const isValidAddress = (item: unknown): item is Address => {
     Number.isFinite(addr.location.lng)
   );
 };
+
+const sanitizeAddress = (addr: Address): Address => ({
+  label: addr.label.trim(),
+  ...(addr.subtitle?.trim() ? { subtitle: addr.subtitle.trim() } : {}),
+  location: { lat: addr.location.lat, lng: addr.location.lng },
+  ...(addr.isCurrentLocation ? { isCurrentLocation: true } : {}),
+});
 
 const isValidLeaveTime = (item: unknown): item is LeaveTime => {
   if (!item || typeof item !== "object") return false;
@@ -67,25 +86,10 @@ const loadSession = (): Partial<SearchContextState> => {
     if (!parsed || typeof parsed !== "object") return {};
 
     const start = isValidAddress(parsed.locations?.start)
-      ? {
-          label: parsed.locations.start.label,
-          location: {
-            lat: parsed.locations.start.location.lat,
-            lng: parsed.locations.start.location.lng,
-          },
-          ...(parsed.locations.start.isCurrentLocation
-            ? { isCurrentLocation: true }
-            : {}),
-        }
+      ? sanitizeAddress(parsed.locations.start)
       : null;
     const end = isValidAddress(parsed.locations?.end)
-      ? {
-          label: parsed.locations.end.label,
-          location: {
-            lat: parsed.locations.end.location.lat,
-            lng: parsed.locations.end.location.lng,
-          },
-        }
+      ? sanitizeAddress(parsed.locations.end)
       : null;
 
     const savedLeave: LeaveTime = isValidLeaveTime(parsed.leaveTime)
@@ -185,10 +189,7 @@ const loadRecentLocations = (): Address[] => {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter(isValidAddress)
-      .map((item) => ({
-        label: item.label,
-        location: { lat: item.location.lat, lng: item.location.lng },
-      }))
+      .map((item) => sanitizeAddress({ ...item, isCurrentLocation: false }))
       .slice(0, MAX_RECENT_LOCATIONS);
   } catch {
     return [];
@@ -198,6 +199,42 @@ const loadRecentLocations = (): Address[] => {
 const saveRecentLocations = (items: Address[]) => {
   try {
     localStorage.setItem(RECENT_LOCATIONS_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+};
+
+const loadSavedPlaces = (): SavedPlaces => {
+  try {
+    const raw = localStorage.getItem(SAVED_PLACES_STORAGE_KEY);
+    if (!raw) return { home: null, work: null, starred: [] };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") {
+      return { home: null, work: null, starred: [] };
+    }
+    const home = isValidAddress(parsed.home)
+      ? sanitizeAddress({ ...parsed.home, isCurrentLocation: false })
+      : null;
+    const work = isValidAddress(parsed.work)
+      ? sanitizeAddress({ ...parsed.work, isCurrentLocation: false })
+      : null;
+    const starred = Array.isArray(parsed.starred)
+      ? parsed.starred
+          .filter(isValidAddress)
+          .map((item: Address) =>
+            sanitizeAddress({ ...item, isCurrentLocation: false })
+          )
+          .slice(0, 20)
+      : [];
+    return { home, work, starred };
+  } catch {
+    return { home: null, work: null, starred: [] };
+  }
+};
+
+const saveSavedPlaces = (places: SavedPlaces) => {
+  try {
+    localStorage.setItem(SAVED_PLACES_STORAGE_KEY, JSON.stringify(places));
   } catch {
     // Ignore storage quota or private-mode errors
   }
@@ -224,6 +261,9 @@ interface SearchContextValue extends SearchContextState {
   recentLocations: Address[];
   addRecentLocation: (addr: Address) => void;
   removeRecentLocation: (addr: Address) => void;
+  savedPlaces: SavedPlaces;
+  setSavedPlace: (slot: "home" | "work", addr: Address | null) => void;
+  toggleStarredPlace: (addr: Address) => void;
   setState: React.Dispatch<React.SetStateAction<SearchContextState>>;
 }
 
@@ -241,6 +281,9 @@ export const SearchContextProvider = ({
   }));
   const [recentLocations, setRecentLocations] = useState<Address[]>(() =>
     loadRecentLocations()
+  );
+  const [savedPlaces, setSavedPlaces] = useState<SavedPlaces>(() =>
+    loadSavedPlaces()
   );
 
   useEffect(() => {
@@ -260,10 +303,7 @@ export const SearchContextProvider = ({
 
   const addRecentLocation = useCallback((addr: Address) => {
     if (!addr || addr.isCurrentLocation || !addr.label.trim()) return;
-    const clean: Address = {
-      label: addr.label.trim(),
-      location: { lat: addr.location.lat, lng: addr.location.lng },
-    };
+    const clean = sanitizeAddress({ ...addr, isCurrentLocation: false });
     setRecentLocations((prev) => {
       const next = [
         clean,
@@ -282,15 +322,54 @@ export const SearchContextProvider = ({
     });
   }, []);
 
+  const setSavedPlace = useCallback(
+    (slot: "home" | "work", addr: Address | null) => {
+      const clean = addr
+        ? sanitizeAddress({ ...addr, isCurrentLocation: false })
+        : null;
+      setSavedPlaces((prev) => {
+        const next: SavedPlaces = { ...prev, [slot]: clean };
+        saveSavedPlaces(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const toggleStarredPlace = useCallback((addr: Address) => {
+    if (!addr || addr.isCurrentLocation || !addr.label.trim()) return;
+    const clean = sanitizeAddress({ ...addr, isCurrentLocation: false });
+    setSavedPlaces((prev) => {
+      const exists = prev.starred.some((item) => isSameLocation(item, clean));
+      const starred = exists
+        ? prev.starred.filter((item) => !isSameLocation(item, clean))
+        : [clean, ...prev.starred].slice(0, 20);
+      const next: SavedPlaces = { ...prev, starred };
+      saveSavedPlaces(next);
+      return next;
+    });
+  }, []);
+
   const contextValue: SearchContextValue = useMemo(
     () => ({
       ...state,
       recentLocations,
       addRecentLocation,
       removeRecentLocation,
+      savedPlaces,
+      setSavedPlace,
+      toggleStarredPlace,
       setState,
     }),
-    [state, recentLocations, addRecentLocation, removeRecentLocation]
+    [
+      state,
+      recentLocations,
+      addRecentLocation,
+      removeRecentLocation,
+      savedPlaces,
+      setSavedPlace,
+      toggleStarredPlace,
+    ]
   );
 
   return (

@@ -39,6 +39,11 @@ import useLanguage from "../hooks/useTranslation";
 import useOnline from "../hooks/useOnline";
 import { setSeoHeader, vibrate } from "../utils";
 import { isHoliday, isRouteAvaliable } from "../timetable";
+import type { Location } from "hk-bus-eta";
+import {
+  reverseGeocode,
+  type ReverseGeocodeResult,
+} from "../components/route-search/geocoder";
 import AddressInput, { Address } from "../components/route-search/AddressInput";
 import SearchMap from "../components/map/maplibre/SearchMap";
 import SearchResultList from "../components/route-search/SearchResultList";
@@ -100,8 +105,56 @@ const RouteSearch = () => {
     recentLocations,
     addRecentLocation,
     removeRecentLocation,
+    savedPlaces,
+    setSavedPlace,
+    toggleStarredPlace,
     setState,
   } = useContext(SearchContext);
+
+  const [mapPickTarget, setMapPickTarget] = useState<
+    "start" | "end" | "home" | "work" | null
+  >(null);
+  const [mapPickCenter, setMapPickCenter] = useState<Location | null>(null);
+  const [mapPickResolved, setMapPickResolved] =
+    useState<ReverseGeocodeResult | null>(null);
+  const [mapPickLoading, setMapPickLoading] = useState(false);
+
+  useEffect(() => {
+    if (!mapPickTarget || !mapPickCenter) {
+      setMapPickResolved(null);
+      setMapPickLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setMapPickLoading(true);
+    const timer = window.setTimeout(() => {
+      reverseGeocode(mapPickCenter, language, { signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setMapPickResolved(res);
+          setMapPickLoading(false);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setMapPickLoading(false);
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [mapPickTarget, mapPickCenter, language]);
+
+  const mtrStopIds = useMemo(() => {
+    const ids = new Set<string>();
+    Object.values(routeList).forEach((route) => {
+      if (Array.isArray(route.co) && route.co.includes("mtr")) {
+        Object.values(route.stops ?? {}).forEach((arr) => {
+          if (Array.isArray(arr)) arr.forEach((id) => ids.add(id));
+        });
+      }
+    });
+    return ids;
+  }, [routeList]);
 
   const [sheetSnap, setSheetSnap] = useState<SheetSnap>(() =>
     locations.end ? "default" : "minimized"
@@ -148,20 +201,26 @@ const RouteSearch = () => {
     });
   }, [language, t, AppTitle]);
 
+  const isEndCurrentLocation = useMemo(() => {
+    if (!locations.end) return false;
+    return Boolean(locations.end.isCurrentLocation);
+  }, [locations.end]);
+
   const startLocation = useMemo(
     () => (locations.start ? locations.start.location : geolocation.current),
     [locations.start, geolocation]
   );
 
   const isStartCurrentLocation = useMemo(() => {
-    if (!locations.start || locations.start.isCurrentLocation) return true;
+    if (locations.start?.isCurrentLocation) return true;
+    if (!locations.start) return !isEndCurrentLocation;
     if (geoPermission !== "granted") return false;
     const g = geolocation.current;
     return (
       Math.abs(locations.start.location.lat - g.lat) < 0.0001 &&
       Math.abs(locations.start.location.lng - g.lng) < 0.0001
     );
-  }, [locations.start, geolocation, geoPermission]);
+  }, [locations.start, geolocation, geoPermission, isEndCurrentLocation]);
 
   const leaveDate = useMemo(() => getLeaveDate(leaveTime), [leaveTime]);
   const isFutureDeparture = leaveTime.mode !== "now";
@@ -784,46 +843,108 @@ const RouteSearch = () => {
 
   const handleStartChange = useCallback(
     (address: Address | null) => {
-      if (address) addRecentLocation(address);
-      setState((prev) => ({
-        ...prev,
-        locations: { ...prev.locations, start: address },
-        leaveTime:
-          prev.leaveTime.mode === "now"
-            ? getDefaultLeaveTime()
-            : prev.leaveTime,
-        status: prev.locations.end ? "searching" : "idle",
-        phase: prev.locations.end ? "direct" : null,
-        results: [],
-        selectedId: null,
-        view: "list",
-        stopOverrides: {},
-      }));
+      if (address && !address.isCurrentLocation) addRecentLocation(address);
+      setState((prev) => {
+        const endIsGps = Boolean(prev.locations.end?.isCurrentLocation);
+        if (address?.isCurrentLocation && endIsGps) return prev;
+        const canSearch = Boolean(
+          prev.locations.end && (address || !endIsGps)
+        );
+        return {
+          ...prev,
+          locations: { ...prev.locations, start: address },
+          leaveTime:
+            prev.leaveTime.mode === "now"
+              ? getDefaultLeaveTime()
+              : prev.leaveTime,
+          status: canSearch ? "searching" : "idle",
+          phase: canSearch ? "direct" : null,
+          results: [],
+          selectedId: null,
+          view: "list",
+          stopOverrides: {},
+        };
+      });
     },
     [setState, addRecentLocation]
   );
 
   const handleEndChange = useCallback(
     (address: Address | null) => {
-      if (address) addRecentLocation(address);
+      if (address && !address.isCurrentLocation) addRecentLocation(address);
       setSheetSnap(address ? "default" : "minimized");
-      setState((prev) => ({
-        ...prev,
-        locations: { ...prev.locations, end: address },
-        leaveTime:
-          prev.leaveTime.mode === "now"
-            ? getDefaultLeaveTime()
-            : prev.leaveTime,
-        status: address ? "searching" : "idle",
-        phase: address ? "direct" : null,
-        results: [],
-        selectedId: null,
-        view: "list",
-        stopOverrides: {},
-      }));
+      setState((prev) => {
+        const startIsGps =
+          prev.locations.start?.isCurrentLocation || !prev.locations.start;
+        if (address?.isCurrentLocation && startIsGps) {
+          // Allow picking Your location as destination by clearing implicit/explicit GPS start
+          return {
+            ...prev,
+            locations: { start: null, end: address },
+            leaveTime:
+              prev.leaveTime.mode === "now"
+                ? getDefaultLeaveTime()
+                : prev.leaveTime,
+            status: "idle",
+            phase: null,
+            results: [],
+            selectedId: null,
+            view: "list",
+            stopOverrides: {},
+          };
+        }
+        return {
+          ...prev,
+          locations: { ...prev.locations, end: address },
+          leaveTime:
+            prev.leaveTime.mode === "now"
+              ? getDefaultLeaveTime()
+              : prev.leaveTime,
+          status: address ? "searching" : "idle",
+          phase: address ? "direct" : null,
+          results: [],
+          selectedId: null,
+          view: "list",
+          stopOverrides: {},
+        };
+      });
     },
     [setState, addRecentLocation]
   );
+
+  const handleConfirmMapPick = useCallback(() => {
+    if (!mapPickTarget || !mapPickCenter) {
+      setMapPickTarget(null);
+      return;
+    }
+    vibrate(vibrateDuration);
+    const label =
+      mapPickResolved?.title ||
+      `${mapPickCenter.lat.toFixed(5)}, ${mapPickCenter.lng.toFixed(5)}`;
+    const subtitle = mapPickResolved?.subtitle || undefined;
+    const picked: Address = {
+      label,
+      ...(subtitle ? { subtitle } : {}),
+      location: { lat: mapPickCenter.lat, lng: mapPickCenter.lng },
+    };
+    if (mapPickTarget === "start") {
+      handleStartChange(picked);
+    } else if (mapPickTarget === "end") {
+      handleEndChange(picked);
+    } else if (mapPickTarget === "home" || mapPickTarget === "work") {
+      setSavedPlace(mapPickTarget, picked);
+    }
+    setMapPickTarget(null);
+    setMapPickCenter(null);
+  }, [
+    mapPickTarget,
+    mapPickCenter,
+    mapPickResolved,
+    vibrateDuration,
+    handleStartChange,
+    handleEndChange,
+    setSavedPlace,
+  ]);
 
   const handleReverseClick = useCallback(() => {
     vibrate(vibrateDuration);
@@ -1376,11 +1497,27 @@ const RouteSearch = () => {
         <Box sx={inputsColSx}>
           <AddressInput
             value={locations.start}
-            placeholder={t("你的位置")}
+            placeholder={
+              isEndCurrentLocation ? t("輸入起點") : t("你的位置")
+            }
             onChange={handleStartChange}
             stopList={stopList}
             recentLocations={recentLocations}
             onRemoveRecent={removeRecentLocation}
+            savedHome={savedPlaces.home}
+            savedWork={savedPlaces.work}
+            starredPlaces={savedPlaces.starred}
+            onRequestSetSaved={energyMode ? undefined : setMapPickTarget}
+            onClearSaved={(slot) => setSavedPlace(slot, null)}
+            onToggleStarred={toggleStarredPlace}
+            onPickOnMap={
+              energyMode ? undefined : () => setMapPickTarget("start")
+            }
+            userLocation={geolocation.current}
+            hasGeoFix={geoPermission === "granted"}
+            isOtherCurrentLocation={isEndCurrentLocation}
+            otherRole="end"
+            mtrStopIds={mtrStopIds}
           />
           <AddressInput
             value={locations.end}
@@ -1389,6 +1526,18 @@ const RouteSearch = () => {
             stopList={stopList}
             recentLocations={recentLocations}
             onRemoveRecent={removeRecentLocation}
+            savedHome={savedPlaces.home}
+            savedWork={savedPlaces.work}
+            starredPlaces={savedPlaces.starred}
+            onRequestSetSaved={energyMode ? undefined : setMapPickTarget}
+            onClearSaved={(slot) => setSavedPlace(slot, null)}
+            onToggleStarred={toggleStarredPlace}
+            onPickOnMap={energyMode ? undefined : () => setMapPickTarget("end")}
+            userLocation={geolocation.current}
+            hasGeoFix={geoPermission === "granted"}
+            isOtherCurrentLocation={isStartCurrentLocation}
+            otherRole="start"
+            mtrStopIds={mtrStopIds}
           />
         </Box>
         <IconButton
@@ -1410,26 +1559,192 @@ const RouteSearch = () => {
           <Box sx={fullMapSx}>
             <SearchMap
               itinerary={
-                locations.end && resultsReady ? selectedItinerary : null
+                !mapPickTarget && locations.end && resultsReady
+                  ? selectedItinerary
+                  : null
               }
               start={startLocation}
               end={locations.end ? locations.end.location : null}
               stopOverrides={stopOverrides}
               onStopClick={handleStopClick}
-              bottomInset={getSheetHeightPx(sheetSnap, 78, 0.6, 0.94)}
+              pickMode={Boolean(mapPickTarget)}
+              onCenterChange={setMapPickCenter}
+              bottomInset={
+                mapPickTarget
+                  ? 136
+                  : getSheetHeightPx(sheetSnap, 78, 0.6, 0.94)
+              }
             />
           </Box>
-          <DraggableSheet
-            minimizedPx={78}
-            defaultRatio={0.6}
-            expandedRatio={0.94}
-            snap={sheetSnap}
-            onSnapChange={setSheetSnap}
-            header={listHeader}
-            headerTouchAction="pan-x"
-          >
-            {listBody}
-          </DraggableSheet>
+          {mapPickTarget ? (
+            <>
+              <Box
+                aria-hidden="true"
+                sx={{
+                  position: "absolute",
+                  top: "calc(50% - 68px)",
+                  left: "50%",
+                  transform: "translate(-50%, -100%)",
+                  pointerEvents: "none",
+                  zIndex: 9,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                }}
+              >
+                <PlaceIcon
+                  sx={{
+                    fontSize: 44,
+                    color:
+                      mapPickTarget === "start" || mapPickTarget === "home"
+                        ? "#1a73e8"
+                        : "#ea4335",
+                    filter: "drop-shadow(0 3px 5px rgba(0,0,0,0.35))",
+                  }}
+                />
+                <Box
+                  sx={{
+                    width: 10,
+                    height: 4,
+                    borderRadius: "50%",
+                    backgroundColor: "rgba(0,0,0,0.35)",
+                    mt: "-4px",
+                  }}
+                />
+              </Box>
+              <Paper
+                elevation={6}
+                sx={{
+                  position: "absolute",
+                  left: 12,
+                  right: 12,
+                  bottom: 12,
+                  zIndex: 10,
+                  borderRadius: "14px",
+                  p: 1.75,
+                  backgroundColor: (theme) =>
+                    theme.palette.mode === "dark" ? "#1e1e1e" : "#ffffff",
+                  border: (theme) =>
+                    theme.palette.mode === "dark"
+                      ? "1px solid rgba(255,255,255,0.12)"
+                      : "1px solid rgba(0,0,0,0.08)",
+                }}
+              >
+                <Typography
+                  sx={{
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    color: "text.secondary",
+                    mb: 0.5,
+                  }}
+                >
+                  {t(
+                    mapPickTarget === "start"
+                      ? "選擇起點"
+                      : mapPickTarget === "end"
+                        ? "選擇目的地"
+                        : mapPickTarget === "home"
+                          ? "設定住家位置"
+                          : "設定公司位置"
+                  )}
+                </Typography>
+                <Box
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 1,
+                    minHeight: 36,
+                    mb: 1.25,
+                  }}
+                >
+                  {mapPickLoading ? (
+                    <>
+                      <CircularProgress size={16} thickness={5} />
+                      <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>
+                        {t("正在查詢地址")}
+                      </Typography>
+                    </>
+                  ) : (
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography
+                        sx={{
+                          fontSize: "0.95rem",
+                          fontWeight: 600,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {mapPickResolved?.title ?? t("拖曳地圖以定位")}
+                      </Typography>
+                      {mapPickResolved?.subtitle && (
+                        <Typography
+                          sx={{
+                            fontSize: "0.78rem",
+                            color: "text.secondary",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {mapPickResolved.subtitle}
+                        </Typography>
+                      )}
+                    </Box>
+                  )}
+                </Box>
+                <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    onClick={() => {
+                      setMapPickTarget(null);
+                      setMapPickCenter(null);
+                    }}
+                    sx={{
+                      textTransform: "none",
+                      borderRadius: "8px",
+                      color: "text.primary",
+                      borderColor: (theme) =>
+                        theme.palette.mode === "dark"
+                          ? "rgba(255,255,255,0.2)"
+                          : "rgba(0,0,0,0.2)",
+                    }}
+                  >
+                    {t("取消")}
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="contained"
+                    disabled={!mapPickCenter}
+                    onClick={handleConfirmMapPick}
+                    sx={{
+                      textTransform: "none",
+                      borderRadius: "8px",
+                      fontWeight: 700,
+                      backgroundColor: "#fedb00",
+                      color: "#111111",
+                      "&:hover": { backgroundColor: "#e5c600" },
+                    }}
+                  >
+                    {t("確定")}
+                  </Button>
+                </Box>
+              </Paper>
+            </>
+          ) : (
+            <DraggableSheet
+              minimizedPx={78}
+              defaultRatio={0.6}
+              expandedRatio={0.94}
+              snap={sheetSnap}
+              onSnapChange={setSheetSnap}
+              header={listHeader}
+              headerTouchAction="pan-x"
+            >
+              {listBody}
+            </DraggableSheet>
+          )}
         </Box>
       )}
     </Paper>
