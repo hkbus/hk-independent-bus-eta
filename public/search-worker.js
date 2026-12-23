@@ -956,9 +956,350 @@ onmessage = (e) => {
     }
   }
 
+  // 5) Phase 4: Rail-only 3- and 4-transfer routes (4–5 legs: MTR, Light Rail,
+  // or MTR+Light Rail). The entire rail network is tiny (~52 routes, ~180 stops),
+  // so a bounded best-first search finds real multi-interchange rail trips like
+  // LR -> TML -> EAL -> KTL -> TKL in a few milliseconds.
+  let railResults = [];
+  const transfer2BestMin =
+    transfer2Results.length > 0 ? transfer2Results[0].estTotalMin : Infinity;
+  const bestSoFar = Math.min(directBestMin, transferBestMin, transfer2BestMin);
+  const hasAnyBaseline =
+    directResults.length > 0 ||
+    transferResults.length > 0 ||
+    transfer2Results.length > 0;
+  const shouldRunRailPhase =
+    !(directResults.length > 0 && directBestMin <= 18) &&
+    !(transferResults.length >= 2 && transferBestMin <= 20);
+
+  if (shouldRunRailPhase) {
+    const isRailCo = (co) => co === "mtr" || co === "lightRail";
+    const railLineKey = (routeId, routeObj) =>
+      String(routeObj?.route || routeId.split("+")[0] || "")
+        .replace(/\*+$/, "")
+        .toUpperCase();
+
+    const railRouteIds = Object.keys(routeStopsCache).filter((rid) =>
+      isRailCo(routeStopsCache[rid].co)
+    );
+    const railStopSet = new Set();
+    const stopToRailRoutes = new Map();
+    const railLineByRoute = new Map();
+
+    for (let i = 0; i < railRouteIds.length; i++) {
+      const rid = railRouteIds[i];
+      const { stops } = routeStopsCache[rid];
+      railLineByRoute.set(rid, railLineKey(rid, routeList[rid]));
+      for (let idx = 0; idx < stops.length; idx++) {
+        const sid = stops[idx];
+        if (!stopList[sid]?.location) continue;
+        railStopSet.add(sid);
+        let list = stopToRailRoutes.get(sid);
+        if (!list) {
+          list = [];
+          stopToRailRoutes.set(sid, list);
+        }
+        list.push({ routeId: rid, idx });
+      }
+    }
+
+    const railStopIds = Array.from(railStopSet);
+    // Precompute walkable rail->rail transfers (same stop + stops within maxXferWalk),
+    // keeping only the closest boarding index per target routeId.
+    const railTransfersByStop = new Map();
+    for (let i = 0; i < railStopIds.length; i++) {
+      const sidA = railStopIds[i];
+      const locA = stopList[sidA].location;
+      const bestByRoute = new Map();
+      for (let j = 0; j < railStopIds.length; j++) {
+        const sidB = railStopIds[j];
+        let dist = 0;
+        if (sidA !== sidB) {
+          const dSq = flatDistSq(locA, stopList[sidB].location);
+          if (dSq > maxXferWalkSq) continue;
+          dist = Math.sqrt(dSq);
+        }
+        const entries = stopToRailRoutes.get(sidB);
+        if (!entries) continue;
+        for (let k = 0; k < entries.length; k++) {
+          const rid = entries[k].routeId;
+          const prev = bestByRoute.get(rid);
+          if (!prev || dist < prev.dist) {
+            bestByRoute.set(rid, {
+              routeId: rid,
+              onIdx: entries[k].idx,
+              dist,
+              line: railLineByRoute.get(rid),
+              co: routeStopsCache[rid].co,
+            });
+          }
+        }
+      }
+      if (bestByRoute.size > 0) {
+        railTransfersByStop.set(sidA, Array.from(bestByRoute.values()));
+      }
+    }
+
+    const maxAllowedRailMin = hasAnyBaseline ? bestSoFar + 30 : Infinity;
+    const endRailMap = new Map();
+    for (let i = 0; i < endRouteIds.length; i++) {
+      const rid = endRouteIds[i];
+      if (!isRailCo(routeStopsCache[rid]?.co)) continue;
+      endRailMap.set(rid, endRouteMap[rid].options);
+    }
+
+    // Only expand if end is actually reachable by rail
+    if (endRailMap.size > 0) {
+      const startRailIds = startRouteIds.filter((rid) =>
+        isRailCo(routeStopsCache[rid]?.co)
+      );
+
+      // Admissible A* lower bound (minutes) using MTR express cruise speed
+      const heuristicCache = new Map();
+      const heuristicMin = (sid) => {
+        let h = heuristicCache.get(sid);
+        if (h === undefined) {
+          const loc = stopList[sid]?.location;
+          h = loc ? getDistance(loc, end) / 1300 : 0;
+          heuristicCache.set(sid, h);
+        }
+        return h;
+      };
+
+      // Tiny binary min-heap on state.f (= cost + heuristic)
+      const heap = [];
+      const heapPush = (node) => {
+        heap.push(node);
+        let idx = heap.length - 1;
+        while (idx > 0) {
+          const parent = (idx - 1) >> 1;
+          if (heap[parent].f <= heap[idx].f) break;
+          const tmp = heap[parent];
+          heap[parent] = heap[idx];
+          heap[idx] = tmp;
+          idx = parent;
+        }
+      };
+      const heapPop = () => {
+        const top = heap[0];
+        const last = heap.pop();
+        if (heap.length > 0) {
+          heap[0] = last;
+          let idx = 0;
+          const len = heap.length;
+          while (true) {
+            const left = idx * 2 + 1;
+            const right = left + 1;
+            let smallest = idx;
+            if (left < len && heap[left].f < heap[smallest].f) {
+              smallest = left;
+            }
+            if (right < len && heap[right].f < heap[smallest].f) {
+              smallest = right;
+            }
+            if (smallest === idx) break;
+            const tmp = heap[idx];
+            heap[idx] = heap[smallest];
+            heap[smallest] = tmp;
+            idx = smallest;
+          }
+        }
+        return top;
+      };
+
+      // Label-setting budget checked on pop so overlapping Light Rail routes
+      // (507/610/614/615/614P/615P) cannot starve MTR interchanges.
+      const poppedPerStop = new Map();
+      const canPopState = (sid, legCount, isLr) => {
+        const key = isLr ? `${sid}|lr|${legCount}` : `${sid}|mtr|${legCount}`;
+        const count = poppedPerStop.get(key) || 0;
+        const limit = isLr ? 2 : 4;
+        if (count >= limit) return false;
+        poppedPerStop.set(key, count + 1);
+        return true;
+      };
+      const bestPushed = new Map();
+      const shouldPushState = (sid, cost, legCount, isLr) => {
+        const key = isLr ? `${sid}|lr|${legCount}` : `${sid}|mtr|${legCount}`;
+        const prev = bestPushed.get(key);
+        const slack = isLr ? 3 : 6;
+        if (prev === undefined || cost < prev) {
+          bestPushed.set(key, cost);
+          return true;
+        }
+        return cost <= prev + slack;
+      };
+
+      const bestRailChains = new Map();
+      const MAX_EXPANSIONS = 3500;
+      let expansions = 0;
+
+      // Seed states for leg 1 (boarding rail routes near start)
+      for (let i = 0; i < startRailIds.length; i++) {
+        const rid = startRailIds[i];
+        const { co, stops, cumMin } = routeStopsCache[rid];
+        const isLr = co === "lightRail";
+        const opts = startRouteMap[rid].options;
+        const line = railLineByRoute.get(rid);
+        const minStartIdx = opts.reduce((mn, o) => (o.idx < mn ? o.idx : mn), Infinity);
+        for (let off = minStartIdx + 1; off < stops.length; off++) {
+          const sid = stops[off];
+          if (!stopList[sid]?.location) continue;
+          // Only enqueue stops where at least one other rail line is reachable
+          const xfers = railTransfersByStop.get(sid);
+          if (!xfers || !xfers.some((x) => x.line !== line)) continue;
+          let bestOn = -1;
+          let bestCost = Infinity;
+          for (let k = 0; k < opts.length; k++) {
+            const o = opts[k];
+            if (o.idx < off) {
+              const c = o.dist / 75 + (cumMin[off] - cumMin[o.idx]);
+              if (c < bestCost) {
+                bestOn = o.idx;
+                bestCost = c;
+              }
+            }
+          }
+          if (bestOn === -1) continue;
+          const f = bestCost + heuristicMin(sid);
+          if (f > maxAllowedRailMin) continue;
+          if (!shouldPushState(sid, bestCost, 1, isLr)) continue;
+          heapPush({
+            sid,
+            co,
+            cost: bestCost,
+            f,
+            lrXfers: 0,
+            legs: [{ routeId: rid, on: bestOn, off }],
+            lines: [line],
+            stopsSeen: [stops[bestOn], sid],
+          });
+        }
+      }
+
+      while (heap.length > 0 && expansions < MAX_EXPANSIONS) {
+        const state = heapPop();
+        if (state.f > maxAllowedRailMin) break;
+        const legCount = state.legs.length;
+        if (legCount >= 5) continue;
+        if (!canPopState(state.sid, legCount, state.co === "lightRail")) {
+          continue;
+        }
+        expansions++;
+
+        const transfers = railTransfersByStop.get(state.sid);
+        if (!transfers) continue;
+        const stopHasMtr = transfers.some((x) => x.co === "mtr");
+
+        for (let t = 0; t < transfers.length; t++) {
+          const xfer = transfers[t];
+          if (state.lines.includes(xfer.line)) continue;
+          const isLrToLr = state.co === "lightRail" && xfer.co === "lightRail";
+          if (isLrToLr && (state.lrXfers >= 1 || stopHasMtr)) continue;
+          const nextRid = xfer.routeId;
+          const { stops: sNext, cumMin: cumNext } = routeStopsCache[nextRid];
+          const nextOn = xfer.onIdx;
+          if (nextOn >= sNext.length - 1) continue;
+
+          const xferMin = xfer.dist / 75 + 4;
+          const baseCost = state.cost + xferMin;
+          if (baseCost > maxAllowedRailMin) continue;
+
+          const endOpts = endRailMap.get(nextRid);
+          const nextLegCount = legCount + 1;
+
+          // If this route reaches the destination and has 4 or 5 legs, record it!
+          if (endOpts && nextLegCount >= 4) {
+            let bestOff = -1;
+            let bestEndCost = Infinity;
+            for (let k = 0; k < endOpts.length; k++) {
+              const o = endOpts[k];
+              if (o.idx > nextOn) {
+                const c = baseCost + (cumNext[o.idx] - cumNext[nextOn]) + o.dist / 75;
+                if (c < bestEndCost) {
+                  bestOff = o.idx;
+                  bestEndCost = c;
+                }
+              }
+            }
+            if (bestOff !== -1 && bestEndCost <= maxAllowedRailMin) {
+              const fullLegs = state.legs.concat([
+                { routeId: nextRid, on: nextOn, off: bestOff },
+              ]);
+              const chainKey = fullLegs
+                .map((l) => `${routeStopsCache[l.routeId].co}:${routeList[l.routeId].route || l.routeId.split("+")[0]}`)
+                .join(">");
+              const prev = bestRailChains.get(chainKey);
+              if (!prev || bestEndCost < prev.cost) {
+                bestRailChains.set(chainKey, { legs: fullLegs, cost: bestEndCost });
+              }
+            }
+          }
+
+          // Continue expanding up to leg 4 (so leg 5 can reach destination)
+          if (nextLegCount <= 4) {
+            const nextIsLr = xfer.co === "lightRail";
+            for (let off = nextOn + 1; off < sNext.length; off++) {
+              const nextSid = sNext[off];
+              if (!stopList[nextSid]?.location) continue;
+              if (state.stopsSeen.includes(nextSid)) continue;
+              const nextXfers = railTransfersByStop.get(nextSid);
+              if (!nextXfers || !nextXfers.some((x) => !state.lines.includes(x.line) && x.line !== xfer.line)) {
+                continue;
+              }
+              const nextCost = baseCost + (cumNext[off] - cumNext[nextOn]);
+              const nextF = nextCost + heuristicMin(nextSid);
+              if (nextF > maxAllowedRailMin) continue;
+              if (!shouldPushState(nextSid, nextCost, nextLegCount, nextIsLr)) continue;
+              heapPush({
+                sid: nextSid,
+                co: xfer.co,
+                cost: nextCost,
+                f: nextF,
+                lrXfers: state.lrXfers + (isLrToLr ? 1 : 0),
+                legs: state.legs.concat([{ routeId: nextRid, on: nextOn, off }]),
+                lines: state.lines.concat([xfer.line]),
+                stopsSeen: state.stopsSeen.concat([nextSid]),
+              });
+            }
+          }
+        }
+      }
+
+      const sortedRail = Array.from(bestRailChains.values())
+        .sort((a, b) => a.cost - b.cost)
+        .slice(0, 60);
+      const railCandidates = [];
+      for (let i = 0; i < sortedRail.length; i++) {
+        const it = buildItinerary(
+          routeList,
+          stopList,
+          start,
+          end,
+          sortedRail[i].legs,
+          isHoliday
+        );
+        if (!hasAnyBaseline || it.estTotalMin <= maxAllowedRailMin) {
+          railCandidates.push(it);
+        }
+      }
+      railResults = keepBestByKey(railCandidates, routeChainKey, 15);
+      if (railResults.length > 0) {
+        postMessage({
+          type: "result",
+          phase: "rail",
+          value: railResults,
+        });
+      }
+    }
+  }
+
   postMessage({
     type: "done",
     count:
-      directResults.length + transferResults.length + transfer2Results.length,
+      directResults.length +
+      transferResults.length +
+      transfer2Results.length +
+      railResults.length,
   });
 };
