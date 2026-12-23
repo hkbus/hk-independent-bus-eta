@@ -302,8 +302,6 @@ const resources = {
       輸入起點: "Enter start point",
       拖曳地圖以定位: "Pan map to position pin",
       正在查詢地址: "Looking up address…",
-      確定: "Confirm",
-      取消: "Cancel",
       巴士站: "Bus stop",
       港鐵站: "MTR station",
       使用目前位置: "Use current GPS location",
