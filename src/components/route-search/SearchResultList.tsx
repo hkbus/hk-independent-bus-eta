@@ -26,6 +26,11 @@ import {
   subscribeWalkCache,
 } from "./walkRouter";
 import {
+  getItineraryTotalFare,
+  getMtrFaresVersion,
+  subscribeMtrFares,
+} from "./mtrFares";
+import {
   LONG_WAIT_WARN_MIN,
   LeaveTimeMode,
   SearchItinerary,
@@ -330,6 +335,10 @@ const SearchResultList = ({
     subscribeWalkCache,
     getWalkCacheVersion
   );
+  const mtrFaresVersion = useSyncExternalStore(
+    subscribeMtrFares,
+    getMtrFaresVersion
+  );
 
   const { initialWalkMin, displayTotalMin } = useMemo(() => {
     void walkCacheVersion;
@@ -542,9 +551,10 @@ const SearchResultList = ({
   }, [isActive, isEstimatedSchedule, scheduleStartMs, scheduleEndMs, t]);
 
   const fareText = useMemo(() => {
+    void mtrFaresVersion;
     const items = group && group.length > 0 ? group : [itinerary];
     const fares = items
-      .map((item) => item.totalFare)
+      .map((item) => getItineraryTotalFare(item))
       .filter((f): f is number => f !== null && Number.isFinite(f));
     if (fares.length === 0) return "";
     const min = Math.min(...fares);
@@ -552,7 +562,7 @@ const SearchResultList = ({
     return min === max
       ? formatFare(min)
       : `${formatFare(min)}–${formatFare(max)}`;
-  }, [group, itinerary]);
+  }, [group, itinerary, mtrFaresVersion]);
 
   const transferLabel =
     itinerary.transfers === 0

@@ -69,6 +69,12 @@ import {
   getRoutedWalkStats,
 } from "../components/route-search/schedule";
 import {
+  getItineraryTotalFare,
+  getMtrFaresVersion,
+  preloadMtrFares,
+  subscribeMtrFares,
+} from "../components/route-search/mtrFares";
+import {
   DEFAULT_ENABLED_MODES,
   LeaveTime,
   SearchItinerary,
@@ -383,6 +389,13 @@ const RouteSearch = () => {
     subscribeWalkCache,
     getWalkCacheVersion
   );
+  const mtrFaresVersion = useSyncExternalStore(
+    subscribeMtrFares,
+    getMtrFaresVersion
+  );
+  useEffect(() => {
+    void preloadMtrFares();
+  }, []);
 
   const getItineraryWalkAdjustedTotalMin = useCallback(
     (it: SearchItinerary) => {
@@ -678,8 +691,9 @@ const RouteSearch = () => {
     };
 
     const getMinGroupFare = (g: (typeof groups)[number]): number | null => {
+      void mtrFaresVersion;
       const fares = g.items
-        .map((it) => it.totalFare)
+        .map((it) => getItineraryTotalFare(it))
         .filter((f): f is number => f !== null && Number.isFinite(f));
       return fares.length > 0 ? Math.min(...fares) : null;
     };
@@ -788,6 +802,7 @@ const RouteSearch = () => {
     getItineraryDepartMs,
     getItineraryWalkAdjustedTotalMin,
     walkCacheVersion,
+    mtrFaresVersion,
     isLiveDepartWindow,
     noEtaRouteKeys,
     missedItineraryIds,
@@ -1142,8 +1157,9 @@ const RouteSearch = () => {
   // Google Maps Detail screen
   if (view === "detail" && selectedItinerary && locations.end) {
     const groupItems = selectedGroup?.items ?? [selectedItinerary];
+    void mtrFaresVersion;
     const groupFares = groupItems
-      .map((item) => item.totalFare)
+      .map((item) => getItineraryTotalFare(item))
       .filter((f): f is number => f !== null && Number.isFinite(f));
     const fareText =
       groupFares.length === 0

@@ -1,4 +1,11 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router-dom";
 import {
@@ -54,6 +61,13 @@ import {
 } from "./types";
 import { getMtrJourneyPlannerUrl, preloadMtrStationIds } from "./mtrStationIds";
 import {
+  getDisplayLegFare,
+  getItineraryTotalFare,
+  getMtrFaresVersion,
+  preloadMtrFares,
+  subscribeMtrFares,
+} from "./mtrFares";
+import {
   WalkRouteResult,
   fetchWalkRoute,
   getCachedWalkRoute,
@@ -105,6 +119,10 @@ const SearchDetailSheet = ({
   const { openUrl } = useContext(AppContext);
   const { t } = useTranslation();
   const language = useLanguage();
+  const mtrFaresVersion = useSyncExternalStore(
+    subscribeMtrFares,
+    getMtrFaresVersion
+  );
   const [expandedLegs, setExpandedLegs] = useState<Record<string, boolean>>({});
   const [routedWalks, setRoutedWalks] = useState<
     Record<string, WalkRouteResult>
@@ -127,6 +145,7 @@ const SearchDetailSheet = ({
     );
     if (hasMtr) {
       void preloadMtrStationIds();
+      void preloadMtrFares();
     }
   }, [itinerary.id, itinerary.legs, baseTimestamp]);
 
@@ -503,7 +522,10 @@ const SearchDetailSheet = ({
     serviceDayMap,
   ]);
 
-  const fareText = formatFare(itinerary.totalFare);
+  const fareText = useMemo(() => {
+    void mtrFaresVersion;
+    return formatFare(getItineraryTotalFare(itinerary));
+  }, [itinerary, mtrFaresVersion]);
   const firstTime = legTimes[0]?.start ?? "";
   const lastTime = legTimes[legTimes.length - 1]?.end ?? "";
   const hasEstimatedTime = legTimes.some((lt) => lt.isEstimated);
@@ -919,18 +941,27 @@ const SearchDetailSheet = ({
                                     {t("往")}{" "}
                                     {formatDisplayName(altRoute.dest[language])}
                                   </Typography>
-                                  {altLeg.fare !== null && (
-                                    <Typography
-                                      component="span"
-                                      sx={{
-                                        ...metaSx,
-                                        fontWeight: 500,
-                                        fontVariantNumeric: "tabular-nums",
-                                      }}
-                                    >
-                                      {formatFare(altLeg.fare)}
-                                    </Typography>
-                                  )}
+                                  {(() => {
+                                    const altDisplayFare = getDisplayLegFare(
+                                      itinerary.legs,
+                                      idx,
+                                      altLeg
+                                    );
+                                    return (
+                                      altDisplayFare !== null && (
+                                        <Typography
+                                          component="span"
+                                          sx={{
+                                            ...metaSx,
+                                            fontWeight: 500,
+                                            fontVariantNumeric: "tabular-nums",
+                                          }}
+                                        >
+                                          {formatFare(altDisplayFare)}
+                                        </Typography>
+                                      )
+                                    );
+                                  })()}
                                 </Box>
                                 <Box sx={{ mt: 0.25 }}>
                                   <LegLiveEtas
@@ -1036,9 +1067,16 @@ const SearchDetailSheet = ({
                         </Box>
                         <Typography component="span" sx={metaSx}>
                           {companies.map((c) => t(c)).join("+")}
-                          {leg.fare !== null
-                            ? ` · ${formatFare(leg.fare)}`
-                            : ""}
+                          {(() => {
+                            const displayFare = getDisplayLegFare(
+                              itinerary.legs,
+                              idx,
+                              leg
+                            );
+                            return displayFare !== null
+                              ? ` · ${formatFare(displayFare)}`
+                              : "";
+                          })()}
                         </Typography>
                         <LegLiveEtas
                           legKey={leg.key}
