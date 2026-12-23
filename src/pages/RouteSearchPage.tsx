@@ -12,6 +12,10 @@ import {
   Button,
   ButtonBase,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   IconButton,
   LinearProgress,
   Link,
@@ -109,6 +113,9 @@ const RouteSearch = () => {
     setState,
   } = useContext(SearchContext);
 
+  const [savedPlaceDialogSlot, setSavedPlaceDialogSlot] = useState<
+    "home" | "work" | null
+  >(null);
   const [mapPickTarget, setMapPickTarget] = useState<
     "start" | "end" | "home" | "work" | null
   >(null);
@@ -1477,7 +1484,7 @@ const RouteSearch = () => {
             savedHome={savedPlaces.home}
             savedWork={savedPlaces.work}
             starredPlaces={savedPlaces.starred}
-            onRequestSetSaved={energyMode ? undefined : setMapPickTarget}
+            onRequestSetSaved={setSavedPlaceDialogSlot}
             onClearSaved={(slot) => setSavedPlace(slot, null)}
             onToggleStarred={toggleStarredPlace}
             onPickOnMap={
@@ -1499,7 +1506,7 @@ const RouteSearch = () => {
             savedHome={savedPlaces.home}
             savedWork={savedPlaces.work}
             starredPlaces={savedPlaces.starred}
-            onRequestSetSaved={energyMode ? undefined : setMapPickTarget}
+            onRequestSetSaved={setSavedPlaceDialogSlot}
             onClearSaved={(slot) => setSavedPlace(slot, null)}
             onToggleStarred={toggleStarredPlace}
             onPickOnMap={energyMode ? undefined : () => setMapPickTarget("end")}
@@ -1717,6 +1724,84 @@ const RouteSearch = () => {
           )}
         </Box>
       )}
+      <Dialog
+        open={Boolean(savedPlaceDialogSlot)}
+        onClose={() => setSavedPlaceDialogSlot(null)}
+        fullWidth
+        maxWidth="xs"
+        disableEnforceFocus
+        PaperProps={{
+          sx: {
+            borderRadius: "14px",
+            backgroundColor: (theme) =>
+              theme.palette.mode === "dark" ? "#1e1e1e" : "#ffffff",
+            backgroundImage: "none",
+          },
+        }}
+      >
+        <DialogTitle sx={{ fontSize: "1rem", fontWeight: 700, pb: 1 }}>
+          {t(
+            savedPlaceDialogSlot === "home" ? "設定住家位置" : "設定公司位置"
+          )}
+        </DialogTitle>
+        <DialogContent sx={{ overflow: "visible", pt: 1 }}>
+          {savedPlaceDialogSlot && (
+            <AddressInput
+              value={savedPlaces[savedPlaceDialogSlot]}
+              placeholder={t(
+                savedPlaceDialogSlot === "home" ? "住家" : "公司"
+              )}
+              onChange={(addr) => {
+                if (!savedPlaceDialogSlot) return;
+                if (addr) {
+                  setSavedPlace(savedPlaceDialogSlot, addr);
+                  setSavedPlaceDialogSlot(null);
+                } else {
+                  setSavedPlace(savedPlaceDialogSlot, null);
+                }
+              }}
+              stopList={stopList}
+              recentLocations={recentLocations}
+              starredPlaces={savedPlaces.starred}
+              onPickOnMap={
+                energyMode
+                  ? undefined
+                  : () => {
+                      const slot = savedPlaceDialogSlot;
+                      setSavedPlaceDialogSlot(null);
+                      setMapPickTarget(slot);
+                    }
+              }
+              userLocation={geolocation.current}
+              hasGeoFix={geoPermission === "granted"}
+              hideCurrentLocation
+              mtrStopIds={mtrStopIds}
+            />
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 2.5, pb: 2 }}>
+          {savedPlaceDialogSlot && savedPlaces[savedPlaceDialogSlot] && (
+            <Button
+              size="small"
+              color="error"
+              onClick={() => {
+                setSavedPlace(savedPlaceDialogSlot, null);
+                setSavedPlaceDialogSlot(null);
+              }}
+              sx={{ mr: "auto", textTransform: "none" }}
+            >
+              {t("移除已儲存地點")}
+            </Button>
+          )}
+          <Button
+            size="small"
+            onClick={() => setSavedPlaceDialogSlot(null)}
+            sx={{ textTransform: "none", color: "text.secondary" }}
+          >
+            {t("取消")}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Paper>
   );
 };

@@ -78,6 +78,7 @@ interface AddressInputProps {
   hasGeoFix?: boolean;
   isOtherCurrentLocation?: boolean;
   otherRole?: "start" | "end";
+  hideCurrentLocation?: boolean;
   mtrStopIds?: Set<string>;
 }
 
@@ -133,6 +134,7 @@ const AddressInput = ({
   hasGeoFix = false,
   isOtherCurrentLocation = false,
   otherRole = "start",
+  hideCurrentLocation = false,
   mtrStopIds,
 }: AddressInputProps) => {
   const { t } = useTranslation();
@@ -267,7 +269,7 @@ const AddressInput = ({
     const trimmed = inputValue.trim();
 
     const quickActions: AddressOption[] = [];
-    if (userLocation) {
+    if (userLocation && !hideCurrentLocation) {
       quickActions.push({
         label: t("你的位置"),
         subtitle: isOtherCurrentLocation
@@ -378,6 +380,7 @@ const AddressInput = ({
 
     // Include matching quick actions if user types relevant words
     const showCurrentForQuery =
+      !hideCurrentLocation &&
       userLocation &&
       (t("你的位置").toLowerCase().includes(lower) ||
         "your location".includes(lower) ||
@@ -533,6 +536,7 @@ const AddressInput = ({
     userLocation,
     isOtherCurrentLocation,
     otherRole,
+    hideCurrentLocation,
     onPickOnMap,
     onRequestSetSaved,
     savedHome,
@@ -872,7 +876,7 @@ const AddressInput = ({
       }),
       indicatorSeparator: () => ({ display: "none" }),
       dropdownIndicator: () => ({ display: "none" }),
-      menuPortal: (base) => ({ ...base, zIndex: 1300 }),
+      menuPortal: (base) => ({ ...base, zIndex: 1500 }),
       menu: (base) => ({
         ...base,
         backgroundColor: isDark ? "#1a1a1a" : "#ffffff",
