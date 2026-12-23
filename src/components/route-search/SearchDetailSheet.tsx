@@ -49,7 +49,6 @@ import {
   getRouteStopsForCompany,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
-  isRailCompany,
   isSameNightWindow,
   shouldUseExactEtaFormat,
 } from "./types";
@@ -390,13 +389,11 @@ const SearchDetailSheet = ({
       const loadedLists = candidates
         .map((c) => legEtaLists[c.key])
         .filter((arr): arr is number[] => Array.isArray(arr));
-      const allLoaded = loadedLists.length === candidates.length;
       const allLiveMs = loadedLists.flat();
       const catchableMs = allLiveMs.filter((ms) => ms >= rawStartMs);
       const hasCatchable = catchableMs.length > 0;
       const latestLiveMs =
         allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
-      const hasShortLookaheadRail = candidates.some((c) => isRailCompany(c.co));
 
       let scheduledBoardMs: number | null = null;
       let scheduledIsTerminus = false;
@@ -442,13 +439,10 @@ const SearchDetailSheet = ({
         }
       }
 
-      const missedConnection =
-        allLoaded &&
-        latestLiveMs !== null &&
-        !hasCatchable &&
-        scheduledBoardMs === null &&
-        !hasShortLookaheadRail;
-      const lastMissedEtaMs = missedConnection ? latestLiveMs : null;
+      // Never infer "last bus/train passed" solely from the last returned live ETA
+      // without an explicit indication from the operator API.
+      const missedConnection = false;
+      const lastMissedEtaMs: number | null = null;
 
       const isScheduled = !hasCatchable && scheduledBoardMs !== null;
       const isEstScheduled = isScheduled && !scheduledIsTerminus;
@@ -932,7 +926,6 @@ const SearchDetailSheet = ({
                                   <LegLiveEtas
                                     legKey={altLeg.key}
                                     routeId={altLeg.routeId}
-                                    co={altLeg.co}
                                     seq={altOnSeq}
                                     leaveTimeMode={leaveTimeMode}
                                     targetDepartMs={times.rawStartMs}
@@ -1040,7 +1033,6 @@ const SearchDetailSheet = ({
                         <LegLiveEtas
                           legKey={leg.key}
                           routeId={leg.routeId}
-                          co={leg.co}
                           seq={onSeq}
                           leaveTimeMode={leaveTimeMode}
                           targetDepartMs={times.rawStartMs}
@@ -1199,7 +1191,6 @@ const TRANSFER_ETA_LEAD_MS = 10 * 60 * 1000;
 const LegLiveEtas = ({
   legKey,
   routeId,
-  co,
   seq,
   leaveTimeMode = "now",
   targetDepartMs,
@@ -1212,7 +1203,6 @@ const LegLiveEtas = ({
 }: {
   legKey: string;
   routeId: string;
-  co?: Company;
   seq: number;
   leaveTimeMode?: LeaveTimeMode;
   targetDepartMs?: number;
@@ -1328,24 +1318,9 @@ const LegLiveEtas = ({
       if (continuationMs !== null) {
         return renderScheduledLine();
       }
-      // MTR / Light Rail live APIs only look ~10-15 min ahead; never treat
-      // their last returned ETA as the last train of the day.
-      if (co && isRailCompany(co)) {
-        return null;
-      }
-      return (
-        <Typography
-          component={inline ? "span" : "div"}
-          sx={{
-            fontSize: "0.75rem",
-            color: (theme) =>
-              theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
-          {t("最後即時預報")} {formatClockTime(new Date(lastEtaMs))}
-        </Typography>
-      );
+      // Never infer "last bus/train" purely from the last returned live ETA
+      // without an explicit indication from the operator API.
+      return null;
     }
 
     const remark =

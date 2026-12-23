@@ -40,7 +40,6 @@ import {
   isEffectiveNowMode,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
-  isRailCompany,
   isSameNightWindow,
   shouldUseExactEtaFormat,
 } from "./types";
@@ -627,7 +626,6 @@ const SearchResultList = ({
         allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
       const alts = legOptions?.[currentLegIdx];
       const cands = alts && alts.length > 0 ? alts : [leg];
-      const hasShortLookaheadRail = cands.some((c) => isRailCompany(c.co));
 
       let scheduledBoardMs: number | null = null;
       let scheduledIsTerminus = false;
@@ -673,20 +671,9 @@ const SearchResultList = ({
         }
       }
 
-      if (
-        !missed &&
-        allLoaded &&
-        latestLiveMs !== null &&
-        catchableMs.length === 0 &&
-        scheduledBoardMs === null &&
-        !hasShortLookaheadRail
-      ) {
-        missed = {
-          legIdx: currentLegIdx,
-          labels: legChecks.map((b) => b.label),
-          lastEtaMs: latestLiveMs,
-        };
-      }
+      void allLoaded;
+      // Never infer "last bus/train passed" solely from the last returned live ETA
+      // without an explicit indication from the operator API.
 
       if (catchableMs.length > 0) {
         hasMatchedEta = true;
