@@ -639,9 +639,23 @@ const SearchDetailSheet = ({
                 );
               }
 
+              const prevLeg = itinerary.legs[idx - 1];
+              const nextLeg = itinerary.legs[idx + 1];
+              const isMtrToMtr =
+                prevLeg?.type === "transit" &&
+                nextLeg?.type === "transit" &&
+                prevLeg.co === "mtr" &&
+                nextLeg.co === "mtr";
+              const isCrossModeMtr =
+                prevLeg?.type === "transit" &&
+                nextLeg?.type === "transit" &&
+                (prevLeg.co === "mtr") !== (nextLeg.co === "mtr");
+              const isInStationTransfer =
+                !isCrossModeMtr &&
+                (isMtrToMtr ? leg.distanceMeters < 100 : displayMeters < 100);
               const title = isFirst
                 ? formatDisplayName(startLabel)
-                : leg.distanceMeters < 100
+                : isInStationTransfer
                   ? t("站內轉乘")
                   : t("步行至下一站");
 
