@@ -1927,7 +1927,10 @@ const rootSx: SxProps<Theme> = {
   height: "100%",
   overflow: "hidden",
   textAlign: "left",
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#0e0e0e" : "#ffffff"),
+  backgroundColor: (t) =>
+    t.palette.mode === "dark"
+      ? t.palette.background.default
+      : t.palette.background.paper,
 };
 
 const topInputChromeSx: SxProps<Theme> = {
