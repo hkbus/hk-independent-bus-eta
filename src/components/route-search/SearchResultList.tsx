@@ -16,6 +16,7 @@ import useOnline from "../../hooks/useOnline";
 import DbContext from "../../context/DbContext";
 import {
   estimateStopOffsetMin,
+  getContinuationSchedule,
   getScheduledDepartures,
   getScheduledDeparturesBefore,
 } from "../../timetable";
@@ -39,6 +40,7 @@ import {
   isEffectiveNowMode,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
+  isRailCompany,
   isSameNightWindow,
   shouldUseExactEtaFormat,
 } from "./types";
@@ -621,24 +623,15 @@ const SearchResultList = ({
         loaded.length === legChecks.length;
       const allLiveMs = loaded.flatMap((res) => res.etaMsList);
       const catchableMs = allLiveMs.filter((ms) => ms >= cursor);
-      if (
-        !missed &&
-        allLoaded &&
-        allLiveMs.length > 0 &&
-        catchableMs.length === 0
-      ) {
-        missed = {
-          legIdx: currentLegIdx,
-          labels: legChecks.map((b) => b.label),
-          lastEtaMs: Math.max(...allLiveMs),
-        };
-      }
+      const latestLiveMs =
+        allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
+      const alts = legOptions?.[currentLegIdx];
+      const cands = alts && alts.length > 0 ? alts : [leg];
+      const hasShortLookaheadRail = cands.some((c) => isRailCompany(c.co));
 
       let scheduledBoardMs: number | null = null;
       let scheduledIsTerminus = false;
-      if (catchableMs.length === 0 && !missed) {
-        const alts = legOptions?.[currentLegIdx];
-        const cands = alts && alts.length > 0 ? alts : [leg];
+      if (catchableMs.length === 0) {
         for (const c of cands) {
           if (c.co === "mtr") continue;
           const cRoute = routeList[c.routeId];
@@ -652,22 +645,47 @@ const SearchResultList = ({
             cSeq === 0
               ? 0
               : estimateStopOffsetMin(c.co, cRoute, stopList, cStops, cSeq);
-          const next = getScheduledDepartures(
-            cRoute.freq,
-            cursor,
-            holidays,
-            serviceDayMap,
-            1,
-            stopOffsetMin
-          )[0];
+          const next =
+            latestLiveMs !== null
+              ? getContinuationSchedule(
+                  cRoute.freq,
+                  latestLiveMs,
+                  cursor,
+                  holidays,
+                  serviceDayMap,
+                  stopOffsetMin
+                )
+              : (getScheduledDepartures(
+                  cRoute.freq,
+                  cursor,
+                  holidays,
+                  serviceDayMap,
+                  1,
+                  stopOffsetMin
+                )[0] ?? null);
           if (
-            next !== undefined &&
+            next !== null &&
             (scheduledBoardMs === null || next < scheduledBoardMs)
           ) {
             scheduledBoardMs = next;
             scheduledIsTerminus = cSeq === 0;
           }
         }
+      }
+
+      if (
+        !missed &&
+        allLoaded &&
+        latestLiveMs !== null &&
+        catchableMs.length === 0 &&
+        scheduledBoardMs === null &&
+        !hasShortLookaheadRail
+      ) {
+        missed = {
+          legIdx: currentLegIdx,
+          labels: legChecks.map((b) => b.label),
+          lastEtaMs: latestLiveMs,
+        };
       }
 
       if (catchableMs.length > 0) {

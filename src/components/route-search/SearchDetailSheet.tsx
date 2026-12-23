@@ -27,6 +27,7 @@ import useOnline from "../../hooks/useOnline";
 import { useEtas } from "../../hooks/useEtas";
 import {
   estimateStopOffsetMin,
+  getContinuationSchedule,
   getScheduledDepartures,
   getScheduledDeparturesBefore,
 } from "../../timetable";
@@ -48,6 +49,7 @@ import {
   getRouteStopsForCompany,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
+  isRailCompany,
   isSameNightWindow,
   shouldUseExactEtaFormat,
 } from "./types";
@@ -392,13 +394,13 @@ const SearchDetailSheet = ({
       const allLiveMs = loadedLists.flat();
       const catchableMs = allLiveMs.filter((ms) => ms >= rawStartMs);
       const hasCatchable = catchableMs.length > 0;
-      const missedConnection =
-        allLoaded && allLiveMs.length > 0 && !hasCatchable;
-      const lastMissedEtaMs = missedConnection ? Math.max(...allLiveMs) : null;
+      const latestLiveMs =
+        allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
+      const hasShortLookaheadRail = candidates.some((c) => isRailCompany(c.co));
 
       let scheduledBoardMs: number | null = null;
       let scheduledIsTerminus = false;
-      if (!hasCatchable && !missedConnection) {
+      if (!hasCatchable) {
         for (const c of candidates) {
           if (c.co === "mtr") continue;
           const cRoute = routeList[c.routeId];
@@ -412,16 +414,26 @@ const SearchDetailSheet = ({
             cSeq === 0
               ? 0
               : estimateStopOffsetMin(c.co, cRoute, stopList, cStops, cSeq);
-          const next = getScheduledDepartures(
-            cRoute.freq,
-            rawStartMs,
-            holidays,
-            serviceDayMap,
-            1,
-            stopOffsetMin
-          )[0];
+          const next =
+            latestLiveMs !== null
+              ? getContinuationSchedule(
+                  cRoute.freq,
+                  latestLiveMs,
+                  rawStartMs,
+                  holidays,
+                  serviceDayMap,
+                  stopOffsetMin
+                )
+              : (getScheduledDepartures(
+                  cRoute.freq,
+                  rawStartMs,
+                  holidays,
+                  serviceDayMap,
+                  1,
+                  stopOffsetMin
+                )[0] ?? null);
           if (
-            next !== undefined &&
+            next !== null &&
             (scheduledBoardMs === null || next < scheduledBoardMs)
           ) {
             scheduledBoardMs = next;
@@ -429,6 +441,14 @@ const SearchDetailSheet = ({
           }
         }
       }
+
+      const missedConnection =
+        allLoaded &&
+        latestLiveMs !== null &&
+        !hasCatchable &&
+        scheduledBoardMs === null &&
+        !hasShortLookaheadRail;
+      const lastMissedEtaMs = missedConnection ? latestLiveMs : null;
 
       const isScheduled = !hasCatchable && scheduledBoardMs !== null;
       const isEstScheduled = isScheduled && !scheduledIsTerminus;
@@ -912,6 +932,7 @@ const SearchDetailSheet = ({
                                   <LegLiveEtas
                                     legKey={altLeg.key}
                                     routeId={altLeg.routeId}
+                                    co={altLeg.co}
                                     seq={altOnSeq}
                                     leaveTimeMode={leaveTimeMode}
                                     targetDepartMs={times.rawStartMs}
@@ -1019,6 +1040,7 @@ const SearchDetailSheet = ({
                         <LegLiveEtas
                           legKey={leg.key}
                           routeId={leg.routeId}
+                          co={leg.co}
                           seq={onSeq}
                           leaveTimeMode={leaveTimeMode}
                           targetDepartMs={times.rawStartMs}
@@ -1177,6 +1199,7 @@ const TRANSFER_ETA_LEAD_MS = 10 * 60 * 1000;
 const LegLiveEtas = ({
   legKey,
   routeId,
+  co,
   seq,
   leaveTimeMode = "now",
   targetDepartMs,
@@ -1189,6 +1212,7 @@ const LegLiveEtas = ({
 }: {
   legKey: string;
   routeId: string;
+  co?: Company;
   seq: number;
   leaveTimeMode?: LeaveTimeMode;
   targetDepartMs?: number;
@@ -1293,6 +1317,22 @@ const LegLiveEtas = ({
     // instead of a misleading "no current ETA / out of schedule" warning.
     if (allFutureMs.length > 0) {
       const lastEtaMs = allFutureMs[allFutureMs.length - 1];
+      const continuationMs = getContinuationSchedule(
+        freq,
+        lastEtaMs,
+        departMs,
+        holidays,
+        serviceDayMap,
+        stopOffsetMin
+      );
+      if (continuationMs !== null) {
+        return renderScheduledLine();
+      }
+      // MTR / Light Rail live APIs only look ~10-15 min ahead; never treat
+      // their last returned ETA as the last train of the day.
+      if (co && isRailCompany(co)) {
+        return null;
+      }
       return (
         <Typography
           component={inline ? "span" : "div"}

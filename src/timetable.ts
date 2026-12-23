@@ -337,3 +337,46 @@ export const getScheduledDeparturesBefore = (
     .sort((a, b) => b - a)
     .slice(0, limit);
 };
+
+/**
+ * Returns the next scheduled departure >= departMs when service continues past
+ * `lastEtaMs` (i.e. `lastEtaMs` is NOT the last departure of the day), or null
+ * when `lastEtaMs` is genuinely near the end of service or no timetable exists.
+ */
+export const getContinuationSchedule = (
+  freq: Freq | null | undefined,
+  lastEtaMs: number,
+  departMs: number,
+  holidays: string[],
+  serviceDayMap: EtaDb["serviceDayMap"],
+  stopOffsetMin: number = 0
+): number | null => {
+  if (!freq || !Number.isFinite(lastEtaMs) || !Number.isFinite(departMs)) {
+    return null;
+  }
+  const next = getScheduledDepartures(
+    freq,
+    departMs,
+    holidays,
+    serviceDayMap,
+    1,
+    stopOffsetMin
+  )[0];
+  if (next === undefined) return null;
+  if (next - lastEtaMs <= 180 * 60 * 1000) return next;
+  const immediateNext = getScheduledDepartures(
+    freq,
+    lastEtaMs + 60000,
+    holidays,
+    serviceDayMap,
+    1,
+    stopOffsetMin
+  )[0];
+  if (
+    immediateNext !== undefined &&
+    immediateNext - lastEtaMs <= 90 * 60 * 1000
+  ) {
+    return next;
+  }
+  return null;
+};
