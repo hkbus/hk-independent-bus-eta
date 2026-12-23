@@ -956,9 +956,9 @@ onmessage = (e) => {
     }
   }
 
-  // 5) Phase 4: Rail-dominant 3- and 4-transfer routes (4–5 legs where at least
-  // 3 legs are MTR or Light Rail). Covers pure rail (4–5 legs), feeder + 3–4
-  // rail, 3–4 rail + last-mile, and feeder + 3 rail + last-mile itineraries.
+  // 5) Phase 4: Rail-anchored 3- and 4-transfer routes (4–5 legs where at least
+  // 2 legs are MTR or Light Rail). Covers pure rail (4–5 legs), feeder + 3–4
+  // rail, 3–4 rail + last-mile, feeder + 2–3 rail + last-mile itineraries.
   let railResults = [];
   const transfer2BestMin =
     transfer2Results.length > 0 ? transfer2Results[0].estTotalMin : Infinity;
@@ -1442,9 +1442,9 @@ onmessage = (e) => {
             }
           }
 
-          // Case B: finish via 1 non-rail last-mile leg (4–5 legs, >= 3 rail)
+          // Case B: finish via 1 non-rail last-mile leg (4–5 legs, >= 2 rail)
           if (
-            nextRailCount >= 3 &&
+            nextRailCount >= 2 &&
             nextTotalLegs + 1 >= 4 &&
             nextTotalLegs + 1 <= 5 &&
             endFeedersByRailStop.size > 0
@@ -1545,7 +1545,7 @@ onmessage = (e) => {
       };
 
       const pureResults = buildAndFilter(bestPureRailChains, 15);
-      const mixedResults = buildAndFilter(bestMixedRailChains, 15);
+      const mixedResults = buildAndFilter(bestMixedRailChains, 20);
       railResults = pureResults.concat(mixedResults);
       if (railResults.length > 0) {
         postMessage({
