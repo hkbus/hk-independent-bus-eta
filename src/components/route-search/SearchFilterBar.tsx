@@ -33,10 +33,12 @@ import {
   formatClockTime,
   formatIsoDate,
   getLeaveDate,
+  toHktDate,
 } from "./types";
 
 interface SearchFilterBarProps {
   leaveTime: LeaveTime;
+  displayDate?: Date;
   enabledModes: Record<SearchModeFilter, boolean>;
   sortBy: SearchSortBy;
   onRefresh: () => void;
@@ -54,12 +56,15 @@ const MODE_LABELS: Record<SearchModeFilter, string> = {
 };
 
 const formatPillDate = (date: Date, language: string): string => {
-  const sameYear = date.getFullYear() === new Date().getFullYear();
+  const hkt = toHktDate(date);
+  const nowHkt = toHktDate(new Date());
+  const sameYear = hkt.getUTCFullYear() === nowHkt.getUTCFullYear();
   if (language === "zh") {
-    const yearPart = sameYear ? "" : `${date.getFullYear()}年`;
-    return `${yearPart}${date.getMonth() + 1}月${date.getDate()}日`;
+    const yearPart = sameYear ? "" : `${hkt.getUTCFullYear()}年`;
+    return `${yearPart}${hkt.getUTCMonth() + 1}月${hkt.getUTCDate()}日`;
   }
   return date.toLocaleDateString("en-US", {
+    timeZone: "Asia/Hong_Kong",
     month: "short",
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),
@@ -68,6 +73,7 @@ const formatPillDate = (date: Date, language: string): string => {
 
 const SearchFilterBar = ({
   leaveTime,
+  displayDate,
   enabledModes,
   sortBy,
   onRefresh,
@@ -82,7 +88,7 @@ const SearchFilterBar = ({
   const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
 
   const isCustomTime = leaveTime.mode !== "now";
-  const effectiveDate = getLeaveDate(leaveTime);
+  const effectiveDate = displayDate ?? getLeaveDate(leaveTime);
   const displayTime = formatClockTime(effectiveDate);
   const isToday = formatIsoDate(effectiveDate) === formatIsoDate(new Date());
   const dateSuffix = isToday

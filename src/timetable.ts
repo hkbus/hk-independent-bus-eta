@@ -23,11 +23,11 @@ const checkValueBetween = (
 };
 
 export const isHoliday = (holidays: string[], date: Date): boolean => {
+  const hkt = new Date(date.getTime() + 8 * 60 * 60 * 1000);
   return holidays.includes(
-    `${date.getFullYear()}${(date.getMonth() + 1).toString().padStart(2, "0")}${date
-      .getDate()
+    `${hkt.getUTCFullYear()}${(hkt.getUTCMonth() + 1)
       .toString()
-      .padStart(2, "0")}`
+      .padStart(2, "0")}${hkt.getUTCDate().toString().padStart(2, "0")}`
   );
 };
 

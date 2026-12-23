@@ -85,6 +85,7 @@ import {
   formatClockTime,
   formatDuration,
   formatFare,
+  fromHktParts,
   getDefaultLeaveTime,
   getLeaveDate,
   getModeCategory,
@@ -430,7 +431,7 @@ const RouteSearch = () => {
           Number.isFinite(hh) &&
           Number.isFinite(mm)
         ) {
-          return new Date(yy, mo - 1, dd, hh, mm, 0, 0).getTime();
+          return fromHktParts(yy, mo, dd, hh, mm).getTime();
         }
       }
       return Date.now();
@@ -886,9 +887,9 @@ const RouteSearch = () => {
     [groupedResults, selectedItinerary]
   );
 
-  // If the user returns to an old "now" search (>= 2× the journey duration ago)
-  // while on the results list, reset "now" to the current clock and reload.
-  // Never interrupt an active route detail timeline while a journey is in progress.
+  // If the user returns to an old "now" search (>= 2× the journey duration ago,
+  // clamped to 10–30 min) while on the results list, reset "now" to the current
+  // clock and reload. Never interrupt an active detail timeline mid-journey.
   useEffect(() => {
     if (
       view === "detail" ||
@@ -902,7 +903,7 @@ const RouteSearch = () => {
 
     const refJourneyMin =
       selectedItinerary?.estTotalMin ?? groupedResults[0].primary.estTotalMin;
-    const staleAfterMs = Math.max(10, refJourneyMin) * 2 * 60000;
+    const staleAfterMs = Math.min(30, Math.max(10, refJourneyMin * 2)) * 60000;
 
     const checkAndReloadIfStale = () => {
       if (document.visibilityState === "hidden") return;
@@ -1346,6 +1347,7 @@ const RouteSearch = () => {
     <Box sx={filterWrapSx}>
       <SearchFilterBar
         leaveTime={leaveTime}
+        displayDate={leaveDate}
         enabledModes={enabledModes}
         sortBy={sortBy}
         onRefresh={handleRefresh}

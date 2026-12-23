@@ -93,15 +93,41 @@ export const getModeCategory = (co: Company): SearchModeFilter => {
   return "bus";
 };
 
-export const formatIsoDate = (date: Date): string =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-    date.getDate()
-  ).padStart(2, "0")}`;
+export const HKT_OFFSET_MS = 8 * 60 * 60 * 1000;
 
-export const formatClockTime = (date: Date): string =>
-  `${String(date.getHours()).padStart(2, "0")}:${String(
-    date.getMinutes()
+/**
+ * Shift an instant so its UTC fields (`getUTC*`) represent Hong Kong Time
+ * (UTC+8, no DST), independent of the user's device timezone.
+ */
+export const toHktDate = (date: Date): Date =>
+  new Date(date.getTime() + HKT_OFFSET_MS);
+
+/** Construct an instant from Hong Kong Time (UTC+8) calendar/clock parts. */
+export const fromHktParts = (
+  year: number,
+  month1Based: number,
+  day: number,
+  hour: number = 0,
+  minute: number = 0
+): Date =>
+  new Date(
+    Date.UTC(year, month1Based - 1, day, hour, minute, 0, 0) - HKT_OFFSET_MS
+  );
+
+export const formatIsoDate = (date: Date): string => {
+  const hkt = toHktDate(date);
+  return `${hkt.getUTCFullYear()}-${String(hkt.getUTCMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${String(hkt.getUTCDate()).padStart(2, "0")}`;
+};
+
+export const formatClockTime = (date: Date): string => {
+  const hkt = toHktDate(date);
+  return `${String(hkt.getUTCHours()).padStart(2, "0")}:${String(
+    hkt.getUTCMinutes()
   ).padStart(2, "0")}`;
+};
 
 export const getDefaultLeaveTime = (): LeaveTime => {
   const now = new Date();
@@ -115,16 +141,21 @@ export const getDefaultLeaveTime = (): LeaveTime => {
 export const getLeaveDate = (leaveTime: LeaveTime): Date => {
   const now = new Date();
   if (leaveTime.mode === "now") return now;
+  const nowHkt = toHktDate(now);
   const [yy, mo, dd] = (leaveTime.date || formatIsoDate(now))
     .split("-")
     .map((n) => parseInt(n, 10));
   if (leaveTime.mode === "last") {
     if (!Number.isFinite(yy) || !Number.isFinite(mo) || !Number.isFinite(dd)) {
-      const d = new Date(now);
-      d.setHours(23, 30, 0, 0);
-      return d;
+      return fromHktParts(
+        nowHkt.getUTCFullYear(),
+        nowHkt.getUTCMonth() + 1,
+        nowHkt.getUTCDate(),
+        23,
+        30
+      );
     }
-    return new Date(yy, mo - 1, dd, 23, 30, 0, 0);
+    return fromHktParts(yy, mo, dd, 23, 30);
   }
   const [hh, mm] = (leaveTime.time || formatClockTime(now))
     .split(":")
@@ -138,7 +169,7 @@ export const getLeaveDate = (leaveTime: LeaveTime): Date => {
   ) {
     return now;
   }
-  return new Date(yy, mo - 1, dd, hh, mm, 0, 0);
+  return fromHktParts(yy, mo, dd, hh, mm);
 };
 
 export const ETA_FETCH_HORIZON_MS = 90 * 60 * 1000;
@@ -168,8 +199,8 @@ export const isSameNightWindow = (
   if (diffMs < -ETA_FETCH_PAST_GRACE_MS || diffMs > ETA_FETCH_HORIZON_MS) {
     return false;
   }
-  const nowHkt = new Date(nowMs + 8 * 60 * 60 * 1000).getUTCHours();
-  const targetHkt = new Date(targetMs + 8 * 60 * 60 * 1000).getUTCHours();
+  const nowHkt = toHktDate(new Date(nowMs)).getUTCHours();
+  const targetHkt = toHktDate(new Date(targetMs)).getUTCHours();
   // Don't let tonight's late-night "last bus/train passed" affect tomorrow's 05:00+ service
   if (nowHkt < 5 && targetHkt >= 5) return false;
   return true;

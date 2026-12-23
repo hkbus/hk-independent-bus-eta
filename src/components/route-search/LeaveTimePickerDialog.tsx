@@ -12,10 +12,12 @@ import {
 } from "@mui/material";
 import useLanguage from "../../hooks/useTranslation";
 import {
+  HKT_OFFSET_MS,
   LeaveTime,
   LeaveTimeMode,
   formatClockTime,
   formatIsoDate,
+  toHktDate,
 } from "./types";
 
 interface LeaveTimePickerDialogProps {
@@ -190,22 +192,29 @@ const LeaveTimePickerDialog = ({
   }, [open, value]);
 
   const dayItems = useMemo(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const todayIso = formatIsoDate(today);
+    const nowHkt = toHktDate(new Date());
+    const hktTodayMidnightUtcMs = Date.UTC(
+      nowHkt.getUTCFullYear(),
+      nowHkt.getUTCMonth(),
+      nowHkt.getUTCDate()
+    );
+    const todayIso = formatIsoDate(new Date());
     const list: Array<{ value: string; label: string }> = [];
 
     for (let offset = -3; offset <= 14; offset++) {
-      const d = new Date(today);
-      d.setDate(today.getDate() + offset);
-      const iso = formatIsoDate(d);
+      const dayHktMs = hktTodayMidnightUtcMs + offset * 86400000;
+      const dHkt = new Date(dayHktMs);
+      const iso = `${dHkt.getUTCFullYear()}-${String(
+        dHkt.getUTCMonth() + 1
+      ).padStart(2, "0")}-${String(dHkt.getUTCDate()).padStart(2, "0")}`;
       let label: string;
       if (iso === todayIso) {
         label = t("今日");
       } else if (language === "zh") {
-        label = `${d.getMonth() + 1}月${d.getDate()}日 (${t(`weekday-${d.getDay()}`)})`;
+        label = `${dHkt.getUTCMonth() + 1}月${dHkt.getUTCDate()}日 (${t(`weekday-${dHkt.getUTCDay()}`)})`;
       } else {
-        label = d.toLocaleDateString("en-US", {
+        label = new Date(dayHktMs - HKT_OFFSET_MS).toLocaleDateString("en-US", {
+          timeZone: "Asia/Hong_Kong",
           weekday: "short",
           month: "short",
           day: "numeric",
