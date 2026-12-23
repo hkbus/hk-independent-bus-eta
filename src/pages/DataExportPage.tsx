@@ -21,6 +21,8 @@ const DataExport = () => {
   const { savedStops, savedEtas, collections } = useContext(CollectionContext);
   const {
     _colorMode,
+    themeId,
+    customTheme,
     energyMode,
     platformMode,
     refreshInterval,
@@ -32,6 +34,8 @@ const DataExport = () => {
     busSortOrder,
     analytics,
     isRecentSearchShown,
+    fontSize,
+    searchRange,
   } = useContext(AppContext);
 
   const exportUrl = useMemo<string>(
@@ -45,6 +49,8 @@ const DataExport = () => {
               savedEtas,
               collections,
               _colorMode,
+              themeId,
+              customTheme,
               energyMode,
               platformMode,
               refreshInterval,
@@ -56,6 +62,8 @@ const DataExport = () => {
               busSortOrder,
               analytics,
               isRecentSearchShown,
+              fontSize,
+              searchRange,
             },
             null,
             0
@@ -68,6 +76,8 @@ const DataExport = () => {
       savedEtas,
       savedStops,
       _colorMode,
+      themeId,
+      customTheme,
       energyMode,
       platformMode,
       refreshInterval,
@@ -80,6 +90,8 @@ const DataExport = () => {
       language,
       analytics,
       isRecentSearchShown,
+      fontSize,
+      searchRange,
     ]
   );
   const [isCopied, setIsCopied] = useState<boolean>(false);
