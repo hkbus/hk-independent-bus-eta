@@ -1,11 +1,12 @@
 import React, { useEffect } from "react";
 import createCache from "@emotion/cache";
 import { CacheProvider } from "@emotion/react";
-import { PaletteMode } from "@mui/material";
+import { PaletteMode, type SnackbarProps } from "@mui/material";
 import {
   StyledEngineProvider,
   ThemeProvider,
   createTheme,
+  type Theme,
 } from "@mui/material/styles";
 import { useContext, useMemo } from "react";
 import {
@@ -22,6 +23,7 @@ import RedirectPage from "./pages/RedirectPagePage";
 import reportWebVitals, { sendToGoogleAnalytics } from "./reportWebVitals";
 import useLanguage from "./hooks/useTranslation";
 import StopEtaListPage from "./pages/StopEtaListPage";
+import AppUpdatePrompt from "./components/layout/AppUpdatePrompt";
 
 const HomePage = React.lazy(() => import("./pages/HomePage"));
 const RouteEtaPage = React.lazy(() => import("./pages/RouteEtaPage"));
@@ -150,6 +152,7 @@ const App = () => {
                 />
               </Routes>
             </Router>
+            <AppUpdatePrompt />
           </SearchContextProvider>
         </CacheProvider>
       </ThemeProvider>
@@ -169,6 +172,10 @@ declare module "@mui/material/styles" {
     contrast: string;
   }
 }
+
+// Android WebView misreports env(); hkbus-app injects --rn-safe-area-inset-bottom instead.
+const SAFE_AREA_INSET_BOTTOM =
+  "var(--rn-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))";
 
 const getThemeTokens = (mode: PaletteMode, fontSize: number) => ({
   typography: {
@@ -222,6 +229,27 @@ const getThemeTokens = (mode: PaletteMode, fontSize: number) => ({
             main: "#fedb00",
           },
         }),
+  },
+  components: {
+    MuiSnackbar: {
+      styleOverrides: {
+        root: ({
+          ownerState,
+          theme,
+        }: {
+          ownerState: SnackbarProps;
+          theme: Theme;
+        }) =>
+          ownerState.anchorOrigin?.vertical === "bottom"
+            ? {
+                bottom: `calc(8px + ${SAFE_AREA_INSET_BOTTOM})`,
+                [theme.breakpoints.up("sm")]: {
+                  bottom: `calc(24px + ${SAFE_AREA_INSET_BOTTOM})`,
+                },
+              }
+            : {},
+      },
+    },
   },
   elements: {
     MuiCssBaseline: {
