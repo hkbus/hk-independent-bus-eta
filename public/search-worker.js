@@ -73,7 +73,8 @@ const estimateRideMin = (co, route, stopList, stops, on, off) => {
     const seg = getDistance(a, b);
     dist += seg;
     if (co === "mtr") {
-      weightedTime += seg / 800 + 0.6;
+      const spd = seg > 2500 ? 1200 : seg > 1200 ? 950 : 650;
+      weightedTime += seg / spd + 0.6;
     } else if (co === "lightRail") {
       weightedTime += seg / 420 + 0.6;
     } else if (co && co.startsWith("gmb")) {
@@ -250,6 +251,100 @@ const routeChainKey = (it) =>
     .map((l) => `${l.co}:${l.route}`)
     .join(">");
 
+const getWeeklyTimestamp = (day, hhmm) =>
+  day * 1440 + parseInt(hhmm.slice(0, 2), 10) * 60 + parseInt(hhmm.slice(2), 10);
+
+const isBetweenWithPad = (start, end, target, padBefore, padAfter) => {
+  if (start - padBefore <= target && target <= end + padAfter) return true;
+  const week = 7 * 1440;
+  return (
+    (start - padBefore <= target + week && target + week <= end + padAfter) ||
+    (start - padBefore <= target - week && target - week <= end + padAfter)
+  );
+};
+
+// Keep routes operating within [refTime - 30m, refTime + 100m] so transfer
+// legs starting later in the trip are retained while peak-only / overnight
+// routes don't consume search result slots.
+const isRouteOperatingAround = (
+  freq,
+  isHoliday,
+  serviceDayMap,
+  refTimeMs
+) => {
+  if (!freq || !serviceDayMap || !Number.isFinite(refTimeMs)) return true;
+  const entries = Object.entries(freq);
+  if (entries.length === 0) return true;
+  const hkt = new Date(refTimeMs + 8 * 60 * 60 * 1000);
+  const target = getWeeklyTimestamp(
+    isHoliday ? 0 : hkt.getUTCDay(),
+    `${String(hkt.getUTCHours()).padStart(2, "0")}${String(
+      hkt.getUTCMinutes()
+    ).padStart(2, "0")}`
+  );
+  for (let i = 0; i < entries.length; i++) {
+    const [serviceId, startTimes] = entries[i];
+    const days = serviceDayMap[serviceId];
+    if (!days) return true;
+    const ranges = Object.entries(startTimes || {});
+    for (let d = 0; d < days.length; d++) {
+      if (!Number(days[d])) continue;
+      for (let r = 0; r < ranges.length; r++) {
+        const [startTime, endSpec] = ranges[r];
+        const timeA = getWeeklyTimestamp(d, startTime);
+        let timeB = getWeeklyTimestamp(d, endSpec ? endSpec[0] : startTime);
+        if (timeB < timeA) timeB += 1440;
+        if (isBetweenWithPad(timeA, timeB, target, 100, 30)) return true;
+      }
+    }
+  }
+  return false;
+};
+
+const computeCumMin = (co, route, stopList, stops) => {
+  const n = stops.length;
+  const cum = new Array(n).fill(0);
+  let totalDist = 0;
+  const segDists = new Array(Math.max(0, n - 1)).fill(0);
+  for (let i = 0; i < n - 1; i++) {
+    const a = stopList[stops[i]]?.location;
+    const b = stopList[stops[i + 1]]?.location;
+    if (!a || !b) continue;
+    const seg = getDistance(a, b);
+    segDists[i] = seg;
+    totalDist += seg;
+  }
+  const jtMin = Number(route?.jt);
+  if (Number.isFinite(jtMin) && jtMin > 0 && totalDist > 0 && n > 1) {
+    let accDist = 0;
+    for (let i = 1; i < n; i++) {
+      accDist += segDists[i - 1];
+      cum[i] = jtMin * (0.75 * (accDist / totalDist) + 0.25 * (i / (n - 1)));
+    }
+    return cum;
+  }
+  let t = 0;
+  for (let i = 1; i < n; i++) {
+    const seg = segDists[i - 1];
+    if (co === "mtr") {
+      const spd = seg > 2500 ? 1200 : seg > 1200 ? 950 : 650;
+      t += seg / spd + 0.6;
+    } else if (co === "lightRail") {
+      t += seg / 420 + 0.6;
+    } else if (co && co.startsWith("gmb")) {
+      const spd = seg > 1500 ? 650 : seg > 600 ? 450 : 350;
+      t += seg / spd + 0.4;
+    } else if (co === "sunferry" || co === "hkkf" || co === "fortuneferry") {
+      t += seg / 420 + 0.8;
+    } else {
+      const spd = seg > 1500 ? 750 : seg > 600 ? 460 : 300;
+      t += seg / spd + 0.6;
+    }
+    cum[i] = t;
+  }
+  return cum;
+};
+
 onmessage = (e) => {
   const {
     routeList,
@@ -259,6 +354,8 @@ onmessage = (e) => {
     walkCapMeters = 800,
     transferWalkCapMeters,
     isHoliday = false,
+    serviceDayMap = null,
+    refTimeMs = null,
   } = e.data || {};
 
   if (!routeList || !stopList || !start || !end) {
@@ -278,13 +375,40 @@ onmessage = (e) => {
   const routeStopsCache = {};
   const stopToRoutes = {};
 
+  // Track which co:route pairs have at least one scheduled (freq) entry so
+  // unmatched orphan duplicate entries (e.g. CTB bound:"I" with freq:null,
+  // gtfsId:null alongside a real bound:"IO" entry) can't bypass operating filters.
   const routeEntries = Object.entries(routeList);
+  const scheduledCoRoutes = new Set();
+  for (let r = 0; r < routeEntries.length; r++) {
+    const [, route] = routeEntries[r];
+    if (route?.freq && route?.co?.[0] && route?.route) {
+      scheduledCoRoutes.add(`${route.co[0]}:${route.route}`);
+    }
+  }
+
   for (let r = 0; r < routeEntries.length; r++) {
     const [routeId, route] = routeEntries[r];
     if (!route || !route.stops) continue;
+    const primaryCo = route.co?.[0];
+    if (
+      !route.freq &&
+      primaryCo &&
+      primaryCo !== "mtr" &&
+      primaryCo !== "lightRail" &&
+      scheduledCoRoutes.has(`${primaryCo}:${route.route}`)
+    ) {
+      continue;
+    }
+    if (
+      !isRouteOperatingAround(route.freq, isHoliday, serviceDayMap, refTimeMs)
+    ) {
+      continue;
+    }
     const { co, stops } = pickCanonicalStops(route);
     if (!co || stops.length < 2) continue;
-    routeStopsCache[routeId] = { co, stops };
+    const cumMin = computeCumMin(co, route, stopList, stops);
+    routeStopsCache[routeId] = { co, stops, cumMin };
     for (let idx = 0; idx < stops.length; idx++) {
       const sid = stops[idx];
       if (!stopList[sid]?.location) continue;
@@ -579,12 +703,12 @@ onmessage = (e) => {
       }
     };
 
-    // Stops reachable after riding 1 leg from start
+    // Stops reachable after riding 1 leg from start (cost in minutes)
     const startReachByStop = new Map();
     for (let i = 0; i < startRouteIds.length; i++) {
       const r1Id = startRouteIds[i];
       if (directRouteSet.has(r1Id)) continue;
-      const { co: co1, stops: s1 } = routeStopsCache[r1Id];
+      const { co: co1, stops: s1, cumMin: cum1 } = routeStopsCache[r1Id];
       const m1 = modeBucket(co1);
       const opts = startRouteMap[r1Id].options;
       const minStartIdx = opts.reduce((mn, o) => (o.idx < mn ? o.idx : mn), Infinity);
@@ -592,32 +716,34 @@ onmessage = (e) => {
         const sid = s1[off1];
         if (!stopList[sid]?.location) continue;
         let bestOn1 = -1;
-        let bestOn1Dist = Infinity;
+        let bestCost = Infinity;
         for (let k = 0; k < opts.length; k++) {
           const o = opts[k];
-          if (o.idx < off1 && o.dist < bestOn1Dist) {
-            bestOn1 = o.idx;
-            bestOn1Dist = o.dist;
+          if (o.idx < off1) {
+            const c = o.dist / 75 + (cum1[off1] - cum1[o.idx]);
+            if (c < bestCost) {
+              bestOn1 = o.idx;
+              bestCost = c;
+            }
           }
         }
         if (bestOn1 === -1) continue;
-        const cost = bestOn1Dist + (off1 - bestOn1) * (m1 === "mtr" ? 55 : 95);
         insertBestPerStop(startReachByStop, sid, {
           routeId: r1Id,
           mode: m1,
           on: bestOn1,
           off: off1,
-          cost,
+          cost: bestCost,
         });
       }
     }
 
-    // Stops from which 1 leg reaches end
+    // Stops from which 1 leg reaches end (cost in minutes)
     const endReachByStop = new Map();
     for (let i = 0; i < endRouteIds.length; i++) {
       const r3Id = endRouteIds[i];
       if (directRouteSet.has(r3Id)) continue;
-      const { co: co3, stops: s3 } = routeStopsCache[r3Id];
+      const { co: co3, stops: s3, cumMin: cum3 } = routeStopsCache[r3Id];
       const m3 = modeBucket(co3);
       const opts = endRouteMap[r3Id].options;
       const maxEndIdx = opts.reduce((mx, o) => (o.idx > mx ? o.idx : mx), -1);
@@ -625,22 +751,24 @@ onmessage = (e) => {
         const sid = s3[on3];
         if (!stopList[sid]?.location) continue;
         let bestOff3 = -1;
-        let bestOff3Dist = Infinity;
+        let bestCost = Infinity;
         for (let k = 0; k < opts.length; k++) {
           const o = opts[k];
-          if (o.idx > on3 && o.dist < bestOff3Dist) {
-            bestOff3 = o.idx;
-            bestOff3Dist = o.dist;
+          if (o.idx > on3) {
+            const c = o.dist / 75 + (cum3[o.idx] - cum3[on3]);
+            if (c < bestCost) {
+              bestOff3 = o.idx;
+              bestCost = c;
+            }
           }
         }
         if (bestOff3 === -1) continue;
-        const cost = bestOff3Dist + (bestOff3 - on3) * (m3 === "mtr" ? 55 : 95);
         insertBestPerStop(endReachByStop, sid, {
           routeId: r3Id,
           mode: m3,
           on: on3,
           off: bestOff3,
-          cost,
+          cost: bestCost,
         });
       }
     }
@@ -667,15 +795,15 @@ onmessage = (e) => {
     const endReachGrid = indexStopMapToGrid(endReachByStop);
 
     const bestTriples = new Map();
+    const MAX_PREFIXES = 4;
     const allRouteIds = Object.keys(routeStopsCache);
     for (let r = 0; r < allRouteIds.length; r++) {
       const r2Id = allRouteIds[r];
       if (directRouteSet.has(r2Id)) continue;
       if (startRouteMap[r2Id] && endRouteMap[r2Id]) continue;
-      const { co: co2, stops: s2 } = routeStopsCache[r2Id];
-      const stopStepCost = modeBucket(co2) === "mtr" ? 55 : 95;
+      const { stops: s2, cumMin: cum2 } = routeStopsCache[r2Id];
 
-      let bestPrefixes = []; // top 2 distinct r1 prefixes seen before current index
+      let bestPrefixes = []; // top 4 distinct r1 prefixes seen before current index
 
       for (let i = 0; i < s2.length; i++) {
         const loc = stopList[s2[i]]?.location;
@@ -693,19 +821,15 @@ onmessage = (e) => {
                 const { loc: loc3, entries } = eBucket[b];
                 const dSq2 = flatDistSq(loc, loc3);
                 if (dSq2 > maxXferWalkSq) continue;
-                const xfer2Dist = Math.sqrt(dSq2);
+                const xfer2Min = Math.sqrt(dSq2) / 75 + 4;
                 for (let eIdx = 0; eIdx < entries.length; eIdx++) {
                   const suf = entries[eIdx];
                   if (suf.routeId === r2Id) continue;
                   for (let pIdx = 0; pIdx < bestPrefixes.length; pIdx++) {
                     const pre = bestPrefixes[pIdx];
                     if (pre.on2 >= i || pre.r1Id === suf.routeId) continue;
-                    const midStops = i - pre.on2;
                     const totalCost =
-                      pre.cost +
-                      midStops * stopStepCost +
-                      xfer2Dist * 1.4 +
-                      suf.cost;
+                      pre.normCost + cum2[i] + xfer2Min + suf.cost;
                     const tripleKey = `${pre.r1Id}>${r2Id}>${suf.routeId}`;
                     const prev = bestTriples.get(tripleKey);
                     if (!prev || totalCost < prev.cost) {
@@ -738,13 +862,13 @@ onmessage = (e) => {
               const { loc: loc1, entries } = sBucket[b];
               const dSq1 = flatDistSq(loc1, loc);
               if (dSq1 > maxXferWalkSq) continue;
-              const xfer1Dist = Math.sqrt(dSq1);
+              const xfer1Min = Math.sqrt(dSq1) / 75 + 4;
               for (let eIdx = 0; eIdx < entries.length; eIdx++) {
                 const pre = entries[eIdx];
                 if (pre.routeId === r2Id) continue;
-                const candCost = pre.cost + xfer1Dist * 1.4;
-                // Normalize cost backward to index 0 so prefixes at different i compare fairly
-                const normCost = candCost - i * stopStepCost;
+                const candCost = pre.cost + xfer1Min;
+                // Exact DP normalization: cost(start -> i) - cum2[i]
+                const normCost = candCost - cum2[i];
                 const existingIdx = bestPrefixes.findIndex(
                   (x) => x.r1Id === pre.routeId
                 );
@@ -755,29 +879,30 @@ onmessage = (e) => {
                       on1: pre.on,
                       off1: pre.off,
                       on2: i,
-                      cost: candCost,
                       normCost,
                     };
                   }
-                } else if (bestPrefixes.length < 2) {
+                } else if (bestPrefixes.length < MAX_PREFIXES) {
                   bestPrefixes.push({
                     r1Id: pre.routeId,
                     on1: pre.on,
                     off1: pre.off,
                     on2: i,
-                    cost: candCost,
                     normCost,
                   });
                 } else {
-                  const worstIdx =
-                    bestPrefixes[0].normCost > bestPrefixes[1].normCost ? 0 : 1;
+                  let worstIdx = 0;
+                  for (let k = 1; k < bestPrefixes.length; k++) {
+                    if (bestPrefixes[k].normCost > bestPrefixes[worstIdx].normCost) {
+                      worstIdx = k;
+                    }
+                  }
                   if (normCost < bestPrefixes[worstIdx].normCost) {
                     bestPrefixes[worstIdx] = {
                       r1Id: pre.routeId,
                       on1: pre.on,
                       off1: pre.off,
                       on2: i,
-                      cost: candCost,
                       normCost,
                     };
                   }
@@ -791,10 +916,10 @@ onmessage = (e) => {
 
     const sortedTriples = Array.from(bestTriples.values())
       .sort((a, b) => a.cost - b.cost)
-      .slice(0, 220);
+      .slice(0, 350);
     const maxAllowed3LegMin = Math.min(
       directBestMin + 30,
-      transferBestMin + 22
+      transferBestMin + 25
     );
     const hasBaseline =
       directResults.length > 0 || transferResults.length > 0;
@@ -818,7 +943,7 @@ onmessage = (e) => {
       }
     }
 
-    transfer2Results = keepBestByKey(transfer2Candidates, routeChainKey, 15);
+    transfer2Results = keepBestByKey(transfer2Candidates, routeChainKey, 40);
     if (transfer2Results.length > 0) {
       postMessage({
         type: "result",

@@ -444,7 +444,8 @@ const RouteSearch = () => {
     const worker = new Worker(`${import.meta.env.BASE_URL}search-worker.js`);
     workerRef.current = worker;
 
-    const refHoliday = isHoliday(holidays, getLeaveDate(leaveTime));
+    const refDate = getLeaveDate(leaveTime);
+    const refHoliday = isHoliday(holidays, refDate);
 
     worker.postMessage({
       routeList,
@@ -454,6 +455,8 @@ const RouteSearch = () => {
       walkCapMeters: 800,
       transferWalkCapMeters: 450,
       isHoliday: refHoliday,
+      serviceDayMap,
+      refTimeMs: refDate.getTime(),
     });
 
     worker.onmessage = (e) => {
@@ -495,6 +498,7 @@ const RouteSearch = () => {
     routeList,
     stopList,
     holidays,
+    serviceDayMap,
     setState,
     terminateWorker,
   ]);
