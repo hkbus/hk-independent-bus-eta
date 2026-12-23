@@ -599,13 +599,15 @@ const RouteSearch = () => {
           a.estTotalMin,
           a.transfers,
           a.totalWalkMeters,
-          a.totalFare
+          a.totalFare,
+          a.legs
         ) -
         getBestRouteScore(
           b.estTotalMin,
           b.transfers,
           b.totalWalkMeters,
-          b.totalFare
+          b.totalFare,
+          b.legs
         );
       return scoreDiff !== 0 ? scoreDiff : a.estTotalMin - b.estTotalMin;
     };
@@ -701,13 +703,15 @@ const RouteSearch = () => {
             getEffectiveMin(a),
             a.primary.transfers,
             a.primary.totalWalkMeters,
-            getMinGroupFare(a)
+            getMinGroupFare(a),
+            a.primary.legs
           ) -
           getBestRouteScore(
             getEffectiveMin(b),
             b.primary.transfers,
             b.primary.totalWalkMeters,
-            getMinGroupFare(b)
+            getMinGroupFare(b),
+            b.primary.legs
           );
         if (scoreDiff !== 0) return scoreDiff;
         return getEffectiveMin(a) - getEffectiveMin(b);

@@ -16,17 +16,51 @@ export interface LeaveTime {
 export const LONG_WAIT_WARN_MIN = 30;
 
 /**
+ * Mode-aware transfer penalty (perceived minutes). Paid-area MTR→MTR
+ * interchanges are fast, frequent, climate-controlled, and single-fare,
+ * so a 3-leg MTR route ranks well above a 3-leg bus route and can outrank
+ * a slower or less convenient 2-leg bus route.
+ */
+const getTransferPenalty = (
+  transfers: number,
+  legs?: Array<{ type: string; co?: Company }>
+): number => {
+  if (!legs || legs.length === 0) return transfers * 10;
+  const transit = legs.filter((l) => l.type === "transit" && l.co);
+  if (transit.length <= 1) return 0;
+  let penalty = 0;
+  for (let i = 0; i < transit.length - 1; i++) {
+    const a = transit[i].co;
+    const b = transit[i + 1].co;
+    if (a === "mtr" && b === "mtr") {
+      penalty += 2.5;
+    } else if (
+      (a === "mtr" && b === "lightRail") ||
+      (a === "lightRail" && b === "mtr")
+    ) {
+      penalty += 6;
+    } else if (a === "lightRail" && b === "lightRail") {
+      penalty += 5;
+    } else {
+      penalty += 10;
+    }
+  }
+  return penalty;
+};
+
+/**
  * Generalized cost (perceived minutes) modeled after Google Maps "Best"
- * transit ranking: balances total travel time against transfer hassle,
- * extra walking effort, and fare differences. Lower is better.
+ * transit ranking: balances total travel time against mode-aware transfer
+ * hassle, extra walking effort, and fare differences. Lower is better.
  */
 export const getBestRouteScore = (
   totalMin: number,
   transfers: number,
   totalWalkMeters: number,
-  fare: number | null
+  fare: number | null,
+  legs?: Array<{ type: string; co?: Company }>
 ): number => {
-  const transferPenalty = transfers * 10;
+  const transferPenalty = getTransferPenalty(transfers, legs);
   const walkPenalty = totalWalkMeters / 200;
   const farePenalty =
     fare !== null && Number.isFinite(fare) ? Math.min(fare, 80) * 0.15 : 0;

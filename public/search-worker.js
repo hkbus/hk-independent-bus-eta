@@ -375,9 +375,6 @@ onmessage = (e) => {
   const routeStopsCache = {};
   const stopToRoutes = {};
 
-  // Track which co:route pairs have at least one scheduled (freq) entry so
-  // unmatched orphan duplicate entries (e.g. CTB bound:"I" with freq:null,
-  // gtfsId:null alongside a real bound:"IO" entry) can't bypass operating filters.
   const routeEntries = Object.entries(routeList);
   const scheduledCoRoutes = new Set();
   for (let r = 0; r < routeEntries.length; r++) {
@@ -391,6 +388,12 @@ onmessage = (e) => {
     const [routeId, route] = routeEntries[r];
     if (!route || !route.stops) continue;
     const primaryCo = route.co?.[0];
+    // All KMB/CTB entries with freq:null also lack gtfsId, jt, and fares:
+    // they are event/racecourse/special/orphan-duplicate services (e.g. PN12,
+    // PB3, 945, SP*, 101R, 888, duplicate 962C/N962) with no defined schedule.
+    if (!route.freq && (primaryCo === "kmb" || primaryCo === "ctb")) {
+      continue;
+    }
     if (
       !route.freq &&
       primaryCo &&
