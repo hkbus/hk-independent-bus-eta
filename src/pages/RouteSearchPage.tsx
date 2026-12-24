@@ -202,12 +202,66 @@ const RouteSearch = () => {
   };
 
   const workerRef = useRef<Worker | null>(null);
+  const workerDbRef = useRef<{
+    routeList: typeof routeList;
+    stopList: typeof stopList;
+    serviceDayMap: typeof serviceDayMap;
+  } | null>(null);
+  const workerDbVersionRef = useRef(0);
+  const requestIdRef = useRef(0);
+
   const terminateWorker = useCallback(() => {
     if (workerRef.current) {
       workerRef.current.terminate();
       workerRef.current = null;
     }
+    workerDbRef.current = null;
   }, []);
+
+  const ensureWorkerReady = useCallback((): Worker | null => {
+    if (typeof window.Worker === "undefined") return null;
+    if (
+      Object.keys(routeList).length === 0 ||
+      Object.keys(stopList).length === 0
+    ) {
+      return null;
+    }
+    let worker = workerRef.current;
+    if (!worker) {
+      worker = new Worker(`${import.meta.env.BASE_URL}search-worker.js`);
+      workerRef.current = worker;
+      workerDbRef.current = null;
+    }
+    const prevDb = workerDbRef.current;
+    if (
+      !prevDb ||
+      prevDb.routeList !== routeList ||
+      prevDb.stopList !== stopList ||
+      prevDb.serviceDayMap !== serviceDayMap
+    ) {
+      const dbVersion = ++workerDbVersionRef.current;
+      worker.postMessage({
+        type: "init",
+        dbVersion,
+        routeList,
+        stopList,
+        serviceDayMap,
+      });
+      workerDbRef.current = { routeList, stopList, serviceDayMap };
+    }
+    return worker;
+  }, [routeList, stopList, serviceDayMap]);
+
+  useEffect(() => {
+    return () => {
+      terminateWorker();
+    };
+  }, [terminateWorker]);
+
+  // Pre-warm the persistent search worker once the database is ready
+  useEffect(() => {
+    ensureWorkerReady();
+  }, [ensureWorkerReady]);
 
   useEffect(() => {
     setSeoHeader({
@@ -438,7 +492,7 @@ const RouteSearch = () => {
     })()
   );
 
-  // Run upgraded local worker whenever searching is triggered
+  // Run persistent local worker whenever searching is triggered
   useEffect(() => {
     if (status !== "searching" || !locations.end) return;
     if (
@@ -453,32 +507,22 @@ const RouteSearch = () => {
     setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
     setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
     setSheetSnap((prev) => (prev === "minimized" ? "default" : prev));
-    if (typeof window.Worker === "undefined") {
+    const worker = ensureWorkerReady();
+    if (!worker) {
       setState((prev) => ({ ...prev, status: "done", phase: null }));
       return;
     }
 
-    terminateWorker();
-    const worker = new Worker(`${import.meta.env.BASE_URL}search-worker.js`);
-    workerRef.current = worker;
-
+    const requestId = ++requestIdRef.current;
     const refDate = getLeaveDate(leaveTime);
     const refHoliday = isHoliday(holidays, refDate);
 
-    worker.postMessage({
-      routeList,
-      stopList,
-      start: startLocation,
-      end: locations.end.location,
-      walkCapMeters: 800,
-      transferWalkCapMeters: 450,
-      isHoliday: refHoliday,
-      serviceDayMap,
-      refTimeMs: refDate.getTime(),
-    });
-
     worker.onmessage = (e) => {
       const data = e.data;
+      if (!data || data.type === "ready") return;
+      if (data.requestId !== requestId || requestIdRef.current !== requestId) {
+        return;
+      }
       if (data.type === "result" && Array.isArray(data.value)) {
         const incoming: SearchItinerary[] = data.value;
         setState((prev) => {
@@ -493,18 +537,31 @@ const RouteSearch = () => {
           };
         });
       } else if (data.type === "done") {
-        terminateWorker();
         setState((prev) => ({ ...prev, status: "done", phase: null }));
       }
     };
 
     worker.onerror = () => {
+      if (requestIdRef.current !== requestId) return;
       terminateWorker();
       setState((prev) => ({ ...prev, status: "done", phase: null }));
     };
 
+    worker.postMessage({
+      type: "search",
+      requestId,
+      start: startLocation,
+      end: locations.end.location,
+      walkCapMeters: 800,
+      transferWalkCapMeters: 450,
+      isHoliday: refHoliday,
+      refTimeMs: refDate.getTime(),
+    });
+
     return () => {
-      terminateWorker();
+      if (requestIdRef.current === requestId) {
+        requestIdRef.current += 1;
+      }
     };
   }, [
     status,
@@ -516,7 +573,7 @@ const RouteSearch = () => {
     routeList,
     stopList,
     holidays,
-    serviceDayMap,
+    ensureWorkerReady,
     setState,
     terminateWorker,
   ]);

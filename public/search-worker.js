@@ -394,36 +394,21 @@ const computeCumMin = (co, route, stopList, stops) => {
   return cum;
 };
 
-onmessage = (e) => {
-  const {
-    routeList,
-    stopList,
-    start,
-    end,
-    walkCapMeters = 800,
-    transferWalkCapMeters,
-    isHoliday = false,
-    serviceDayMap = null,
-    refTimeMs = null,
-  } = e.data || {};
+const HK_REF_LAT = 22.32;
+const HK_M_PER_LAT = 110540;
+const HK_M_PER_LNG =
+  111320 * Math.max(0.2, Math.cos((HK_REF_LAT * Math.PI) / 180));
 
-  if (!routeList || !stopList || !start || !end) {
-    postMessage({ type: "done", count: 0 });
-    return;
-  }
+const isRailCo = (co) => co === "mtr" || co === "lightRail";
+const railLineKey = (routeId, routeObj) =>
+  String(routeObj?.route || routeId.split("+")[0] || "")
+    .replace(/\*+$/, "")
+    .toUpperCase();
 
-  const maxWalk = Math.max(200, Math.min(1200, walkCapMeters));
-  const maxXferWalk =
-    typeof transferWalkCapMeters === "number"
-      ? transferWalkCapMeters
-      : Math.min(maxWalk, 450);
+let dbState = null;
 
+const initDbIndex = (routeList, stopList, serviceDayMap, dbVersion) => {
   const stopIds = Object.keys(stopList);
-
-  // Build route meta cache + stop -> [{ routeId, idx }] index
-  const routeStopsCache = {};
-  const stopToRoutes = {};
-
   const routeEntries = Object.entries(routeList);
   const scheduledCoRoutes = new Set();
   for (let r = 0; r < routeEntries.length; r++) {
@@ -433,6 +418,7 @@ onmessage = (e) => {
     }
   }
 
+  const staticRoutes = [];
   for (let r = 0; r < routeEntries.length; r++) {
     const [routeId, route] = routeEntries[r];
     if (!route || !route.stops) continue;
@@ -460,14 +446,150 @@ onmessage = (e) => {
     ) {
       continue;
     }
-    if (
-      !isRouteOperatingAround(route.freq, isHoliday, serviceDayMap, refTimeMs)
-    ) {
-      continue;
-    }
     const { co, stops } = pickCanonicalStops(route);
     if (!co || stops.length < 2) continue;
     const cumMin = computeCumMin(co, route, stopList, stops);
+    staticRoutes.push({
+      routeId,
+      route,
+      freq: route.freq,
+      co,
+      stops,
+      cumMin,
+      name: route.route || routeId.split("+")[0],
+      destEn: (route.dest?.en || "").trim().toLowerCase(),
+      line: isRailCo(co) ? railLineKey(routeId, route) : "",
+    });
+  }
+
+  dbState = {
+    dbVersion: dbVersion ?? null,
+    routeList,
+    stopList,
+    serviceDayMap,
+    stopIds,
+    staticRoutes,
+    railIndexCache: new Map(),
+  };
+};
+
+const getRailTransferIndex = (db, maxXferWalk) => {
+  const cached = db.railIndexCache.get(maxXferWalk);
+  if (cached) return cached;
+
+  const { stopList, staticRoutes } = db;
+  const railStopSet = new Set();
+  const stopToRailRoutes = new Map();
+  const railLineByRoute = new Map();
+  const coByRoute = new Map();
+
+  for (let i = 0; i < staticRoutes.length; i++) {
+    const entry = staticRoutes[i];
+    if (!isRailCo(entry.co)) continue;
+    railLineByRoute.set(entry.routeId, entry.line);
+    coByRoute.set(entry.routeId, entry.co);
+    const { stops, routeId } = entry;
+    for (let idx = 0; idx < stops.length; idx++) {
+      const sid = stops[idx];
+      if (!stopList[sid]?.location) continue;
+      railStopSet.add(sid);
+      let list = stopToRailRoutes.get(sid);
+      if (!list) {
+        list = [];
+        stopToRailRoutes.set(sid, list);
+      }
+      list.push({ routeId, idx });
+    }
+  }
+
+  const railStopIds = Array.from(railStopSet);
+  const maxXferWalkSq = maxXferWalk * maxXferWalk;
+  const railTransfersByStop = new Map();
+  for (let i = 0; i < railStopIds.length; i++) {
+    const sidA = railStopIds[i];
+    const locA = stopList[sidA].location;
+    const bestByRoute = new Map();
+    for (let j = 0; j < railStopIds.length; j++) {
+      const sidB = railStopIds[j];
+      let dist = 0;
+      if (sidA !== sidB) {
+        const locB = stopList[sidB].location;
+        const dx = (locB.lng - locA.lng) * HK_M_PER_LNG;
+        const dy = (locB.lat - locA.lat) * HK_M_PER_LAT;
+        const dSq = dx * dx + dy * dy;
+        if (dSq > maxXferWalkSq) continue;
+        dist = Math.sqrt(dSq);
+      }
+      const entries = stopToRailRoutes.get(sidB);
+      if (!entries) continue;
+      for (let k = 0; k < entries.length; k++) {
+        const rid = entries[k].routeId;
+        const prev = bestByRoute.get(rid);
+        if (!prev || dist < prev.dist) {
+          bestByRoute.set(rid, {
+            routeId: rid,
+            onIdx: entries[k].idx,
+            toSid: sidB,
+            dist,
+            line: railLineByRoute.get(rid),
+            co: coByRoute.get(rid),
+          });
+        }
+      }
+    }
+    if (bestByRoute.size > 0) {
+      railTransfersByStop.set(sidA, Array.from(bestByRoute.values()));
+    }
+  }
+
+  const built = {
+    railStopIds,
+    stopToRailRoutes,
+    railLineByRoute,
+    railTransfersByStop,
+  };
+  db.railIndexCache.set(maxXferWalk, built);
+  return built;
+};
+
+const runSearch = (db, params) => {
+  const {
+    requestId,
+    start,
+    end,
+    walkCapMeters = 800,
+    transferWalkCapMeters,
+    isHoliday = false,
+    refTimeMs = null,
+  } = params;
+
+  const emit = (msg) =>
+    postMessage(requestId !== undefined ? { ...msg, requestId } : msg);
+
+  if (!db || !start || !end) {
+    emit({ type: "done", count: 0 });
+    return;
+  }
+
+  const { routeList, stopList, serviceDayMap, stopIds, staticRoutes } = db;
+  const maxWalk = Math.max(200, Math.min(1200, walkCapMeters));
+  const maxXferWalk =
+    typeof transferWalkCapMeters === "number"
+      ? transferWalkCapMeters
+      : Math.min(maxWalk, 450);
+
+  // Build active route cache + stop -> [{ routeId, idx }] index from precomputed static routes
+  const routeStopsCache = {};
+  const stopToRoutes = {};
+
+  for (let r = 0; r < staticRoutes.length; r++) {
+    const entry = staticRoutes[r];
+    if (
+      !isRouteOperatingAround(entry.freq, isHoliday, serviceDayMap, refTimeMs)
+    ) {
+      continue;
+    }
+    const { routeId, co, stops, cumMin } = entry;
     routeStopsCache[routeId] = { co, stops, cumMin };
     for (let idx = 0; idx < stops.length; idx++) {
       const sid = stops[idx];
@@ -482,7 +604,7 @@ onmessage = (e) => {
   const endStops = getStopsWithin(stopList, stopIds, end, maxWalk);
 
   if (startStops.length === 0 || endStops.length === 0) {
-    postMessage({ type: "done", count: 0 });
+    emit({ type: "done", count: 0 });
     return;
   }
 
@@ -562,7 +684,7 @@ onmessage = (e) => {
 
   const directResults = keepBestByKey(directCandidates, routeChainKey, 30);
   if (directResults.length > 0) {
-    postMessage({ type: "result", phase: "direct", value: directResults });
+    emit({ type: "result", phase: "direct", value: directResults });
   }
 
   // 3) Phase 2: 1-transfer routes (leg 1 -> short walk -> leg 2)
@@ -608,7 +730,6 @@ onmessage = (e) => {
     return dx * dx + dy * dy;
   };
 
-  const isRailCo = (co) => co === "mtr" || co === "lightRail";
   const isSameLineSameDest = (idA, idB) => {
     if (idA === idB) return true;
     const ra = routeList[idA];
@@ -751,7 +872,7 @@ onmessage = (e) => {
 
   const transferResults = keepBestByKey(transferCandidates, routeChainKey, 35);
   if (transferResults.length > 0) {
-    postMessage({ type: "result", phase: "transfer", value: transferResults });
+    emit({ type: "result", phase: "transfer", value: transferResults });
   }
 
   // 4) Phase 3: 2-transfer routes (3 legs: r1 -> r2 -> r3) via O(total_stops)
@@ -1061,7 +1182,7 @@ onmessage = (e) => {
 
     transfer2Results = keepBestByKey(transfer2Candidates, routeChainKey, 40);
     if (transfer2Results.length > 0) {
-      postMessage({
+      emit({
         type: "result",
         phase: "transfer2",
         value: transfer2Results,
@@ -1085,36 +1206,13 @@ onmessage = (e) => {
     !(transferResults.length >= 2 && transferBestMin <= 20);
 
   if (shouldRunRailPhase) {
-    const railLineKey = (routeId, routeObj) =>
-      String(routeObj?.route || routeId.split("+")[0] || "")
-        .replace(/\*+$/, "")
-        .toUpperCase();
+    const {
+      railStopIds,
+      stopToRailRoutes,
+      railLineByRoute,
+      railTransfersByStop,
+    } = getRailTransferIndex(db, maxXferWalk);
 
-    const railRouteIds = Object.keys(routeStopsCache).filter((rid) =>
-      isRailCo(routeStopsCache[rid].co)
-    );
-    const railStopSet = new Set();
-    const stopToRailRoutes = new Map();
-    const railLineByRoute = new Map();
-
-    for (let i = 0; i < railRouteIds.length; i++) {
-      const rid = railRouteIds[i];
-      const { stops } = routeStopsCache[rid];
-      railLineByRoute.set(rid, railLineKey(rid, routeList[rid]));
-      for (let idx = 0; idx < stops.length; idx++) {
-        const sid = stops[idx];
-        if (!stopList[sid]?.location) continue;
-        railStopSet.add(sid);
-        let list = stopToRailRoutes.get(sid);
-        if (!list) {
-          list = [];
-          stopToRailRoutes.set(sid, list);
-        }
-        list.push({ routeId: rid, idx });
-      }
-    }
-
-    const railStopIds = Array.from(railStopSet);
     // Index rail stops on the spatial grid for O(1) feeder/last-mile lookup
     const railStopGrid = new Map();
     for (let i = 0; i < railStopIds.length; i++) {
@@ -1130,43 +1228,6 @@ onmessage = (e) => {
         railStopGrid.set(key, bucket);
       }
       bucket.push({ sid, loc });
-    }
-
-    // Precompute walkable rail->rail transfers (same stop + stops within maxXferWalk),
-    // keeping only the closest boarding index per target routeId.
-    const railTransfersByStop = new Map();
-    for (let i = 0; i < railStopIds.length; i++) {
-      const sidA = railStopIds[i];
-      const locA = stopList[sidA].location;
-      const bestByRoute = new Map();
-      for (let j = 0; j < railStopIds.length; j++) {
-        const sidB = railStopIds[j];
-        let dist = 0;
-        if (sidA !== sidB) {
-          const dSq = flatDistSq(locA, stopList[sidB].location);
-          if (dSq > maxXferWalkSq) continue;
-          dist = Math.sqrt(dSq);
-        }
-        const entries = stopToRailRoutes.get(sidB);
-        if (!entries) continue;
-        for (let k = 0; k < entries.length; k++) {
-          const rid = entries[k].routeId;
-          const prev = bestByRoute.get(rid);
-          if (!prev || dist < prev.dist) {
-            bestByRoute.set(rid, {
-              routeId: rid,
-              onIdx: entries[k].idx,
-              toSid: sidB,
-              dist,
-              line: railLineByRoute.get(rid),
-              co: routeStopsCache[rid].co,
-            });
-          }
-        }
-      }
-      if (bestByRoute.size > 0) {
-        railTransfersByStop.set(sidA, Array.from(bestByRoute.values()));
-      }
     }
 
     const pushBestFeeder = (map, railSid, entry, maxPerStop = 2) => {
@@ -1400,7 +1461,9 @@ onmessage = (e) => {
       };
 
       const seedRailLeg1 = (rid, baseCost, prefixLegs, hasFeeder, firstStopSid) => {
-        const { co, stops, cumMin } = routeStopsCache[rid];
+        const cachedRoute = routeStopsCache[rid];
+        if (!cachedRoute) return;
+        const { co, stops, cumMin } = cachedRoute;
         const isLr = co === "lightRail";
         const line = railLineByRoute.get(rid);
         let opts;
@@ -1513,7 +1576,9 @@ onmessage = (e) => {
           const isLrToLr = state.co === "lightRail" && xfer.co === "lightRail";
           if (isLrToLr && (state.lrXfers >= 1 || stopHasMtr)) continue;
           const nextRid = xfer.routeId;
-          const { stops: sNext, cumMin: cumNext } = routeStopsCache[nextRid];
+          const nextCached = routeStopsCache[nextRid];
+          if (!nextCached) continue;
+          const { stops: sNext, cumMin: cumNext } = nextCached;
           const nextOn = xfer.onIdx;
           if (nextOn >= sNext.length - 1) continue;
 
@@ -1677,7 +1742,7 @@ onmessage = (e) => {
       const mixedResults = buildAndFilter(bestMixedRailChains, 20);
       railResults = pureResults.concat(mixedResults);
       if (railResults.length > 0) {
-        postMessage({
+        emit({
           type: "result",
           phase: "rail",
           value: railResults,
@@ -1686,7 +1751,7 @@ onmessage = (e) => {
     }
   }
 
-  postMessage({
+  emit({
     type: "done",
     count:
       directResults.length +
@@ -1694,4 +1759,40 @@ onmessage = (e) => {
       transfer2Results.length +
       railResults.length,
   });
+};
+
+onmessage = (e) => {
+  const data = e.data || {};
+  if (data.type === "init") {
+    if (!data.routeList || !data.stopList) {
+      postMessage({ type: "ready", dbVersion: data.dbVersion ?? null });
+      return;
+    }
+    initDbIndex(
+      data.routeList,
+      data.stopList,
+      data.serviceDayMap || null,
+      data.dbVersion ?? null
+    );
+    postMessage({ type: "ready", dbVersion: data.dbVersion ?? null });
+    return;
+  }
+  if (data.type === "search") {
+    runSearch(dbState, data);
+    return;
+  }
+  // Legacy one-shot payload fallback
+  if (!data.routeList || !data.stopList || !data.start || !data.end) {
+    postMessage({ type: "done", count: 0 });
+    return;
+  }
+  if (
+    !dbState ||
+    dbState.routeList !== data.routeList ||
+    dbState.stopList !== data.stopList ||
+    dbState.serviceDayMap !== (data.serviceDayMap || null)
+  ) {
+    initDbIndex(data.routeList, data.stopList, data.serviceDayMap || null, null);
+  }
+  runSearch(dbState, data);
 };
