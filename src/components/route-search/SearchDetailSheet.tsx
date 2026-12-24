@@ -143,8 +143,13 @@ const SearchDetailSheet = ({
     const hasMtr = itinerary.legs.some(
       (l) => l.type === "transit" && l.co === "mtr"
     );
+    const hasRail =
+      hasMtr ||
+      itinerary.legs.some((l) => l.type === "transit" && l.co === "lightRail");
     if (hasMtr) {
       void preloadMtrStationIds();
+    }
+    if (hasRail) {
       void preloadMtrFares();
     }
   }, [itinerary.id, itinerary.legs, baseTimestamp]);
