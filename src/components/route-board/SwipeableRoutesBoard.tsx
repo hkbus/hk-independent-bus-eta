@@ -65,17 +65,40 @@ const SwipeableRoutesBoard = ({
     return Object.entries(TRANSPORT_SEARCH_OPTIONS)
       .filter(([key]) => isRecentSearchShown || key !== "recent")
       .map(([tab, searchOptions]) => {
+        if (tab === "recent") {
+          const recentMatches = routeSearchHistory
+            .filter((routeNo) => routeNo.startsWith(searchRoute.toUpperCase()))
+            .filter((routeNo) => routeList[routeNo])
+            .map((routeNo) => [routeNo, routeList[routeNo]]);
+
+          if (searchRoute.length === 0) {
+            return createItemData(
+              recentMatches,
+              vibrateDuration,
+              tab,
+              recentMatches.length
+            );
+          }
+
+          const recentRouteSet = new Set(
+            recentMatches.map(([routeNo]) => routeNo)
+          );
+          const otherMatches = baseRouteList.filter(
+            ([routeNo]) => !recentRouteSet.has(routeNo)
+          );
+
+          return createItemData(
+            [...recentMatches, ...otherMatches],
+            vibrateDuration,
+            tab,
+            recentMatches.length
+          );
+        }
+
         return createItemData(
-          tab === "recent"
-            ? routeSearchHistory
-                .filter((routeNo) =>
-                  routeNo.startsWith(searchRoute.toUpperCase())
-                )
-                .filter((routeNo) => routeList[routeNo])
-                .map((routeNo) => [routeNo, routeList[routeNo]])
-            : baseRouteList.filter(([, { co }]) =>
-                co.some((c) => searchOptions.includes(c))
-              ),
+          baseRouteList.filter(([, { co }]) =>
+            co.some((c) => searchOptions.includes(c))
+          ),
           vibrateDuration,
           tab
         );
@@ -138,7 +161,8 @@ const SwipeableRoutesBoard = ({
                   flexDirection="column"
                   gap={1}
                 >
-                  {availableBoardTab[index] !== "recent" ? (
+                  {availableBoardTab[index] !== "recent" ||
+                  searchRoute.length > 0 ? (
                     <>
                       <Box display="flex" alignItems="center">
                         <SentimentVeryDissatisfiedIcon fontSize="small" />
@@ -157,11 +181,6 @@ const SwipeableRoutesBoard = ({
                     <Box display="flex" alignItems="center" gap={2}>
                       <Box display="flex" alignItems="center">
                         <SentimentVeryDissatisfiedIcon fontSize="small" />
-                        {searchRoute.length > 0 && (
-                          <Typography variant="h6">
-                            &quot;{searchRoute}&quot;
-                          </Typography>
-                        )}
                       </Box>
                       <Typography variant="h6">
                         {t("no-recent-search")}
@@ -169,25 +188,29 @@ const SwipeableRoutesBoard = ({
                     </Box>
                   )}
                 </Box>
-                {availableBoardTab[index] !== "all" && (
-                  <Box display="flex">
-                    <Typography variant="h6">
-                      <Trans
-                        i18nKey="tap-here-to-search-all-routes"
-                        components={{
-                          TapHereLink: (
-                            <Typography
-                              variant="h6"
-                              component="span"
-                              sx={clickableLinkSx}
-                              onClick={() => onChangeTab("all")}
-                            />
-                          ),
-                        }}
-                      />
-                    </Typography>
-                  </Box>
-                )}
+                {availableBoardTab[index] !== "all" &&
+                  !(
+                    availableBoardTab[index] === "recent" &&
+                    searchRoute.length > 0
+                  ) && (
+                    <Box display="flex">
+                      <Typography variant="h6">
+                        <Trans
+                          i18nKey="tap-here-to-search-all-routes"
+                          components={{
+                            TapHereLink: (
+                              <Typography
+                                variant="h6"
+                                component="span"
+                                sx={clickableLinkSx}
+                                onClick={() => onChangeTab("all")}
+                              />
+                            ),
+                          }}
+                        />
+                      </Typography>
+                    </Box>
+                  )}
               </Box>
             )}
           </AutoSizer>
@@ -232,11 +255,14 @@ const SwipeableRoutesBoard = ({
   );
 };
 
-const createItemData = memorize((routeList, vibrateDuration, tab) => ({
-  routeList,
-  vibrateDuration,
-  tab,
-}));
+const createItemData = memorize(
+  (routeList, vibrateDuration, tab, recentCount = 0) => ({
+    routeList,
+    vibrateDuration,
+    tab,
+    recentCount,
+  })
+);
 
 const VirtualizeSwipeableViews = bindKeyboard(virtualize(SwipeableViews));
 
