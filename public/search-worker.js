@@ -398,6 +398,11 @@ const HK_REF_LAT = 22.32;
 const HK_M_PER_LAT = 110540;
 const HK_M_PER_LNG =
   111320 * Math.max(0.2, Math.cos((HK_REF_LAT * Math.PI) / 180));
+const STOP_GRID_CELL = 1200;
+const TRIPLE_STRIDE = 8192;
+const TRIPLE_STRIDE_SQ = TRIPLE_STRIDE * TRIPLE_STRIDE;
+
+const toGridKey = (cx, cy) => (cx + 32768) * 65536 + (cy + 32768);
 
 const isRailCo = (co) => co === "mtr" || co === "lightRail";
 const railLineKey = (routeId, routeObj) =>
@@ -405,10 +410,99 @@ const railLineKey = (routeId, routeObj) =>
     .replace(/\*+$/, "")
     .toUpperCase();
 
+// Precompile route.freq into flat [timeA, timeB, ...] weekly-minute intervals.
+// Returns null when the route should always be treated as operating.
+const compileFreqWindows = (freq, serviceDayMap) => {
+  if (!freq || !serviceDayMap) return null;
+  const entries = Object.entries(freq);
+  if (entries.length === 0) return null;
+  const out = [];
+  for (let i = 0; i < entries.length; i++) {
+    const [serviceId, startTimes] = entries[i];
+    const days = serviceDayMap[serviceId];
+    if (!days) return null;
+    const ranges = Object.entries(startTimes || {});
+    for (let d = 0; d < days.length; d++) {
+      if (!Number(days[d])) continue;
+      for (let r = 0; r < ranges.length; r++) {
+        const [startTime, endSpec] = ranges[r];
+        const timeA = getWeeklyTimestamp(d, startTime);
+        let timeB = getWeeklyTimestamp(d, endSpec ? endSpec[0] : startTime);
+        if (timeB < timeA) timeB += 1440;
+        out.push(timeA, timeB);
+      }
+    }
+  }
+  return new Int32Array(out);
+};
+
+const isOperatingCompiled = (windows, target) => {
+  if (windows === null) return true;
+  if (target < 0) return true;
+  const n = windows.length;
+  const targetPlus = target + 10080;
+  const targetMinus = target - 10080;
+  for (let i = 0; i < n; i += 2) {
+    const a = windows[i] - 100;
+    const b = windows[i + 1] + 30;
+    if (
+      (a <= target && target <= b) ||
+      (a <= targetPlus && targetPlus <= b) ||
+      (a <= targetMinus && targetMinus <= b)
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const getStopsWithinGrid = (stopGrid, target, maxDist) => {
+  const maxSq = maxDist * maxDist;
+  const cx = Math.floor((target.lng * HK_M_PER_LNG) / STOP_GRID_CELL);
+  const cy = Math.floor((target.lat * HK_M_PER_LAT) / STOP_GRID_CELL);
+  const res = [];
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const bucket = stopGrid.get(toGridKey(cx + dx, cy + dy));
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const s = bucket[i];
+        const dxm = (s.loc.lng - target.lng) * HK_M_PER_LNG;
+        const dym = (s.loc.lat - target.lat) * HK_M_PER_LAT;
+        if (dxm * dxm + dym * dym <= maxSq * 1.04) {
+          const dist = getDistance(s.loc, target);
+          if (dist <= maxDist) {
+            res.push({ stopId: s.sid, dist });
+          }
+        }
+      }
+    }
+  }
+  res.sort((a, b) => a.dist - b.dist);
+  return res;
+};
+
 let dbState = null;
 
 const initDbIndex = (routeList, stopList, serviceDayMap, dbVersion) => {
   const stopIds = Object.keys(stopList);
+  const stopGrid = new Map();
+  for (let i = 0; i < stopIds.length; i++) {
+    const sid = stopIds[i];
+    const loc = stopList[sid]?.location;
+    if (!loc) continue;
+    const key = toGridKey(
+      Math.floor((loc.lng * HK_M_PER_LNG) / STOP_GRID_CELL),
+      Math.floor((loc.lat * HK_M_PER_LAT) / STOP_GRID_CELL)
+    );
+    let bucket = stopGrid.get(key);
+    if (!bucket) {
+      bucket = [];
+      stopGrid.set(key, bucket);
+    }
+    bucket.push({ sid, loc });
+  }
+
   const routeEntries = Object.entries(routeList);
   const scheduledCoRoutes = new Set();
   for (let r = 0; r < routeEntries.length; r++) {
@@ -419,6 +513,8 @@ const initDbIndex = (routeList, stopList, serviceDayMap, dbVersion) => {
   }
 
   const staticRoutes = [];
+  const lineDestMap = new Map();
+  let nextLineDestId = 1;
   for (let r = 0; r < routeEntries.length; r++) {
     const [routeId, route] = routeEntries[r];
     if (!route || !route.stops) continue;
@@ -449,15 +545,28 @@ const initDbIndex = (routeList, stopList, serviceDayMap, dbVersion) => {
     const { co, stops } = pickCanonicalStops(route);
     if (!co || stops.length < 2) continue;
     const cumMin = computeCumMin(co, route, stopList, stops);
+    const name = route.route || routeId.split("+")[0];
+    const destEn = (route.dest?.en || "").trim().toLowerCase();
+    let lineDestId = -1;
+    if (destEn) {
+      const ldKey = `${co}|${name}|${destEn}`;
+      lineDestId = lineDestMap.get(ldKey);
+      if (lineDestId === undefined) {
+        lineDestId = nextLineDestId++;
+        lineDestMap.set(ldKey, lineDestId);
+      }
+    }
     staticRoutes.push({
+      rIdx: staticRoutes.length,
       routeId,
       route,
-      freq: route.freq,
+      freqWindows: compileFreqWindows(route.freq, serviceDayMap),
       co,
       stops,
       cumMin,
-      name: route.route || routeId.split("+")[0],
-      destEn: (route.dest?.en || "").trim().toLowerCase(),
+      name,
+      destEn,
+      lineDestId,
       line: isRailCo(co) ? railLineKey(routeId, route) : "",
     });
   }
@@ -468,6 +577,7 @@ const initDbIndex = (routeList, stopList, serviceDayMap, dbVersion) => {
     stopList,
     serviceDayMap,
     stopIds,
+    stopGrid,
     staticRoutes,
     railIndexCache: new Map(),
   };
@@ -571,12 +681,21 @@ const runSearch = (db, params) => {
     return;
   }
 
-  const { routeList, stopList, serviceDayMap, stopIds, staticRoutes } = db;
+  const { routeList, stopList, stopGrid, staticRoutes } = db;
   const maxWalk = Math.max(200, Math.min(1200, walkCapMeters));
   const maxXferWalk =
     typeof transferWalkCapMeters === "number"
       ? transferWalkCapMeters
       : Math.min(maxWalk, 450);
+
+  let targetWts = -1;
+  if (Number.isFinite(refTimeMs)) {
+    const hkt = new Date(refTimeMs + 8 * 60 * 60 * 1000);
+    targetWts =
+      (isHoliday ? 0 : hkt.getUTCDay()) * 1440 +
+      hkt.getUTCHours() * 60 +
+      hkt.getUTCMinutes();
+  }
 
   // Build active route cache + stop -> [{ routeId, idx }] index from precomputed static routes
   const routeStopsCache = {};
@@ -584,13 +703,11 @@ const runSearch = (db, params) => {
 
   for (let r = 0; r < staticRoutes.length; r++) {
     const entry = staticRoutes[r];
-    if (
-      !isRouteOperatingAround(entry.freq, isHoliday, serviceDayMap, refTimeMs)
-    ) {
+    if (!isOperatingCompiled(entry.freqWindows, targetWts)) {
       continue;
     }
-    const { routeId, co, stops, cumMin } = entry;
-    routeStopsCache[routeId] = { co, stops, cumMin };
+    const { routeId, co, stops, cumMin, rIdx, lineDestId } = entry;
+    routeStopsCache[routeId] = { co, stops, cumMin, rIdx, lineDestId };
     for (let idx = 0; idx < stops.length; idx++) {
       const sid = stops[idx];
       if (!stopList[sid]?.location) continue;
@@ -599,9 +716,9 @@ const runSearch = (db, params) => {
     }
   }
 
-  // 1) Origin & destination nearby stops
-  const startStops = getStopsWithin(stopList, stopIds, start, maxWalk);
-  const endStops = getStopsWithin(stopList, stopIds, end, maxWalk);
+  // 1) Origin & destination nearby stops via precomputed spatial grid
+  const startStops = getStopsWithinGrid(stopGrid, start, maxWalk);
+  const endStops = getStopsWithinGrid(stopGrid, end, maxWalk);
 
   if (startStops.length === 0 || endStops.length === 0) {
     emit({ type: "done", count: 0 });
@@ -693,7 +810,7 @@ const runSearch = (db, params) => {
   const refLat = start.lat;
   const mPerLat = 110540;
   const mPerLng = 111320 * Math.max(0.2, Math.cos((refLat * Math.PI) / 180));
-  const toCellKey = (cx, cy) => `${cx},${cy}`;
+  const toCellKey = toGridKey;
 
   // Grid contains stops belonging to routes that can reach the destination
   const endGrid = new Map();
@@ -732,16 +849,9 @@ const runSearch = (db, params) => {
 
   const isSameLineSameDest = (idA, idB) => {
     if (idA === idB) return true;
-    const ra = routeList[idA];
-    const rb = routeList[idB];
-    if (!ra || !rb) return false;
-    if (routeStopsCache[idA]?.co !== routeStopsCache[idB]?.co) return false;
-    const nameA = ra.route || idA.split("+")[0];
-    const nameB = rb.route || idB.split("+")[0];
-    if (nameA !== nameB) return false;
-    const destA = (ra.dest?.en || "").trim().toLowerCase();
-    const destB = (rb.dest?.en || "").trim().toLowerCase();
-    return destA !== "" && destA === destB;
+    const a = routeStopsCache[idA];
+    const b = routeStopsCache[idB];
+    return Boolean(a && b && a.lineDestId !== -1 && a.lineDestId === b.lineDestId);
   };
   const hasRedundantRailLeg = (fullLegs) => {
     for (let i = 0; i < fullLegs.length - 1; i++) {
@@ -926,7 +1036,13 @@ const runSearch = (db, params) => {
     for (let i = 0; i < startRouteIds.length; i++) {
       const r1Id = startRouteIds[i];
       if (directRouteSet.has(r1Id)) continue;
-      const { co: co1, stops: s1, cumMin: cum1 } = routeStopsCache[r1Id];
+      const {
+        co: co1,
+        stops: s1,
+        cumMin: cum1,
+        rIdx: r1Idx,
+        lineDestId: ld1,
+      } = routeStopsCache[r1Id];
       const m1 = modeBucket(co1);
       const opts = startRouteMap[r1Id].options;
       const minStartIdx = opts.reduce((mn, o) => (o.idx < mn ? o.idx : mn), Infinity);
@@ -948,6 +1064,8 @@ const runSearch = (db, params) => {
         if (bestOn1 === -1) continue;
         insertBestPerStop(startReachByStop, sid, {
           routeId: r1Id,
+          rIdx: r1Idx,
+          lineDestId: ld1,
           mode: m1,
           on: bestOn1,
           off: off1,
@@ -961,7 +1079,13 @@ const runSearch = (db, params) => {
     for (let i = 0; i < endRouteIds.length; i++) {
       const r3Id = endRouteIds[i];
       if (directRouteSet.has(r3Id)) continue;
-      const { co: co3, stops: s3, cumMin: cum3 } = routeStopsCache[r3Id];
+      const {
+        co: co3,
+        stops: s3,
+        cumMin: cum3,
+        rIdx: r3Idx,
+        lineDestId: ld3,
+      } = routeStopsCache[r3Id];
       const m3 = modeBucket(co3);
       const opts = endRouteMap[r3Id].options;
       const maxEndIdx = opts.reduce((mx, o) => (o.idx > mx ? o.idx : mx), -1);
@@ -983,6 +1107,8 @@ const runSearch = (db, params) => {
         if (bestOff3 === -1) continue;
         insertBestPerStop(endReachByStop, sid, {
           routeId: r3Id,
+          rIdx: r3Idx,
+          lineDestId: ld3,
           mode: m3,
           on: on3,
           off: bestOff3,
@@ -1016,12 +1142,12 @@ const runSearch = (db, params) => {
     const MAX_PREFIXES = 4;
     const MAX_RAIL_PREFIXES = 2;
     const upsertPrefix = (list, maxLen, cand) => {
-      const existingIdx = list.findIndex((x) => x.r1Id === cand.r1Id);
-      if (existingIdx !== -1) {
-        if (cand.normCost < list[existingIdx].normCost) {
-          list[existingIdx] = cand;
+      const r1Idx = cand.r1Idx;
+      for (let k = 0; k < list.length; k++) {
+        if (list[k].r1Idx === r1Idx) {
+          if (cand.normCost < list[k].normCost) list[k] = cand;
+          return;
         }
-        return;
       }
       if (list.length < maxLen) {
         list.push(cand);
@@ -1037,16 +1163,64 @@ const runSearch = (db, params) => {
         list[worstIdx] = cand;
       }
     };
+    const tryPrefixList = (
+      prefixes,
+      suf,
+      r2Id,
+      r2BaseKey,
+      cum2i,
+      off2,
+      xfer2Min
+    ) => {
+      const r3Idx = suf.rIdx;
+      const ld3 = suf.lineDestId;
+      const tailCost = cum2i + xfer2Min + suf.cost;
+      const r23Key = r2BaseKey + r3Idx;
+      for (let pIdx = 0; pIdx < prefixes.length; pIdx++) {
+        const pre = prefixes[pIdx];
+        if (pre.on2 >= off2) continue;
+        if (
+          pre.r1Idx === r3Idx ||
+          (ld3 !== -1 && pre.lineDestId === ld3)
+        ) {
+          continue;
+        }
+        const totalCost = pre.normCost + tailCost;
+        const tripleKey = pre.r1Idx * TRIPLE_STRIDE_SQ + r23Key;
+        const prev = bestTriples.get(tripleKey);
+        if (!prev || totalCost < prev.cost) {
+          bestTriples.set(tripleKey, {
+            r1Id: pre.r1Id,
+            on1: pre.on1,
+            off1: pre.off1,
+            r2Id,
+            on2: pre.on2,
+            off2,
+            r3Id: suf.routeId,
+            on3: suf.on,
+            off3: suf.off,
+            cost: totalCost,
+          });
+        }
+      }
+    };
     const allRouteIds = Object.keys(routeStopsCache);
     for (let r = 0; r < allRouteIds.length; r++) {
       const r2Id = allRouteIds[r];
       if (directRouteSet.has(r2Id)) continue;
       if (startRouteMap[r2Id] && endRouteMap[r2Id]) continue;
-      const { co: co2, stops: s2, cumMin: cum2 } = routeStopsCache[r2Id];
+      const {
+        co: co2,
+        stops: s2,
+        cumMin: cum2,
+        rIdx: r2Idx,
+        lineDestId: ld2,
+      } = routeStopsCache[r2Id];
       const r2IsMtr = co2 === "mtr";
+      const r2BaseKey = r2Idx * TRIPLE_STRIDE;
 
-      let bestPrefixes = []; // top 4 distinct r1 prefixes seen before current index
-      let bestRailPrefixes = []; // reserved top 2 MTR/Light Rail r1 prefixes
+      const bestPrefixes = []; // top 4 distinct r1 prefixes seen before current index
+      const bestRailPrefixes = []; // reserved top 2 MTR/Light Rail r1 prefixes
 
       for (let i = 0; i < s2.length; i++) {
         const sid2 = s2[i];
@@ -1057,38 +1231,11 @@ const runSearch = (db, params) => {
 
         // Combine current best prefixes with suffixes reachable at stop i
         if (bestPrefixes.length > 0 || bestRailPrefixes.length > 0) {
-          const tryPrefixList = (
-            prefixes,
-            suf,
-            r3Id,
-            xfer2Min
-          ) => {
-            for (let pIdx = 0; pIdx < prefixes.length; pIdx++) {
-              const pre = prefixes[pIdx];
-              if (pre.on2 >= i || isSameLineSameDest(pre.r1Id, r3Id)) continue;
-              const totalCost =
-                pre.normCost + cum2[i] + xfer2Min + suf.cost;
-              const tripleKey = `${pre.r1Id}>${r2Id}>${r3Id}`;
-              const prev = bestTriples.get(tripleKey);
-              if (!prev || totalCost < prev.cost) {
-                bestTriples.set(tripleKey, {
-                  r1Id: pre.r1Id,
-                  on1: pre.on1,
-                  off1: pre.off1,
-                  r2Id,
-                  on2: pre.on2,
-                  off2: i,
-                  r3Id,
-                  on3: suf.on,
-                  off3: suf.off,
-                  cost: totalCost,
-                });
-              }
-            }
-          };
+          const cum2i = cum2[i];
           for (let dx = -1; dx <= 1; dx++) {
+            const gx = cx + dx;
             for (let dy = -1; dy <= 1; dy++) {
-              const eBucket = endReachGrid.get(toCellKey(cx + dx, cy + dy));
+              const eBucket = endReachGrid.get(toCellKey(gx, cy + dy));
               if (!eBucket) continue;
               for (let b = 0; b < eBucket.length; b++) {
                 const { sid: sid3, loc: loc3, entries } = eBucket[b];
@@ -1098,13 +1245,38 @@ const runSearch = (db, params) => {
                 const xfer2Default = d2 / 75 + 4;
                 for (let eIdx = 0; eIdx < entries.length; eIdx++) {
                   const suf = entries[eIdx];
-                  if (isSameLineSameDest(suf.routeId, r2Id)) continue;
+                  if (
+                    suf.rIdx === r2Idx ||
+                    (ld2 !== -1 && suf.lineDestId === ld2)
+                  ) {
+                    continue;
+                  }
                   const xfer2Min =
                     r2IsMtr && suf.mode === "mtr"
                       ? getMtrTransferWalkMin(sid2, sid3, d2) + 2
                       : xfer2Default;
-                  tryPrefixList(bestPrefixes, suf, suf.routeId, xfer2Min);
-                  tryPrefixList(bestRailPrefixes, suf, suf.routeId, xfer2Min);
+                  if (bestPrefixes.length > 0) {
+                    tryPrefixList(
+                      bestPrefixes,
+                      suf,
+                      r2Id,
+                      r2BaseKey,
+                      cum2i,
+                      i,
+                      xfer2Min
+                    );
+                  }
+                  if (bestRailPrefixes.length > 0) {
+                    tryPrefixList(
+                      bestRailPrefixes,
+                      suf,
+                      r2Id,
+                      r2BaseKey,
+                      cum2i,
+                      i,
+                      xfer2Min
+                    );
+                  }
                 }
               }
             }
@@ -1112,9 +1284,11 @@ const runSearch = (db, params) => {
         }
 
         // Update best prefixes boarding r2 at stop i
+        const cum2i = cum2[i];
         for (let dx = -1; dx <= 1; dx++) {
+          const gx = cx + dx;
           for (let dy = -1; dy <= 1; dy++) {
-            const sBucket = startReachGrid.get(toCellKey(cx + dx, cy + dy));
+            const sBucket = startReachGrid.get(toCellKey(gx, cy + dy));
             if (!sBucket) continue;
             for (let b = 0; b < sBucket.length; b++) {
               const { sid: sid1, loc: loc1, entries } = sBucket[b];
@@ -1124,19 +1298,24 @@ const runSearch = (db, params) => {
               const xfer1Default = d1 / 75 + 4;
               for (let eIdx = 0; eIdx < entries.length; eIdx++) {
                 const pre = entries[eIdx];
-                if (isSameLineSameDest(pre.routeId, r2Id)) continue;
+                if (
+                  pre.rIdx === r2Idx ||
+                  (ld2 !== -1 && pre.lineDestId === ld2)
+                ) {
+                  continue;
+                }
                 const xfer1Min =
                   r2IsMtr && pre.mode === "mtr"
                     ? getMtrTransferWalkMin(sid1, sid2, d1) + 2
                     : xfer1Default;
-                const candCost = pre.cost + xfer1Min;
-                // Exact DP normalization: cost(start -> i) - cum2[i]
                 const cand = {
                   r1Id: pre.routeId,
+                  r1Idx: pre.rIdx,
+                  lineDestId: pre.lineDestId,
                   on1: pre.on,
                   off1: pre.off,
                   on2: i,
-                  normCost: candCost - cum2[i],
+                  normCost: pre.cost + xfer1Min - cum2i,
                 };
                 upsertPrefix(bestPrefixes, MAX_PREFIXES, cand);
                 if (pre.mode === "mtr" || pre.mode === "lightRail") {

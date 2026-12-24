@@ -333,6 +333,10 @@ const RouteSearch = () => {
   );
   const [etaGateOpen, setEtaGateOpen] = useState(false);
   const [etaWaitTimedOut, setEtaWaitTimedOut] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(20);
+  useEffect(() => {
+    setVisibleCount(20);
+  }, [sortBy, locations.start, locations.end]);
   const [effectiveDurations, setEffectiveDurations] = useState<
     Record<string, number>
   >({});
@@ -869,10 +873,15 @@ const RouteSearch = () => {
     stopOverrides,
   ]);
 
+  const visibleGroups = useMemo(
+    () => groupedResults.slice(0, visibleCount),
+    [groupedResults, visibleCount]
+  );
+
   const expectedEtaKeys = useMemo(() => {
     if (!isOnline || status !== "done") return [] as string[];
     const set = new Set<string>();
-    groupedResults.forEach((g) => {
+    visibleGroups.forEach((g) => {
       const departMs = getItineraryDepartMs(g.primary);
       if (!isNearEnoughForLiveEta(leaveTime.mode, departMs)) return;
       const transitLegs = g.primary.legs.filter(
@@ -894,7 +903,7 @@ const RouteSearch = () => {
   }, [
     isOnline,
     status,
-    groupedResults,
+    visibleGroups,
     getItineraryDepartMs,
     leaveTime.mode,
     stopOverrides,
@@ -1573,7 +1582,7 @@ const RouteSearch = () => {
                         </Box>
                       );
                     })()}
-                  {groupedResults.map((group) => (
+                  {visibleGroups.map((group) => (
                     <SearchResultList
                       key={group.key}
                       itinerary={group.primary}
@@ -1601,6 +1610,44 @@ const RouteSearch = () => {
                       onMissedConnectionChange={handleMissedConnectionChange}
                     />
                   ))}
+                  {groupedResults.length > visibleCount && (
+                    <Box
+                      sx={{
+                        display: "flex",
+                        justifyContent: "center",
+                        py: 1.5,
+                        px: 2,
+                      }}
+                    >
+                      <ButtonBase
+                        onClick={() => setVisibleCount((c) => c + 20)}
+                        sx={{
+                          width: "100%",
+                          py: 1.1,
+                          borderRadius: 2,
+                          fontSize: "0.85rem",
+                          fontWeight: 600,
+                          color: "text.primary",
+                          border: (theme) =>
+                            `1px solid ${theme.palette.divider}`,
+                          backgroundColor: (theme) =>
+                            theme.palette.mode === "dark"
+                              ? "rgba(255,255,255,0.04)"
+                              : "rgba(0,0,0,0.02)",
+                          "&:hover": {
+                            backgroundColor: (theme) =>
+                              theme.palette.mode === "dark"
+                                ? "rgba(255,255,255,0.08)"
+                                : "rgba(0,0,0,0.05)",
+                          },
+                        }}
+                      >
+                        {language === "zh"
+                          ? `顯示更多路線（餘下 ${groupedResults.length - visibleCount} 個）`
+                          : `Show more routes (${groupedResults.length - visibleCount} more)`}
+                      </ButtonBase>
+                    </Box>
+                  )}
                 </Box>
               )
             )}
