@@ -608,6 +608,40 @@ onmessage = (e) => {
     return dx * dx + dy * dy;
   };
 
+  const isRailCo = (co) => co === "mtr" || co === "lightRail";
+  const isSameLineSameDest = (idA, idB) => {
+    if (idA === idB) return true;
+    const ra = routeList[idA];
+    const rb = routeList[idB];
+    if (!ra || !rb) return false;
+    if (routeStopsCache[idA]?.co !== routeStopsCache[idB]?.co) return false;
+    const nameA = ra.route || idA.split("+")[0];
+    const nameB = rb.route || idB.split("+")[0];
+    if (nameA !== nameB) return false;
+    const destA = (ra.dest?.en || "").trim().toLowerCase();
+    const destB = (rb.dest?.en || "").trim().toLowerCase();
+    return destA !== "" && destA === destB;
+  };
+  const hasRedundantRailLeg = (fullLegs) => {
+    for (let i = 0; i < fullLegs.length - 1; i++) {
+      const a = fullLegs[i];
+      const b = fullLegs[i + 1];
+      const ra = routeStopsCache[a.routeId];
+      const rb = routeStopsCache[b.routeId];
+      if (!ra || !rb || !isRailCo(ra.co) || !isRailCo(rb.co)) continue;
+      if (isSameLineSameDest(a.routeId, b.routeId)) return true;
+      const onStopA = ra.stops[a.on];
+      for (let k = 0; k < b.off; k++) {
+        if (rb.stops[k] === onStopA) return true;
+      }
+      const offStopB = rb.stops[b.off];
+      for (let k = a.on + 1; k < ra.stops.length; k++) {
+        if (ra.stops[k] === offStopB) return true;
+      }
+    }
+    return false;
+  };
+
   // Track best transfer option per (r1, r2) pair
   const bestXferPairs = new Map();
   const directBestMin =
@@ -644,6 +678,7 @@ onmessage = (e) => {
 
             // Quick lower bound on exact pair key
             const r2Id = cand.routeId;
+            if (isSameLineSameDest(r1Id, r2Id)) continue;
             const pairKey = `${r1Id}>${r2Id}`;
             const endInfo = endRouteMap[r2Id];
             // Pick best valid on1 strictly before off1
@@ -695,15 +730,17 @@ onmessage = (e) => {
 
   const transferCandidates = [];
   bestXferPairs.forEach((p) => {
+    const legs = [
+      { routeId: p.r1Id, on: p.on1, off: p.off1 },
+      { routeId: p.r2Id, on: p.on2, off: p.off2 },
+    ];
+    if (hasRedundantRailLeg(legs)) return;
     const it = buildItinerary(
       routeList,
       stopList,
       start,
       end,
-      [
-        { routeId: p.r1Id, on: p.on1, off: p.off1 },
-        { routeId: p.r2Id, on: p.on2, off: p.off2 },
-      ],
+      legs,
       isHoliday
     );
     // Skip absurdly slow transfers when a fast direct route already exists
@@ -907,7 +944,7 @@ onmessage = (e) => {
           ) => {
             for (let pIdx = 0; pIdx < prefixes.length; pIdx++) {
               const pre = prefixes[pIdx];
-              if (pre.on2 >= i || pre.r1Id === r3Id) continue;
+              if (pre.on2 >= i || isSameLineSameDest(pre.r1Id, r3Id)) continue;
               const totalCost =
                 pre.normCost + cum2[i] + xfer2Min + suf.cost;
               const tripleKey = `${pre.r1Id}>${r2Id}>${r3Id}`;
@@ -940,7 +977,7 @@ onmessage = (e) => {
                 const xfer2Default = d2 / 75 + 4;
                 for (let eIdx = 0; eIdx < entries.length; eIdx++) {
                   const suf = entries[eIdx];
-                  if (suf.routeId === r2Id) continue;
+                  if (isSameLineSameDest(suf.routeId, r2Id)) continue;
                   const xfer2Min =
                     r2IsMtr && suf.mode === "mtr"
                       ? getMtrTransferWalkMin(sid2, sid3, d2) + 2
@@ -966,7 +1003,7 @@ onmessage = (e) => {
               const xfer1Default = d1 / 75 + 4;
               for (let eIdx = 0; eIdx < entries.length; eIdx++) {
                 const pre = entries[eIdx];
-                if (pre.routeId === r2Id) continue;
+                if (isSameLineSameDest(pre.routeId, r2Id)) continue;
                 const xfer1Min =
                   r2IsMtr && pre.mode === "mtr"
                     ? getMtrTransferWalkMin(sid1, sid2, d1) + 2
@@ -1003,16 +1040,18 @@ onmessage = (e) => {
     const transfer2Candidates = [];
     for (let i = 0; i < sortedTriples.length; i++) {
       const t = sortedTriples[i];
+      const legs = [
+        { routeId: t.r1Id, on: t.on1, off: t.off1 },
+        { routeId: t.r2Id, on: t.on2, off: t.off2 },
+        { routeId: t.r3Id, on: t.on3, off: t.off3 },
+      ];
+      if (hasRedundantRailLeg(legs)) continue;
       const it = buildItinerary(
         routeList,
         stopList,
         start,
         end,
-        [
-          { routeId: t.r1Id, on: t.on1, off: t.off1 },
-          { routeId: t.r2Id, on: t.on2, off: t.off2 },
-          { routeId: t.r3Id, on: t.on3, off: t.off3 },
-        ],
+        legs,
         isHoliday
       );
       if (!hasBaseline || it.estTotalMin <= maxAllowed3LegMin) {
@@ -1046,7 +1085,6 @@ onmessage = (e) => {
     !(transferResults.length >= 2 && transferBestMin <= 20);
 
   if (shouldRunRailPhase) {
-    const isRailCo = (co) => co === "mtr" || co === "lightRail";
     const railLineKey = (routeId, routeObj) =>
       String(routeObj?.route || routeId.split("+")[0] || "")
         .replace(/\*+$/, "")
@@ -1342,25 +1380,6 @@ onmessage = (e) => {
           return true;
         }
         return cost <= prev + slack;
-      };
-
-      const hasRedundantRailLeg = (fullLegs) => {
-        for (let i = 0; i < fullLegs.length - 1; i++) {
-          const a = fullLegs[i];
-          const b = fullLegs[i + 1];
-          const ra = routeStopsCache[a.routeId];
-          const rb = routeStopsCache[b.routeId];
-          if (!isRailCo(ra.co) || !isRailCo(rb.co)) continue;
-          const onStopA = ra.stops[a.on];
-          for (let k = 0; k < b.off; k++) {
-            if (rb.stops[k] === onStopA) return true;
-          }
-          const offStopB = rb.stops[b.off];
-          for (let k = a.on + 1; k < ra.stops.length; k++) {
-            if (ra.stops[k] === offStopB) return true;
-          }
-        }
-        return false;
       };
 
       const bestPureRailChains = new Map();
