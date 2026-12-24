@@ -59,7 +59,7 @@ import DbContext from "../context/DbContext";
 const Settings = () => {
   const {
     AppTitle,
-    db: { schemaVersion, versionMd5, updateTime },
+    db: { schemaVersion, versionMd5, dbWriteTime },
     renewDb,
     autoRenew,
     toggleAutoDbRenew,
@@ -97,8 +97,7 @@ const Settings = () => {
       description: t("setting-page-description"),
       lang: language,
     });
-    setUpdating(false);
-  }, [updateTime, language, t, AppTitle]);
+  }, [language, t, AppTitle]);
 
   const updateApp = useCallback(async () => {
     const registration = await navigator.serviceWorker?.getRegistration();
@@ -174,7 +173,7 @@ const Settings = () => {
           onClick={() => {
             vibrate(vibrateDuration);
             setUpdating(true);
-            renewDb();
+            renewDb().finally(() => setUpdating(false));
           }}
         >
           <ListItemAvatar>
@@ -190,7 +189,7 @@ const Settings = () => {
             secondary={
               t("更新時間") +
               ": " +
-              new Date(updateTime)
+              new Date(dbWriteTime)
                 .toLocaleString(undefined, { hour12: false })
                 .replace(/,\s*/, " ")
             }
