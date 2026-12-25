@@ -147,6 +147,10 @@ const DraggableSheet = ({
   const startDrag = useCallback(
     (e: React.PointerEvent<HTMLDivElement>, fromHandle: boolean) => {
       if (e.button !== 0 && e.pointerType === "mouse") return;
+      // Ignore React synthetic events bubbling up from portaled overlays (e.g. Dialog, Menu)
+      if (e.target instanceof Node && !e.currentTarget.contains(e.target)) {
+        return;
+      }
       beginState(
         e.pointerId,
         e.clientX,
@@ -294,6 +298,9 @@ const DraggableSheet = ({
 
   const handleHeaderClickCapture = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
+      if (e.target instanceof Node && !e.currentTarget.contains(e.target)) {
+        return;
+      }
       if (suppressClickRef.current) {
         suppressClickRef.current = false;
         e.preventDefault();

@@ -37,12 +37,16 @@ const MINUTES = Array.from({ length: 60 }, (_, i) =>
   String(i).padStart(2, "0")
 );
 
+const LOOP_COPIES = 5;
+const MIDDLE_COPY = Math.floor(LOOP_COPIES / 2);
+
 interface WheelColumnProps {
   items: Array<{ value: string; label: string }>;
   selectedValue: string;
   onSelect: (value: string) => void;
   align?: "left" | "center" | "right";
   width?: number | string;
+  loop?: boolean;
 }
 
 const WheelColumn = ({
@@ -51,67 +55,260 @@ const WheelColumn = ({
   onSelect,
   align = "center",
   width,
+  loop = false,
 }: WheelColumnProps) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scrollTimer = useRef<number | null>(null);
+  const progTimer = useRef<number | null>(null);
+  const suppressTimer = useRef<number | null>(null);
   const isProgrammatic = useRef(false);
+  const hasPositioned = useRef(false);
+  const expectedValue = useRef<string | null>(null);
+  const suppressClick = useRef(false);
+  const dragRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startScrollTop: number;
+    moved: boolean;
+  } | null>(null);
+
+  const len = items.length;
+  const copyCount = loop && len > 0 ? LOOP_COPIES : 1;
+  const baseOffset = loop && len > 0 ? MIDDLE_COPY * len : 0;
+  const totalLen = len * copyCount;
 
   const selectedIndex = Math.max(
     0,
     items.findIndex((it) => it.value === selectedValue)
   );
 
+  const [centeredIdx, setCenteredIdx] = useState(baseOffset + selectedIndex);
+
+  const displayItems = useMemo(() => {
+    if (!loop || items.length === 0) {
+      return items.map((item, idx) => ({
+        key: item.value,
+        value: item.value,
+        label: item.label,
+        rawIdx: idx,
+      }));
+    }
+    const out: Array<{
+      key: string;
+      value: string;
+      label: string;
+      rawIdx: number;
+    }> = [];
+    for (let copy = 0; copy < LOOP_COPIES; copy++) {
+      for (let i = 0; i < items.length; i++) {
+        out.push({
+          key: `${copy}-${items[i].value}`,
+          value: items[i].value,
+          label: items[i].label,
+          rawIdx: copy * items.length + i,
+        });
+      }
+    }
+    return out;
+  }, [items, loop]);
+
+  const recenterTo = (
+    el: HTMLDivElement,
+    targetTop: number,
+    targetRaw: number
+  ) => {
+    isProgrammatic.current = true;
+    if (!dragRef.current) {
+      el.style.scrollSnapType = "none";
+    }
+    el.scrollTop = targetTop;
+    setCenteredIdx(targetRaw);
+    if (progTimer.current !== null) {
+      window.clearTimeout(progTimer.current);
+    }
+    window.requestAnimationFrame(() => {
+      if (containerRef.current && !dragRef.current) {
+        containerRef.current.style.scrollSnapType = "";
+      }
+      progTimer.current = window.setTimeout(() => {
+        isProgrammatic.current = false;
+      }, 40);
+    });
+  };
+
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
-    const targetTop = selectedIndex * ITEM_HEIGHT;
-    if (Math.abs(el.scrollTop - targetTop) > 1) {
-      isProgrammatic.current = true;
-      el.scrollTop = targetTop;
-      window.setTimeout(() => {
-        isProgrammatic.current = false;
-      }, 60);
+    if (!el || len === 0) return;
+    const curRaw = Math.max(
+      0,
+      Math.min(totalLen - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
+    );
+    const curMod = loop ? ((curRaw % len) + len) % len : curRaw;
+    if (hasPositioned.current && expectedValue.current === selectedValue) {
+      return;
     }
-  }, [selectedIndex, items.length]);
+    if (!hasPositioned.current || curMod !== selectedIndex) {
+      const targetRaw = baseOffset + selectedIndex;
+      hasPositioned.current = true;
+      expectedValue.current = selectedValue;
+      recenterTo(el, targetRaw * ITEM_HEIGHT, targetRaw);
+    }
+  }, [selectedIndex, selectedValue, len, totalLen, baseOffset, loop]);
 
   useEffect(() => {
     return () => {
       if (scrollTimer.current !== null) {
         window.clearTimeout(scrollTimer.current);
       }
+      if (progTimer.current !== null) {
+        window.clearTimeout(progTimer.current);
+      }
+      if (suppressTimer.current !== null) {
+        window.clearTimeout(suppressTimer.current);
+      }
     };
   }, []);
 
-  const handleScroll = () => {
-    if (isProgrammatic.current) return;
+  const scheduleSettle = () => {
     if (scrollTimer.current !== null) {
       window.clearTimeout(scrollTimer.current);
     }
     scrollTimer.current = window.setTimeout(() => {
       const el = containerRef.current;
-      if (!el) return;
-      const idx = Math.max(
+      if (!el || dragRef.current || len === 0) return;
+      const finalRaw = Math.max(
         0,
-        Math.min(items.length - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
+        Math.min(totalLen - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
       );
-      if (items[idx] && items[idx].value !== selectedValue) {
-        onSelect(items[idx].value);
+      const mod = loop ? ((finalRaw % len) + len) % len : finalRaw;
+      const nextVal = items[mod]?.value;
+
+      if (loop && (finalRaw < baseOffset || finalRaw >= baseOffset + len)) {
+        const recenteredRaw = baseOffset + mod;
+        recenterTo(el, recenteredRaw * ITEM_HEIGHT, recenteredRaw);
+      } else {
+        setCenteredIdx((prev) => (prev === finalRaw ? prev : finalRaw));
       }
-    }, 60);
+
+      if (nextVal !== undefined && nextVal !== selectedValue) {
+        expectedValue.current = nextVal;
+        onSelect(nextVal);
+      }
+    }, 90);
+  };
+
+  const wrapIfNearEdge = (el: HTMLDivElement): number => {
+    const raw = Math.max(
+      0,
+      Math.min(totalLen - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
+    );
+    if (!loop || len === 0) return raw;
+    const minSafe = Math.floor(len * 0.5);
+    const maxSafe = totalLen - Math.ceil(len * 0.5);
+    if (raw < minSafe || raw > maxSafe) {
+      const mod = ((raw % len) + len) % len;
+      const targetRaw = baseOffset + mod;
+      const deltaPx = (targetRaw - raw) * ITEM_HEIGHT;
+      if (dragRef.current) {
+        dragRef.current.startScrollTop += deltaPx;
+      }
+      recenterTo(el, el.scrollTop + deltaPx, targetRaw);
+      return targetRaw;
+    }
+    return raw;
+  };
+
+  const handleScroll = () => {
+    if (isProgrammatic.current) return;
+    const el = containerRef.current;
+    if (!el || len === 0) return;
+
+    const liveRaw = wrapIfNearEdge(el);
+    setCenteredIdx((prev) => (prev === liveRaw ? prev : liveRaw));
+    scheduleSettle();
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    const el = containerRef.current;
+    if (!el) return;
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startScrollTop: el.scrollTop,
+      moved: false,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragRef.current;
+    const el = containerRef.current;
+    if (!st || !el || st.pointerId !== e.pointerId) return;
+    const dy = e.clientY - st.startY;
+    if (!st.moved && Math.abs(dy) <= 4) return;
+    if (!st.moved) {
+      st.moved = true;
+      el.style.scrollSnapType = "none";
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors
+      }
+    }
+    el.scrollTop = st.startScrollTop - dy;
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragRef.current;
+    const el = containerRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    if (el) {
+      try {
+        if (el.hasPointerCapture(e.pointerId)) {
+          el.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
+    }
+    dragRef.current = null;
+    if (st.moved && el) {
+      suppressClick.current = true;
+      if (suppressTimer.current !== null) {
+        window.clearTimeout(suppressTimer.current);
+      }
+      suppressTimer.current = window.setTimeout(() => {
+        suppressClick.current = false;
+      }, 60);
+      el.style.scrollSnapType = "";
+      const targetRaw = Math.max(
+        0,
+        Math.min(totalLen - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
+      );
+      const targetTop = targetRaw * ITEM_HEIGHT;
+      if (Math.abs(el.scrollTop - targetTop) > 1) {
+        el.scrollTo({ top: targetTop, behavior: "smooth" });
+      }
+      scheduleSettle();
+    }
   };
 
   return (
     <Box
       ref={containerRef}
       onScroll={handleScroll}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       sx={{
         ...wheelColSx,
         width: width ?? "auto",
       }}
     >
       <Box sx={{ height: SPACER_HEIGHT, flexShrink: 0 }} />
-      {items.map((item, idx) => {
-        const dist = Math.abs(idx - selectedIndex);
+      {displayItems.map((item) => {
+        const dist = Math.abs(item.rawIdx - centeredIdx);
         const opacity =
           dist === 0
             ? 1
@@ -126,11 +323,13 @@ const WheelColumn = ({
           dist === 0 ? 1 : dist === 1 ? 0.94 : dist === 2 ? 0.88 : 0.82;
         return (
           <Box
-            key={item.value}
+            key={item.key}
             onClick={() => {
+              if (suppressClick.current) return;
+              expectedValue.current = item.value;
               onSelect(item.value);
               containerRef.current?.scrollTo({
-                top: idx * ITEM_HEIGHT,
+                top: item.rawIdx * ITEM_HEIGHT,
                 behavior: "smooth",
               });
             }}
@@ -318,6 +517,7 @@ const LeaveTimePickerDialog = ({
                     onSelect={setHourStr}
                     align="center"
                     width="22%"
+                    loop
                   />
                   <WheelColumn
                     items={minItems}
@@ -325,6 +525,7 @@ const LeaveTimePickerDialog = ({
                     onSelect={setMinStr}
                     align="center"
                     width="22%"
+                    loop
                   />
                 </>
               )}
@@ -439,10 +640,14 @@ const wheelsRowSx: SxProps<Theme> = {
 const wheelColSx: SxProps<Theme> = {
   height: PICKER_HEIGHT,
   overflowY: "auto",
+  overscrollBehavior: "contain",
+  touchAction: "pan-y",
   scrollSnapType: "y mandatory",
   scrollbarWidth: "none",
   "&::-webkit-scrollbar": { display: "none" },
   WebkitOverflowScrolling: "touch",
+  cursor: "grab",
+  "&:active": { cursor: "grabbing" },
   px: 0.75,
 };
 
