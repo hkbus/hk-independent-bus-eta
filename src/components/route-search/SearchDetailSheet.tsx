@@ -624,7 +624,7 @@ const SearchDetailSheet = ({
               const displayMeters = routed
                 ? routed.distanceMeters
                 : leg.distanceMeters;
-              const showMeters = !(leg.isMtrTransfer && displayMeters === 0);
+              const showMeters = displayMeters > 0;
               const walkDetail = (
                 <Box
                   sx={{

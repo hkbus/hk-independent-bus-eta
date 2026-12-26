@@ -862,11 +862,11 @@ const runSearch = (db, params) => {
       if (!ra || !rb || !isRailCo(ra.co) || !isRailCo(rb.co)) continue;
       if (isSameLineSameDest(a.routeId, b.routeId)) return true;
       const onStopA = ra.stops[a.on];
-      for (let k = 0; k < b.off; k++) {
+      for (let k = 0; k <= b.off; k++) {
         if (rb.stops[k] === onStopA) return true;
       }
       const offStopB = rb.stops[b.off];
-      for (let k = a.on + 1; k < ra.stops.length; k++) {
+      for (let k = a.on; k < ra.stops.length; k++) {
         if (ra.stops[k] === offStopB) return true;
       }
     }
@@ -1889,7 +1889,10 @@ const runSearch = (db, params) => {
                   { routeId: nextRid, on: nextOn, off },
                 ]),
                 lines: state.lines.concat([xfer.line]),
-                stopsSeen: state.stopsSeen.concat([nextSid]),
+                stopsSeen:
+                  xfer.toSid !== state.sid
+                    ? state.stopsSeen.concat([xfer.toSid, nextSid])
+                    : state.stopsSeen.concat([nextSid]),
               });
             }
           }
