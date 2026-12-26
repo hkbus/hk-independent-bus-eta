@@ -9,8 +9,6 @@ import type { ReactNode } from "react";
 import {
   DEFAULT_GEOLOCATION,
   DEFAULT_SEARCH_RANGE,
-  iOSRNWebView,
-  iOSTracking,
   isStrings,
   vibrate,
 } from "../utils";
@@ -28,6 +26,7 @@ import {
 import { DeviceOrientationPermission } from "react-world-compass";
 import useLanguage from "../hooks/useTranslation";
 import { getDaylightState } from "../sunTimes";
+import { reportVisit } from "../reportVisit";
 import {
   CUSTOM_THEME_ID,
   DEFAULT_THEME_ID,
@@ -97,10 +96,6 @@ export interface AppState {
    */
   isVisible: boolean;
   /**
-   * enable analytics or not
-   */
-  analytics: boolean;
-  /**
    * ETA refresh interval (millisecond)
    */
   refreshInterval: number;
@@ -165,7 +160,6 @@ interface AppContextValue extends AppState {
   toggleEnergyMode: () => void;
   togglePlatformMode: () => void;
   toggleVibrateDuration: () => void;
-  toggleAnalytics: () => void; // not
   updateRefreshInterval: (interval: number) => void;
   toggleAnnotateScheduled: () => void;
   toggleIsRecentSearchShown: () => void;
@@ -308,10 +302,6 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
           )
       ),
       isVisible: true,
-      analytics:
-        iOSRNWebView() && !iOSTracking()
-          ? false
-          : JSON.parse(localStorage.getItem("analytics") || "true"),
       refreshInterval: JSON.parse(
         localStorage.getItem("refreshInterval") ?? "30000"
       ),
@@ -403,6 +393,7 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       const visible = !document.hidden;
       refreshGeoWatcher();
       setVisible(visible);
+      if (visible) reportVisit();
     };
 
     // Some Android WebViews (notably react-native-webview) do NOT reliably fire
@@ -415,6 +406,7 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
     const onResume = () => {
       refreshGeoWatcher();
       setVisible(true);
+      reportVisit();
     };
 
     onVisibilityChange();
@@ -626,16 +618,6 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
         const prevPlatformMode = state.platformMode;
         const platformMode = !prevPlatformMode;
         state.platformMode = platformMode;
-      })
-    );
-  }, []);
-
-  const toggleAnalytics = useCallback(() => {
-    setStateRaw(
-      produce((state: State) => {
-        const prev = state.analytics;
-        const analytics = !prev;
-        state.analytics = analytics;
       })
     );
   }, []);
@@ -946,10 +928,6 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
   }, [state.reduceMotion]);
 
   useEffect(() => {
-    localStorage.setItem("analytics", JSON.stringify(state.analytics));
-  }, [state.analytics]);
-
-  useEffect(() => {
     localStorage.setItem(
       "refreshInterval",
       JSON.stringify(state.refreshInterval)
@@ -1016,7 +994,6 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       toggleEnergyMode,
       togglePlatformMode,
       toggleVibrateDuration,
-      toggleAnalytics,
       updateRefreshInterval,
       toggleAnnotateScheduled,
       toggleIsRecentSearchShown,
@@ -1054,7 +1031,6 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       toggleEnergyMode,
       togglePlatformMode,
       toggleVibrateDuration,
-      toggleAnalytics,
       updateRefreshInterval,
       toggleAnnotateScheduled,
       toggleIsRecentSearchShown,

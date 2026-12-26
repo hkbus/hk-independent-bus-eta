@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { Eta, fetchEtas } from "hk-bus-eta";
 import AppContext from "../context/AppContext";
 import useLanguage from "./useTranslation";
@@ -13,13 +13,11 @@ export const useEtas = (routeId: string, disable: boolean = false) => {
   const routeObj = routeList[routeKey] || DefaultRoute;
   const [etas, setEtas] = useState<Eta[] | null>(null);
   const language = useLanguage();
-  const isMounted = useRef<boolean>(false);
 
   const fetchData = useCallback(() => {
     if (!isVisible || navigator.userAgent === "prerendering") {
       // skip if prerendering
-      setEtas(null);
-      return new Promise((resolve) => resolve([]));
+      return Promise.resolve(null);
     }
     return fetchEtas({
       ...routeObj,
@@ -28,23 +26,24 @@ export const useEtas = (routeId: string, disable: boolean = false) => {
       language,
       holidays,
       serviceDayMap,
-    }).then((_etas) => {
-      if (isMounted.current) setEtas(_etas);
     });
   }, [isVisible, language, routeObj, seq, stopList, holidays, serviceDayMap]);
 
   useEffect(() => {
     if (disable) return;
-    isMounted.current = true;
-    const fetchEtaInterval = setInterval(() => {
-      fetchData();
-    }, refreshInterval);
+    let isActive = true;
+    const refresh = () =>
+      fetchData().then((_etas) => {
+        if (isActive) setEtas(_etas);
+      });
+    const fetchEtaInterval = setInterval(refresh, refreshInterval);
 
-    fetchData();
+    refresh();
 
     return () => {
-      isMounted.current = false;
+      isActive = false;
       clearInterval(fetchEtaInterval);
+      setEtas(null);
     };
   }, [routeId, fetchData, refreshInterval, disable]);
 

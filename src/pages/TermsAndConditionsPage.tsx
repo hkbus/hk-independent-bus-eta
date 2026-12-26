@@ -1,4 +1,4 @@
-import { Paper, Link } from "@mui/material";
+import { Paper } from "@mui/material";
 
 const TermsAndConditions = () => {
   return (
@@ -30,38 +30,6 @@ const TermsAndConditions = () => {
         features and it could mean that the hkbus.app app won’t work properly or
         at all.
       </p>{" "}
-      <div>
-        <p>
-          The app does use third-party services that declare their Terms and
-          Conditions.
-        </p>{" "}
-        <p>
-          Link to Terms and Conditions of third-party service providers used by
-          the app
-        </p>
-        <ul>
-          <li>
-            <Link
-              href="https://marketingplatform.google.com/about/analytics/terms/us/"
-              target="_blank"
-              rel="noopener noreferrer"
-              color="secondary"
-            >
-              Google Analytics
-            </Link>
-          </li>
-          <li>
-            <Link
-              href="https://firebase.google.com/terms/analytics"
-              target="_blank"
-              rel="noopener noreferrer"
-              color="secondary"
-            >
-              Google Analytics for Firebase
-            </Link>
-          </li>
-        </ul>
-      </div>{" "}
       <p>
         You should be aware that there are certain things that HKBUS.APP will
         not take responsibility for. Certain functions of the app will require

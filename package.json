@@ -54,8 +54,7 @@
     "react-window": "^1.8.6",
     "react-world-compass": "^1.1.1",
     "remark-gfm": "^3.0.1",
-    "string-similarity": "^4.0.4",
-    "web-vitals": "^2.1.4"
+    "string-similarity": "^4.0.4"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.1.0",
