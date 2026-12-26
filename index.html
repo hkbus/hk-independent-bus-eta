@@ -60,24 +60,6 @@
       user's mobile device or desktop. See https://developers.google.com/web/fundamentals/web-app-manifest/
     -->
     <link rel="manifest" href="/manifest.json" />
-    <!-- Global site tag (gtag.js) - Google Analytics -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-GHB6RFYM15"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag() {
-        dataLayer.push(arguments);
-      }
-
-      const analytics =
-        window.iOSRNWebView && !window.iOSTracking
-          ? false
-          : JSON.parse(localStorage.getItem("analytics")) ?? true;
-
-      if (analytics) {
-        gtag("js", new Date());
-        gtag("config", "G-GHB6RFYM15");
-      }
-    </script>
 
     <title>巴士到站預報 App</title>
     <meta property="og:title" content="巴士到站預報 App" />
@@ -120,7 +102,7 @@
               "https://github.com/hkbus/hk-independent-bus-eta/",
               "https://www.instagram.com/hkbus.app/",
               "https://www.threads.com/@hkbus.app",
-              "https://github.com/hkbus/mobile-bus-app"
+              "https://github.com/hkbus/mobile-bus-app",
               "https://t.me/hkbusapp"
             ]
           },

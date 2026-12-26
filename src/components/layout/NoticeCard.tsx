@@ -35,6 +35,8 @@ interface NoticeCardState {
   icon?: "info" | "warning";
 }
 
+const rolled = new Map<string, boolean>();
+
 // One-line strip: costs the ETA list a single row. The full text opens in a
 // sheet, so there is no carousel to compete with the home tabs' own swipe.
 const NoticeCard = () => {
@@ -137,7 +139,7 @@ const NoticeCard = () => {
         </ButtonBase>
         <IconButton
           aria-label={t("關閉通知")}
-          onClick={closeNotice(notice.id)}
+          onClick={closeNotice(notice)}
           sx={closeSx}
         >
           <CloseIcon fontSize="small" />
@@ -203,7 +205,7 @@ const NoticeCard = () => {
             <Button
               sx={{ minHeight: 44 }}
               onClick={() => {
-                closeNotice(notice.id)();
+                closeNotice(notice)();
                 if (state.length <= 1) setOpen(false);
               }}
             >

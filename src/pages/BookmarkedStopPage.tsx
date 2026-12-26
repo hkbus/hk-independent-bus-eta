@@ -55,7 +55,7 @@ const BookmarkedStop = () => {
       if (stopTab === "") return "unset";
       return theme.palette.mode === "dark"
         ? theme.palette.background.default
-        : "white";
+        : theme.palette.background.paper;
     },
     [stopTab]
   );
@@ -83,8 +83,9 @@ const BookmarkedStop = () => {
       square
       elevation={0}
     >
+      {savedStops.length === 0 && <NoticeCard />}
       <StopTabbar stopTab={stopTab} onChangeTab={handleTabChange} />
-      <NoticeCard />
+      {savedStops.length > 0 && <NoticeCard />}
       <BadWeatherCard />
       <DbRenewReminder />
       <Box sx={{ flex: 1, overflow: "scroll" }}>

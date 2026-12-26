@@ -19,7 +19,7 @@ ETA data is from [DATA.GOV.HK](https://data.gov.hk), [Common Data Spatial Infras
 
 ## Note
 
-The project is a [React](https://reactjs.org/) web app with [Material-UI](https://material-ui.com/). You can clone the project and host it by your own, for personal use. Please note that there are specific setups for `package.json` (i.e., ***homepage***) and Google Analytics Measure ID in `public/index.html`.
+The project is a [React](https://reactjs.org/) web app with [Material-UI](https://material-ui.com/). You can clone the project and host it by your own, for personal use. Please note that there are specific setups for `package.json` (i.e., ***homepage***).
 
 ## Docker
 
