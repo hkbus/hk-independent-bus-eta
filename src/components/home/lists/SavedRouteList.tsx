@@ -25,7 +25,7 @@ interface SavedRouteListProps {
 const SavedRouteList = ({ isFocus }: SavedRouteListProps) => {
   const { t } = useTranslation();
   const { isRouteFilter } = useContext(AppContext);
-  const geolocation = useGeolocation();
+  const geolocation = useGeolocation(isFocus);
   const { savedEtas } = useContext(CollectionContext);
   const {
     db: { routeList, stopList, serviceDayMap },

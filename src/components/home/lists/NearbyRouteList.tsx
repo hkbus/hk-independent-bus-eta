@@ -27,7 +27,7 @@ const NearbyRouteList = ({ isFocus }: NearbyRouteListProps) => {
     db: { routeList, stopList, serviceDayMap },
     isTodayHoliday,
   } = useContext(DbContext);
-  const state = useGeolocation();
+  const state = useGeolocation(isFocus);
 
   const routes = useMemo(
     () =>

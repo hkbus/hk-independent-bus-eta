@@ -20,7 +20,7 @@ const SmartCollectionRouteList = ({
   const { t } = useTranslation();
 
   const { isRouteFilter } = useContext(AppContext);
-  const geolocation = useGeolocation();
+  const geolocation = useGeolocation(isFocus);
   const { collections: _collections } = useContext(CollectionContext);
   const {
     db: { routeList, stopList, serviceDayMap },

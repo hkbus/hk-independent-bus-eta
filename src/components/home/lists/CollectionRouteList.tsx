@@ -20,7 +20,7 @@ const CollectionRouteList = ({
 }: CollectionRouteListProps) => {
   const { t } = useTranslation();
   const { isRouteFilter } = useContext(AppContext);
-  const geolocation = useGeolocation();
+  const geolocation = useGeolocation(isFocus);
   const {
     db: { routeList, stopList, serviceDayMap },
     isTodayHoliday,
