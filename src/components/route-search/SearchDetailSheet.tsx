@@ -18,6 +18,7 @@ import {
 } from "@mui/material";
 import { grey } from "@mui/material/colors";
 import {
+  Accessible as AccessibleIcon,
   DirectionsWalk as WalkIcon,
   KeyboardArrowDown as ArrowDownIcon,
   KeyboardArrowUp as ArrowUpIcon,
@@ -67,6 +68,13 @@ import {
   preloadMtrFares,
   subscribeMtrFares,
 } from "./mtrFares";
+import {
+  MtrExitInfo,
+  getMtrExitsVersion,
+  loadMtrExits,
+  resolveWalkLegMtrExits,
+  subscribeMtrExits,
+} from "./mtrExits";
 import {
   WalkRouteResult,
   fetchWalkRoute,
@@ -123,6 +131,46 @@ const SearchDetailSheet = ({
     subscribeMtrFares,
     getMtrFaresVersion
   );
+  const mtrExitsVersion = useSyncExternalStore(
+    subscribeMtrExits,
+    getMtrExitsVersion
+  );
+  useEffect(() => {
+    loadMtrExits();
+  }, []);
+  const walkLegExits = useMemo(() => {
+    void mtrExitsVersion;
+    return resolveWalkLegMtrExits(
+      itinerary,
+      startLocation,
+      endLocation,
+      stopOverrides,
+      routeList,
+      stopList
+    );
+  }, [
+    itinerary,
+    startLocation,
+    endLocation,
+    stopOverrides,
+    routeList,
+    stopList,
+    mtrExitsVersion,
+  ]);
+  const getWalkEndpoints = useCallback(
+    (legIdx: number, leg: SearchWalkLeg) => {
+      const exits = walkLegExits.get(legIdx);
+      return {
+        from: exits?.fromExit
+          ? { lat: exits.fromExit.lat, lng: exits.fromExit.lng }
+          : leg.from,
+        to: exits?.toExit
+          ? { lat: exits.toExit.lat, lng: exits.toExit.lng }
+          : leg.to,
+      };
+    },
+    [walkLegExits]
+  );
   const [expandedLegs, setExpandedLegs] = useState<Record<string, boolean>>({});
   const [routedWalks, setRoutedWalks] = useState<
     Record<string, WalkRouteResult>
@@ -156,21 +204,29 @@ const SearchDetailSheet = ({
 
   useEffect(() => {
     let cancelled = false;
-    const walkLegs = itinerary.legs.filter(
-      (l): l is SearchWalkLeg => l.type === "walk" && !l.isMtrTransfer
-    );
+    const walkLegs = itinerary.legs
+      .map((l, idx) => ({ leg: l, idx }))
+      .filter(
+        (x): x is { leg: SearchWalkLeg; idx: number } =>
+          x.leg.type === "walk" && !x.leg.isMtrTransfer
+      );
     if (walkLegs.length === 0) return;
 
     const immediate: Record<string, WalkRouteResult> = {};
-    const toFetch: typeof walkLegs = [];
+    const toFetch: Array<{
+      key: string;
+      from: Location;
+      to: Location;
+    }> = [];
 
-    walkLegs.forEach((leg) => {
-      const key = getWalkCacheKey(leg.from, leg.to);
-      const cached = getCachedWalkRoute(leg.from, leg.to);
+    walkLegs.forEach(({ leg, idx }) => {
+      const { from, to } = getWalkEndpoints(idx, leg);
+      const key = getWalkCacheKey(from, to);
+      const cached = getCachedWalkRoute(from, to);
       if (cached) {
         immediate[key] = cached;
       } else {
-        toFetch.push(leg);
+        toFetch.push({ key, from, to });
       }
     });
 
@@ -178,9 +234,8 @@ const SearchDetailSheet = ({
       setRoutedWalks((prev) => ({ ...prev, ...immediate }));
     }
 
-    toFetch.forEach((leg) => {
-      const key = getWalkCacheKey(leg.from, leg.to);
-      fetchWalkRoute(leg.from, leg.to, true).then((res) => {
+    toFetch.forEach(({ key, from, to }) => {
+      fetchWalkRoute(from, to, true).then((res) => {
         if (cancelled || !res) return;
         setRoutedWalks((prev) =>
           prev[key] === res ? prev : { ...prev, [key]: res }
@@ -191,7 +246,7 @@ const SearchDetailSheet = ({
     return () => {
       cancelled = true;
     };
-  }, [itinerary]);
+  }, [itinerary, getWalkEndpoints]);
 
   // Freeze the timeline anchor for the open journey so clock times don't drift
   // forward while live ETAs inside LegLiveEtas continue refreshing every 15s.
@@ -205,11 +260,13 @@ const SearchDetailSheet = ({
   // arriving by targetArriveMs in arrive-by mode. Fall back to published
   // scheduled times (exact at terminus, estimated via stop offset mid-route).
   const legTimes = useMemo(() => {
-    const getWalkDur = (leg: SearchWalkLeg) => {
+    const getWalkDur = (legIdx: number, leg: SearchWalkLeg) => {
       if (leg.isMtrTransfer) return leg.estMin;
+      const { from, to } = getWalkEndpoints(legIdx, leg);
+      const key = getWalkCacheKey(from, to);
       return (
-        routedWalks[getWalkCacheKey(leg.from, leg.to)]?.durationMin ??
-        getCachedWalkRoute(leg.from, leg.to)?.durationMin ??
+        routedWalks[key]?.durationMin ??
+        getCachedWalkRoute(from, to)?.durationMin ??
         leg.estMin
       );
     };
@@ -237,7 +294,7 @@ const SearchDetailSheet = ({
       for (let i = itinerary.legs.length - 1; i >= 0; i--) {
         const leg = itinerary.legs[i];
         if (leg.type === "walk") {
-          const dur = getWalkDur(leg);
+          const dur = getWalkDur(i, leg);
           const endMs = backCursor;
           const startMs = endMs - dur * 60000;
           picked[i] = {
@@ -336,7 +393,7 @@ const SearchDetailSheet = ({
         const p = picked[i];
         const rawStartMs = fwdCursor;
         if (leg.type === "walk") {
-          const dur = getWalkDur(leg);
+          const dur = getWalkDur(i, leg);
           const start = new Date(fwdCursor);
           fwdCursor += dur * 60000;
           const end = new Date(fwdCursor);
@@ -389,11 +446,11 @@ const SearchDetailSheet = ({
     let tIdx = 0;
     let hasUnknownBoard = false;
     let hasEstScheduledChain = false;
-    return itinerary.legs.map((leg) => {
+    return itinerary.legs.map((leg, i) => {
       const rawStartMs = cursor;
       if (leg.type === "walk") {
         const start = new Date(cursor);
-        const dur = getWalkDur(leg);
+        const dur = getWalkDur(i, leg);
         cursor += dur * 60000;
         const end = new Date(cursor);
         return {
@@ -519,6 +576,7 @@ const SearchDetailSheet = ({
     leaveTimeMode,
     anchorNowMs,
     routedWalks,
+    getWalkEndpoints,
     legEtaLists,
     stopOverrides,
     routeList,
@@ -619,7 +677,10 @@ const SearchDetailSheet = ({
               const isLast = idx === itinerary.legs.length - 1;
               const routed = leg.isMtrTransfer
                 ? undefined
-                : routedWalks[getWalkCacheKey(leg.from, leg.to)];
+                : (() => {
+                    const { from, to } = getWalkEndpoints(idx, leg);
+                    return routedWalks[getWalkCacheKey(from, to)];
+                  })();
               const displayMin = routed ? routed.durationMin : leg.estMin;
               const displayMeters = routed
                 ? routed.distanceMeters
@@ -837,6 +898,44 @@ const SearchDetailSheet = ({
             );
             const isOpen = !!expandedLegs[leg.key];
 
+            const boardExit =
+              leg.co === "mtr" ? walkLegExits.get(idx - 1)?.toExit : undefined;
+            const alightExit =
+              leg.co === "mtr"
+                ? walkLegExits.get(idx + 1)?.fromExit
+                : undefined;
+            const renderExitBadge = (exit: MtrExitInfo) => (
+              <Box
+                component="span"
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 0.35,
+                  px: 0.65,
+                  py: 0.15,
+                  borderRadius: "4px",
+                  backgroundColor: "#facc15",
+                  color: "#111827",
+                  border: "1px solid #111827",
+                  fontSize: "0.7rem",
+                  fontWeight: 700,
+                  lineHeight: 1.2,
+                  whiteSpace: "nowrap",
+                  verticalAlign: "middle",
+                  flexShrink: 0,
+                }}
+              >
+                <span>
+                  {language === "zh"
+                    ? `${exit.exit} 出口`
+                    : `Exit ${exit.exit}`}
+                </span>
+                {exit.barrierFree && (
+                  <AccessibleIcon sx={{ fontSize: 12, color: "#111827" }} />
+                )}
+              </Box>
+            );
+
             return (
               <Box key={leg.key}>
                 <Box sx={stepRowSx}>
@@ -859,7 +958,18 @@ const SearchDetailSheet = ({
                   </Box>
                   <Box sx={{ pb: 1.5, minWidth: 0 }}>
                     <Box sx={stopHeaderSx}>
-                      <Typography sx={stopTitleSx}>{onName}</Typography>
+                      <Box
+                        sx={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 0.75,
+                          minWidth: 0,
+                        }}
+                      >
+                        <Typography sx={stopTitleSx}>{onName}</Typography>
+                        {boardExit && renderExitBadge(boardExit)}
+                      </Box>
                       {!isGrouped && (
                         <Link
                           component={RouterLink}
@@ -1197,9 +1307,19 @@ const SearchDetailSheet = ({
                       })()}
                     />
                   </Box>
-                  <Typography sx={{ ...stopTitleSx, pb: 1.5 }}>
-                    {offName}
-                  </Typography>
+                  <Box
+                    sx={{
+                      pb: 1.5,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 0.75,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Typography sx={stopTitleSx}>{offName}</Typography>
+                    {alightExit && renderExitBadge(alightExit)}
+                  </Box>
                 </Box>
               </Box>
             );

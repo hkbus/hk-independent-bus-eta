@@ -49,6 +49,13 @@ import {
   getCachedWalkRoute,
   getWalkCacheKey,
 } from "../../route-search/walkRouter";
+import {
+  MtrExitInfo,
+  getMtrExitsVersion,
+  loadMtrExits,
+  resolveWalkLegMtrExits,
+  subscribeMtrExits,
+} from "../../route-search/mtrExits";
 
 interface MapEffectsProps {
   flyTarget: { loc: GeoLocation; seq: number; zoom?: number } | null;
@@ -677,18 +684,35 @@ const WalkLines = ({
     db: { routeList, stopList },
   } = useContext(DbContext);
   const { colorMode } = useContext(AppContext);
+  const language = useLanguage();
   const [routedCoords, setRoutedCoords] = useState<
     Record<string, [number, number][]>
   >({});
   const [settledKeys, setSettledKeys] = useState<Set<string>>(() => new Set());
+  const [mtrExitsVer, setMtrExitsVer] = useState(() => getMtrExitsVersion());
+
+  useEffect(() => {
+    const unsub = subscribeMtrExits(() => {
+      setMtrExitsVer(getMtrExitsVersion());
+    });
+    loadMtrExits();
+    return unsub;
+  }, []);
+
+  const walkLegExits = useMemo(() => {
+    void mtrExitsVer;
+    return resolveWalkLegMtrExits(
+      itinerary,
+      start,
+      end,
+      stopOverrides,
+      routeList,
+      stopList
+    );
+  }, [itinerary, start, end, stopOverrides, routeList, stopList, mtrExitsVer]);
 
   const segments = useMemo(() => {
     if (!start || !end || !itinerary) return [];
-    const transitLegs = itinerary.legs.filter(
-      (l): l is SearchTransitLeg => l.type === "transit"
-    );
-    if (transitLegs.length === 0) return [];
-
     const getLegLoc = (
       leg: SearchTransitLeg,
       seq: number,
@@ -708,25 +732,33 @@ const WalkLines = ({
       list.push({ key: getWalkCacheKey(from, to), from, to });
     };
 
-    const first = transitLegs[0];
-    const firstOn = Math.min(
-      first.off - 1,
-      Math.max(first.on, first.on + (stopOverrides[first.key] ?? 0))
-    );
-    pushSeg(start, getLegLoc(first, firstOn, "on"));
+    const { legs } = itinerary;
+    for (let i = 0; i < legs.length; i += 1) {
+      if (legs[i].type !== "walk") continue;
+      const prevLeg = i > 0 ? legs[i - 1] : null;
+      const nextLeg = i < legs.length - 1 ? legs[i + 1] : null;
+      const exits = walkLegExits.get(i);
 
-    for (let i = 0; i < transitLegs.length - 1; i++) {
-      const cur = transitLegs[i];
-      const next = transitLegs[i + 1];
-      const nextOn = Math.min(
-        next.off - 1,
-        Math.max(next.on, next.on + (stopOverrides[next.key] ?? 0))
-      );
-      pushSeg(getLegLoc(cur, cur.off, "off"), getLegLoc(next, nextOn, "on"));
+      let from: GeoLocation | null = start;
+      if (exits?.fromExit) {
+        from = { lat: exits.fromExit.lat, lng: exits.fromExit.lng };
+      } else if (prevLeg?.type === "transit") {
+        from = getLegLoc(prevLeg, prevLeg.off, "off");
+      }
+
+      let to: GeoLocation | null = end;
+      if (exits?.toExit) {
+        to = { lat: exits.toExit.lat, lng: exits.toExit.lng };
+      } else if (nextLeg?.type === "transit") {
+        const nextOn = Math.min(
+          nextLeg.off - 1,
+          Math.max(nextLeg.on, nextLeg.on + (stopOverrides[nextLeg.key] ?? 0))
+        );
+        to = getLegLoc(nextLeg, nextOn, "on");
+      }
+
+      pushSeg(from, to);
     }
-
-    const last = transitLegs[transitLegs.length - 1];
-    pushSeg(getLegLoc(last, last.off, "off"), end);
 
     return list;
   }, [
@@ -737,7 +769,23 @@ const WalkLines = ({
     snappedEndpoints,
     routeList,
     stopList,
+    walkLegExits,
   ]);
+
+  const exitMarkers = useMemo<MtrExitInfo[]>(() => {
+    const seen = new Set<string>();
+    const list: MtrExitInfo[] = [];
+    walkLegExits.forEach(({ fromExit, toExit }) => {
+      for (const ex of [fromExit, toExit]) {
+        if (!ex) continue;
+        const k = `${ex.name.en}-${ex.exit}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        list.push(ex);
+      }
+    });
+    return list;
+  }, [walkLegExits]);
 
   useEffect(() => {
     if (segments.length === 0) {
@@ -824,22 +872,61 @@ const WalkLines = ({
   if (!data || data.features.length === 0) return null;
 
   return (
-    <Source id="search-walk-lines" type="geojson" data={data}>
-      <Layer
-        id="search-walk-lines-layer"
-        type="line"
-        paint={{
-          "line-color": colorMode === "dark" ? "#93c5fd" : "#1a73e8",
-          "line-width": 3,
-          "line-dasharray": [1.5, 2],
-        }}
-        layout={{
-          "line-cap": "round",
-          "line-join": "round",
-          visibility: visible ? "visible" : "none",
-        }}
-      />
-    </Source>
+    <>
+      <Source id="search-walk-lines" type="geojson" data={data}>
+        <Layer
+          id="search-walk-lines-layer"
+          type="line"
+          paint={{
+            "line-color": colorMode === "dark" ? "#93c5fd" : "#1a73e8",
+            "line-width": 3,
+            "line-dasharray": [1.5, 2],
+          }}
+          layout={{
+            "line-cap": "round",
+            "line-join": "round",
+            visibility: visible ? "visible" : "none",
+          }}
+        />
+      </Source>
+      {visible &&
+        exitMarkers.map((ex) => (
+          <Marker
+            key={`mtr-exit-${ex.name.en}-${ex.exit}`}
+            longitude={ex.lng}
+            latitude={ex.lat}
+            anchor="center"
+            style={{ zIndex: 5, pointerEvents: "none" }}
+          >
+            <Box
+              aria-label={
+                language === "zh"
+                  ? `${ex.name.zh} ${ex.exit} 出口`
+                  : `${ex.name.en} Exit ${ex.exit}`
+              }
+              sx={{
+                minWidth: 20,
+                height: 20,
+                px: 0.5,
+                borderRadius: "4px",
+                backgroundColor: "#facc15",
+                color: "#111827",
+                border: "1.5px solid #111827",
+                boxShadow: "0 1px 4px rgba(0,0,0,0.32)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "0.68rem",
+                fontWeight: 800,
+                lineHeight: 1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {ex.exit}
+            </Box>
+          </Marker>
+        ))}
+    </>
   );
 };
 
