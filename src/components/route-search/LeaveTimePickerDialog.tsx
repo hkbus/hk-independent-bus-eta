@@ -65,6 +65,11 @@ const WheelColumn = ({
   const hasPositioned = useRef(false);
   const expectedValue = useRef<string | null>(null);
   const suppressClick = useRef(false);
+  const wheelActive = useRef(false);
+  const wheelSnapTimer = useRef<number | null>(null);
+  const wheelTargetRaw = useRef<number | null>(null);
+  const wheelLastAt = useRef(0);
+  const wheelFrac = useRef(0);
   const dragRef = useRef<{
     pointerId: number;
     startY: number;
@@ -118,7 +123,8 @@ const WheelColumn = ({
     targetRaw: number
   ) => {
     isProgrammatic.current = true;
-    if (!dragRef.current) {
+    const keepNoSnap = Boolean(dragRef.current || wheelActive.current);
+    if (!keepNoSnap) {
       el.style.scrollSnapType = "none";
     }
     el.scrollTop = targetTop;
@@ -127,7 +133,11 @@ const WheelColumn = ({
       window.clearTimeout(progTimer.current);
     }
     window.requestAnimationFrame(() => {
-      if (containerRef.current && !dragRef.current) {
+      if (
+        containerRef.current &&
+        !dragRef.current &&
+        !wheelActive.current
+      ) {
         containerRef.current.style.scrollSnapType = "";
       }
       progTimer.current = window.setTimeout(() => {
@@ -166,20 +176,28 @@ const WheelColumn = ({
       if (suppressTimer.current !== null) {
         window.clearTimeout(suppressTimer.current);
       }
+      if (wheelSnapTimer.current !== null) {
+        window.clearTimeout(wheelSnapTimer.current);
+      }
     };
   }, []);
 
-  const scheduleSettle = () => {
+  const scheduleSettle = (delayMs = 90) => {
     if (scrollTimer.current !== null) {
       window.clearTimeout(scrollTimer.current);
     }
     scrollTimer.current = window.setTimeout(() => {
       const el = containerRef.current;
-      if (!el || dragRef.current || len === 0) return;
-      const finalRaw = Math.max(
-        0,
-        Math.min(totalLen - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
-      );
+      if (!el || dragRef.current || wheelActive.current || len === 0) return;
+      const pendingTarget = wheelTargetRaw.current;
+      wheelTargetRaw.current = null;
+      const finalRaw =
+        pendingTarget !== null
+          ? Math.max(0, Math.min(totalLen - 1, pendingTarget))
+          : Math.max(
+              0,
+              Math.min(totalLen - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
+            );
       const mod = loop ? ((finalRaw % len) + len) % len : finalRaw;
       const nextVal = items[mod]?.value;
 
@@ -194,7 +212,7 @@ const WheelColumn = ({
         expectedValue.current = nextVal;
         onSelect(nextVal);
       }
-    }, 90);
+    }, delayMs);
   };
 
   const wrapIfNearEdge = (el: HTMLDivElement): number => {
@@ -225,13 +243,146 @@ const WheelColumn = ({
 
     const liveRaw = wrapIfNearEdge(el);
     setCenteredIdx((prev) => (prev === liveRaw ? prev : liveRaw));
-    scheduleSettle();
+    if (!wheelActive.current) {
+      scheduleSettle(wheelTargetRaw.current !== null ? 220 : 90);
+    }
   };
+
+  const wheelCallbacksRef = useRef({
+    scheduleSettle,
+    wrapIfNearEdge,
+    recenterTo,
+  });
+  wheelCallbacksRef.current = { scheduleSettle, wrapIfNearEdge, recenterTo };
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || len === 0) return;
+
+    const onWheel = (e: WheelEvent) => {
+      // Allow browser pinch-zoom and pure horizontal gestures
+      if (e.ctrlKey || e.deltaY === 0) return;
+      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const {
+        scheduleSettle: settle,
+        wrapIfNearEdge: wrap,
+        recenterTo: recenter,
+      } = wheelCallbacksRef.current;
+
+      const absY = Math.abs(e.deltaY);
+      const isSteppedNotch =
+        e.deltaMode !== 0 ||
+        absY >= 100 ||
+        (absY >= 50 && Number.isInteger(absY) && absY % 25 === 0);
+
+      if (isSteppedNotch) {
+        wheelActive.current = false;
+        wheelFrac.current = 0;
+        if (wheelSnapTimer.current !== null) {
+          window.clearTimeout(wheelSnapTimer.current);
+          wheelSnapTimer.current = null;
+        }
+        el.style.scrollSnapType = "";
+
+        const step =
+          e.deltaMode !== 0
+            ? Math.max(
+                -3,
+                Math.min(3, Math.round(e.deltaY / 3) || Math.sign(e.deltaY))
+              )
+            : Math.max(
+                -3,
+                Math.min(3, Math.round(e.deltaY / 100) || Math.sign(e.deltaY))
+              );
+
+        const now = performance.now();
+        let baseRaw =
+          wheelTargetRaw.current !== null && now - wheelLastAt.current < 320
+            ? wheelTargetRaw.current
+            : Math.max(
+                0,
+                Math.min(totalLen - 1, Math.round(el.scrollTop / ITEM_HEIGHT))
+              );
+
+        if (loop) {
+          const minSafe = Math.floor(len * 0.5);
+          const maxSafe = totalLen - Math.ceil(len * 0.5);
+          if (baseRaw < minSafe || baseRaw > maxSafe) {
+            const mod = ((baseRaw % len) + len) % len;
+            const recentered = baseOffset + mod;
+            recenter(el, recentered * ITEM_HEIGHT, recentered);
+            baseRaw = recentered;
+          }
+        }
+
+        const nextRaw = Math.max(0, Math.min(totalLen - 1, baseRaw + step));
+        wheelTargetRaw.current = nextRaw;
+        wheelLastAt.current = now;
+        el.scrollTo({ top: nextRaw * ITEM_HEIGHT, behavior: "smooth" });
+        setCenteredIdx((prev) => (prev === nextRaw ? prev : nextRaw));
+        settle(220);
+        return;
+      }
+
+      // Smooth / high-res wheel or trackpad: accumulate without scroll-snap fighting tiny ticks
+      wheelTargetRaw.current = null;
+      if (!wheelActive.current) {
+        wheelActive.current = true;
+        el.style.scrollSnapType = "none";
+      }
+      const totalDelta = e.deltaY + wheelFrac.current;
+      const wholeDelta = Math.trunc(totalDelta);
+      wheelFrac.current = totalDelta - wholeDelta;
+      if (wholeDelta !== 0) {
+        el.scrollTop += wholeDelta;
+      }
+      const liveRaw = wrap(el);
+      setCenteredIdx((prev) => (prev === liveRaw ? prev : liveRaw));
+
+      if (wheelSnapTimer.current !== null) {
+        window.clearTimeout(wheelSnapTimer.current);
+      }
+      wheelSnapTimer.current = window.setTimeout(() => {
+        wheelSnapTimer.current = null;
+        wheelActive.current = false;
+        wheelFrac.current = 0;
+        const target = containerRef.current;
+        if (!target || dragRef.current) return;
+        const snapRaw = Math.max(
+          0,
+          Math.min(totalLen - 1, Math.round(target.scrollTop / ITEM_HEIGHT))
+        );
+        wheelTargetRaw.current = snapRaw;
+        const targetTop = snapRaw * ITEM_HEIGHT;
+        if (Math.abs(target.scrollTop - targetTop) > 1) {
+          target.scrollTo({ top: targetTop, behavior: "smooth" });
+        }
+        target.style.scrollSnapType = "";
+        settle(160);
+      }, 120);
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, [len, totalLen, baseOffset, loop]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== "mouse" || e.button !== 0) return;
     const el = containerRef.current;
     if (!el) return;
+    wheelTargetRaw.current = null;
+    wheelActive.current = false;
+    wheelFrac.current = 0;
+    if (wheelSnapTimer.current !== null) {
+      window.clearTimeout(wheelSnapTimer.current);
+      wheelSnapTimer.current = null;
+    }
     dragRef.current = {
       pointerId: e.pointerId,
       startY: e.clientY,
@@ -326,6 +477,13 @@ const WheelColumn = ({
             key={item.key}
             onClick={() => {
               if (suppressClick.current) return;
+              wheelTargetRaw.current = null;
+              wheelActive.current = false;
+              wheelFrac.current = 0;
+              if (wheelSnapTimer.current !== null) {
+                window.clearTimeout(wheelSnapTimer.current);
+                wheelSnapTimer.current = null;
+              }
               expectedValue.current = item.value;
               onSelect(item.value);
               containerRef.current?.scrollTo({
