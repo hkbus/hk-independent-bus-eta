@@ -132,7 +132,6 @@ const DataImport = () => {
       platformMode: obj.platformMode ?? false,
       vibrateDuration: obj.vibrateDuration ?? 1,
       isVisible: true,
-      analytics: obj.analytics ?? true,
       refreshInterval: obj.refreshInterval ?? 30,
       annotateScheduled: obj.annotateScheduled ?? true,
       isRecentSearchShown: obj.isRecentSearchShown ?? true,

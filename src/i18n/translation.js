@@ -294,10 +294,6 @@ const resources = {
       "tap-here-to-search-all-routes":
         "<TapHereLink>按此</TapHereLink>以搜尋「全部」路綫",
       "Source code": "原始碼",
-      "We'd like to set analytics cookies that help us improve hkbus.app by measuring how you use it.":
-        "我們希望設置 cookie，了解你如何使用 hkbus.app 來幫助我們改進。",
-      Accept: "好的",
-      Reject: "不要",
       Collections: "收藏",
       "Number of ETAs: ": "到站預報數量：",
       "public-holiday": "假期",
