@@ -24,6 +24,7 @@ import {
   type AlignmentPosition,
   buildRouteAlignment,
   flattenRouteGeoJson,
+  rotateClosedLoopToStart,
   snapStopSequenceToAlignment,
 } from "../../../routeAlignment";
 import { checkPosition, getDistance, getLineColor } from "../../../utils";
@@ -294,14 +295,21 @@ interface SnappedLegResult {
   offEndpoint: GeoLocation;
 }
 
+interface ScoredLegResult extends SnappedLegResult {
+  totalClamped: number;
+  totalOffsetSq: number;
+  legLength: number;
+}
+
 const alignLegOnPath = (
   path: GeoLocation[],
   validStops: Array<{ seq: number; loc: GeoLocation }>,
   onSeq: number,
   offSeq: number
-): SnappedLegResult | null => {
+): ScoredLegResult | null => {
   if (path.length < 2 || validStops.length < 2) return null;
-  const alignment = buildRouteAlignment(path);
+  const alignedPath = rotateClosedLoopToStart(path, validStops[0].loc);
+  const alignment = buildRouteAlignment(alignedPath);
   const snapped = snapStopSequenceToAlignment(
     alignment,
     validStops.map((s) => s.loc)
@@ -309,8 +317,13 @@ const alignLegOnPath = (
   if (snapped.length !== validStops.length) return null;
 
   const bySeq = new Map<number, AlignmentPosition>();
+  let totalClamped = 0;
+  let totalOffsetSq = 0;
   validStops.forEach((s, i) => {
-    bySeq.set(s.seq, snapped[i]);
+    const pos = snapped[i];
+    bySeq.set(s.seq, pos);
+    if (pos.clamped) totalClamped += 1;
+    totalOffsetSq += pos.offsetMetres * pos.offsetMetres;
   });
 
   const start = bySeq.get(onSeq);
@@ -322,7 +335,9 @@ const alignLegOnPath = (
   for (const s of validStops) {
     if (s.seq < onSeq || s.seq > offSeq) continue;
     const pos = bySeq.get(s.seq);
-    if (!pos || pos.offsetMetres > MAX_STOP_OFFSET_METRES) return null;
+    if (!pos || pos.clamped || pos.offsetMetres > MAX_STOP_OFFSET_METRES) {
+      return null;
+    }
   }
 
   const coordinates: [number, number][] = [[start.lng, start.lat]];
@@ -344,6 +359,9 @@ const alignLegOnPath = (
     stopCoords,
     onEndpoint: { lat: start.lat, lng: start.lng },
     offEndpoint: { lat: end.lat, lng: end.lng },
+    totalClamped,
+    totalOffsetSq,
+    legLength: end.distanceMetres - start.distanceMetres,
   };
 };
 
@@ -359,10 +377,17 @@ const snapLegToRoutePath = (
     const loc = allStopLocs[seq];
     if (loc) validStops.push({ seq, loc });
   }
-  return (
-    alignLegOnPath(path, validStops, onSeq, offSeq) ??
-    alignLegOnPath([...path].reverse(), validStops, onSeq, offSeq)
-  );
+  const fwd = alignLegOnPath(path, validStops, onSeq, offSeq);
+  const rev = alignLegOnPath([...path].reverse(), validStops, onSeq, offSeq);
+  if (!fwd) return rev;
+  if (!rev) return fwd;
+  if (rev.totalClamped !== fwd.totalClamped) {
+    return rev.totalClamped < fwd.totalClamped ? rev : fwd;
+  }
+  if (Math.abs(rev.totalOffsetSq - fwd.totalOffsetSq) > 1) {
+    return rev.totalOffsetSq < fwd.totalOffsetSq ? rev : fwd;
+  }
+  return rev.legLength < fwd.legLength ? rev : fwd;
 };
 
 interface SnappedEndpoints {
