@@ -9,6 +9,12 @@ import type { Source, RangeResponse } from "pmtiles";
  */
 const CACHE_NAME = "pmtiles-v1";
 
+/**
+ * Only look for a newer archive once the cached one is this old. The map is
+ * rebuilt every few days and each refresh downloads ~30 MB.
+ */
+const REFRESH_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+
 export interface CachedPMTilesSourceOpts {
   /**
    * Fired during the very first download. `total` is null if the
@@ -30,12 +36,11 @@ export interface CachedPMTilesSourceOpts {
  * Trade-off:
  *   • First visit: blocks all tile rendering until the full file
  *     finishes downloading (~30 MB → ~5–30 s on typical connections).
- *   • Subsequent visits: zero network traffic — all reads slice into
- *     the cached buffer.
+ *   • Subsequent visits: all reads slice into the cached buffer.
  *
- * Cache invalidation: the archive URL itself acts as the cache key,
- * so publishing a new tileset at a new URL (e.g. `…/hong-kong-v2.pmtiles`)
- * naturally triggers a fresh download for every client.
+ * Cache invalidation: new tilesets are published at the same URL, so a
+ * cached archive older than `REFRESH_AFTER_MS` is compared with the
+ * server's and replaced in the background, for use from the next visit.
  *
  * Cache Storage may be unavailable (private-mode quirks, ephemeral
  * webviews, etc.); we fall back to an in-memory-only buffer that's
@@ -98,7 +103,10 @@ export class CachedPMTilesSource implements Source {
 
     if (cache) {
       const hit = await cache.match(this.url);
-      if (hit) return hit.arrayBuffer();
+      if (hit) {
+        void this.refreshIfStale(cache, hit.headers.get("last-modified"));
+        return hit.arrayBuffer();
+      }
     }
 
     const response = await fetch(this.url);
@@ -130,6 +138,27 @@ export class CachedPMTilesSource implements Source {
       return this.consumeWithProgress(response);
     }
     return response.arrayBuffer();
+  }
+
+  private async refreshIfStale(
+    cache: Cache,
+    cachedLastModified: string | null
+  ): Promise<void> {
+    // NaN when the header is missing, which counts as stale.
+    const cachedTime = Date.parse(cachedLastModified ?? "");
+    if (Date.now() - cachedTime < REFRESH_AFTER_MS) return;
+    try {
+      const head = await fetch(this.url, { method: "HEAD" });
+      const latestTime = Date.parse(head.headers.get("last-modified") ?? "");
+      if (!head.ok || Number.isNaN(latestTime) || latestTime <= cachedTime) {
+        return;
+      }
+      const response = await fetch(this.url);
+      // put() keeps the old copy if the download is cut off.
+      if (response.ok) await cache.put(this.url, response);
+    } catch (e) {
+      console.warn("Failed to refresh cached pmtiles:", e);
+    }
   }
 
   private async consumeWithProgress(response: Response): Promise<ArrayBuffer> {

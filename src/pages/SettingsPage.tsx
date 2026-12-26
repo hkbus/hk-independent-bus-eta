@@ -28,7 +28,6 @@ import {
   Gavel as GavelIcon,
   InsertEmoticon as InsertEmoticonIcon,
   SsidChart as SsidChartIcon,
-  BarChart as BarChartIcon,
   Info as InfoIcon,
   SendToMobile as SendToMobileIcon,
   HelpOutline as HelpIcon,
@@ -64,14 +63,8 @@ const Settings = () => {
     autoRenew,
     toggleAutoDbRenew,
   } = useContext(DbContext);
-  const {
-    geoPermission,
-    updateGeoPermission,
-    vibrateDuration,
-    toggleAnalytics,
-    analytics,
-    openUrl,
-  } = useContext(AppContext);
+  const { geoPermission, updateGeoPermission, vibrateDuration, openUrl } =
+    useContext(AppContext);
   const { debug, toggleDebug } = useContext(ReactNativeContext);
   const { os } = useContext(ReactNativeContext);
   const [updating, setUpdating] = useState(false);
@@ -373,19 +366,6 @@ const Settings = () => {
             />
           </ListItemButton>
         )}
-        {!iOSRNWebView() && (
-          <ListItemButton onClick={toggleAnalytics}>
-            <ListItemAvatar>
-              <Avatar>
-                <BarChartIcon />
-              </Avatar>
-            </ListItemAvatar>
-            <ListItemText
-              primary={"Google Analytics"}
-              secondary={t(analytics ? "開啟" : "關閉")}
-            />
-          </ListItemButton>
-        )}
         <ListItemButton
           onClick={() => {
             vibrate(vibrateDuration);
@@ -567,7 +547,9 @@ export default Settings;
 
 const rootSx: SxProps<Theme> = {
   background: (theme) =>
-    theme.palette.mode === "dark" ? theme.palette.background.default : "white",
+    theme.palette.mode === "dark"
+      ? theme.palette.background.default
+      : theme.palette.background.paper,
   height: "calc(100vh - 120px)",
   overflowY: "scroll",
   "& .MuiAvatar-colorDefault": {

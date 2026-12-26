@@ -565,11 +565,6 @@ export const iOSRNWebView = (): boolean => {
   return window.iOSRNWebView;
 };
 
-export const iOSTracking = (): boolean => {
-  // @ts-expect-error iOSRNWebView is for the react native mobile app
-  return window.iOSTracking;
-};
-
 export const isStrings = (input: unknown[]): input is string[] => {
   if (input.some((v) => typeof v !== "string")) {
     return false;
