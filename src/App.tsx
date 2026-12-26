@@ -42,7 +42,6 @@ const DataImportPage = React.lazy(() => import("./pages/DataImportPage"));
 const DataExportPage = React.lazy(() => import("./pages/DataExportPage"));
 
 const App = () => {
-
   const { colorMode, fontSize, themeId, customTheme, reduceMotion } =
     useContext(AppContext);
   const language = useLanguage();
