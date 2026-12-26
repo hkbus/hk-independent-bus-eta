@@ -202,6 +202,117 @@ export const flattenRouteGeoJson = (
   return points;
 };
 
+type RouteGeoJsonInput = Parameters<typeof flattenRouteGeoJson>[0];
+
+const nearestVertexIndex = (
+  points: GeoLocation[],
+  target: GeoLocation
+): { index: number; distanceMetres: number } => {
+  let index = 0;
+  let distanceMetres = Infinity;
+  for (let i = 0; i < points.length; i += 1) {
+    const d = metresBetween(points[i], target);
+    if (d < distanceMetres) {
+      distanceMetres = d;
+      index = i;
+    }
+  }
+  return { index, distanceMetres };
+};
+
+const dedupeAdjacent = (points: GeoLocation[]): GeoLocation[] => {
+  const out: GeoLocation[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    const prev = out[out.length - 1];
+    if (prev !== undefined && isSameLocation(prev, points[i])) continue;
+    out.push(points[i]);
+  }
+  return out;
+};
+
+/**
+ * Extract continuous candidate polylines from a route GeoJSON.
+ * Normal head-to-tail routes return `[flattenRouteGeoJson(geoJson)]`, while
+ * branching MultiLineStrings (e.g. MTR EAL/TKL) are spliced at their track
+ * junctions so disconnected branches never create straight-line teleports.
+ */
+export const buildRouteCandidatePaths = (
+  geoJson: RouteGeoJsonInput,
+  maxJoinGapMetres = 200
+): GeoLocation[][] => {
+  if (!geoJson?.features?.length) return [];
+
+  const parts: GeoLocation[][] = [];
+  geoJson.features.forEach(({ geometry }) => {
+    const toPart = (coordinates: Array<[number, number]>) =>
+      dedupeAdjacent(coordinates.map(([lng, lat]) => ({ lat, lng })));
+    if (geometry.type === "MultiLineString") {
+      (geometry.coordinates as Array<Array<[number, number]>>).forEach(
+        (coordinates) => {
+          const part = toPart(coordinates);
+          if (part.length >= 2) parts.push(part);
+        }
+      );
+    } else if (geometry.type === "LineString") {
+      const part = toPart(geometry.coordinates as Array<[number, number]>);
+      if (part.length >= 2) parts.push(part);
+    }
+  });
+
+  if (parts.length <= 1) return parts;
+
+  // Check if parts are already connected head-to-tail (normal bus/tram routes)
+  let tail = parts[0][parts[0].length - 1];
+  let sequential = true;
+  for (let i = 1; i < parts.length; i += 1) {
+    const part = parts[i];
+    const dHead = metresBetween(tail, part[0]);
+    const dTail = metresBetween(tail, part[part.length - 1]);
+    if (Math.min(dHead, dTail) > maxJoinGapMetres) {
+      sequential = false;
+      break;
+    }
+    tail = dTail < dHead ? part[0] : part[part.length - 1];
+  }
+  if (sequential) return [flattenRouteGeoJson(geoJson)];
+
+  // Branching MultiLineString: emit continuous individual parts plus junction splices
+  const candidates: GeoLocation[][] = [...parts];
+  const base = parts[0];
+  for (let i = 1; i < parts.length; i += 1) {
+    const branch = parts[i];
+    const nearStart = nearestVertexIndex(base, branch[0]);
+    const nearEnd = nearestVertexIndex(base, branch[branch.length - 1]);
+    const startAttached = nearStart.distanceMetres <= maxJoinGapMetres;
+    const endAttached = nearEnd.distanceMetres <= maxJoinGapMetres;
+
+    if (startAttached && endAttached) {
+      const [firstIdx, secondIdx, ordered] =
+        nearStart.index <= nearEnd.index
+          ? [nearStart.index, nearEnd.index, branch]
+          : [nearEnd.index, nearStart.index, [...branch].reverse()];
+      candidates.push(
+        dedupeAdjacent([
+          ...base.slice(0, firstIdx + 1),
+          ...ordered,
+          ...base.slice(secondIdx),
+        ])
+      );
+    } else if (startAttached || endAttached) {
+      const joinIdx = startAttached ? nearStart.index : nearEnd.index;
+      const outward = startAttached ? branch : [...branch].reverse();
+      candidates.push(
+        dedupeAdjacent([...base.slice(0, joinIdx + 1), ...outward])
+      );
+      candidates.push(
+        dedupeAdjacent([...[...outward].reverse(), ...base.slice(joinIdx)])
+      );
+    }
+  }
+
+  return candidates;
+};
+
 export const buildRouteAlignment = (points: GeoLocation[]): RouteAlignment => {
   const cumulativeMetres = new Array<number>(points.length);
   let total = 0;

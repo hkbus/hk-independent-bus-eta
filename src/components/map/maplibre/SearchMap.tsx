@@ -23,7 +23,7 @@ import { useRoutePath } from "../../../hooks/useRoutePath";
 import {
   type AlignmentPosition,
   buildRouteAlignment,
-  flattenRouteGeoJson,
+  buildRouteCandidatePaths,
   rotateClosedLoopToStart,
   snapStopSequenceToAlignment,
 } from "../../../routeAlignment";
@@ -286,7 +286,10 @@ const DestinationPin = ({ end }: { end: GeoLocation | null }) => {
 
 // Reject waypoint slices only when any ridden stop sits > 120 m off the
 // aligned road centerline (catches mismatched bounds or special detours).
+// MTR interchange stations (e.g. Admiralty EAL/SIL platforms) have larger
+// underground footprints than the single station pin.
 const MAX_STOP_OFFSET_METRES = 120;
+const MAX_MTR_STOP_OFFSET_METRES = 280;
 
 interface SnappedLegResult {
   coordinates: [number, number][];
@@ -301,11 +304,22 @@ interface ScoredLegResult extends SnappedLegResult {
   legLength: number;
 }
 
+const isBetterLeg = (cand: ScoredLegResult, best: ScoredLegResult): boolean => {
+  if (cand.totalClamped !== best.totalClamped) {
+    return cand.totalClamped < best.totalClamped;
+  }
+  if (Math.abs(cand.totalOffsetSq - best.totalOffsetSq) > 1) {
+    return cand.totalOffsetSq < best.totalOffsetSq;
+  }
+  return cand.legLength < best.legLength;
+};
+
 const alignLegOnPath = (
   path: GeoLocation[],
   validStops: Array<{ seq: number; loc: GeoLocation }>,
   onSeq: number,
-  offSeq: number
+  offSeq: number,
+  maxStopOffsetMetres: number
 ): ScoredLegResult | null => {
   if (path.length < 2 || validStops.length < 2) return null;
   const alignedPath = rotateClosedLoopToStart(path, validStops[0].loc);
@@ -335,7 +349,7 @@ const alignLegOnPath = (
   for (const s of validStops) {
     if (s.seq < onSeq || s.seq > offSeq) continue;
     const pos = bySeq.get(s.seq);
-    if (!pos || pos.clamped || pos.offsetMetres > MAX_STOP_OFFSET_METRES) {
+    if (!pos || pos.clamped || pos.offsetMetres > maxStopOffsetMetres) {
       return null;
     }
   }
@@ -366,28 +380,39 @@ const alignLegOnPath = (
 };
 
 const snapLegToRoutePath = (
-  path: GeoLocation[],
+  candidatePaths: GeoLocation[][],
   allStopLocs: Array<GeoLocation | null>,
   onSeq: number,
-  offSeq: number
+  offSeq: number,
+  maxStopOffsetMetres = MAX_STOP_OFFSET_METRES
 ): SnappedLegResult | null => {
-  if (path.length < 2) return null;
+  if (candidatePaths.length === 0) return null;
   const validStops: Array<{ seq: number; loc: GeoLocation }> = [];
   for (let seq = 0; seq < allStopLocs.length; seq++) {
     const loc = allStopLocs[seq];
     if (loc) validStops.push({ seq, loc });
   }
-  const fwd = alignLegOnPath(path, validStops, onSeq, offSeq);
-  const rev = alignLegOnPath([...path].reverse(), validStops, onSeq, offSeq);
-  if (!fwd) return rev;
-  if (!rev) return fwd;
-  if (rev.totalClamped !== fwd.totalClamped) {
-    return rev.totalClamped < fwd.totalClamped ? rev : fwd;
+  let best: ScoredLegResult | null = null;
+  for (const path of candidatePaths) {
+    if (path.length < 2) continue;
+    const fwd = alignLegOnPath(
+      path,
+      validStops,
+      onSeq,
+      offSeq,
+      maxStopOffsetMetres
+    );
+    if (fwd && (!best || isBetterLeg(fwd, best))) best = fwd;
+    const rev = alignLegOnPath(
+      [...path].reverse(),
+      validStops,
+      onSeq,
+      offSeq,
+      maxStopOffsetMetres
+    );
+    if (rev && (!best || isBetterLeg(rev, best))) best = rev;
   }
-  if (Math.abs(rev.totalOffsetSq - fwd.totalOffsetSq) > 1) {
-    return rev.totalOffsetSq < fwd.totalOffsetSq ? rev : fwd;
-  }
-  return rev.legLength < fwd.legLength ? rev : fwd;
+  return best;
 };
 
 interface SnappedEndpoints {
@@ -456,8 +481,8 @@ const TransitLegLayer = ({
     onReadyChange(leg.key, routePath !== null && loadedRouteId === leg.routeId);
   }, [leg.key, leg.routeId, routePath, loadedRouteId, onReadyChange]);
 
-  const flattenedPath = useMemo(
-    () => flattenRouteGeoJson(routePath),
+  const candidatePaths = useMemo(
+    () => buildRouteCandidatePaths(routePath),
     [routePath]
   );
 
@@ -478,9 +503,19 @@ const TransitLegLayer = ({
     getLineColor(companies, leg.route)
   );
 
+  const maxStopOffset =
+    leg.co === "mtr" ? MAX_MTR_STOP_OFFSET_METRES : MAX_STOP_OFFSET_METRES;
+
   const snapped = useMemo(
-    () => snapLegToRoutePath(flattenedPath, allStopLocs, activeOnSeq, leg.off),
-    [flattenedPath, allStopLocs, activeOnSeq, leg.off]
+    () =>
+      snapLegToRoutePath(
+        candidatePaths,
+        allStopLocs,
+        activeOnSeq,
+        leg.off,
+        maxStopOffset
+      ),
+    [candidatePaths, allStopLocs, activeOnSeq, leg.off, maxStopOffset]
   );
 
   useEffect(() => {
