@@ -75,74 +75,238 @@ export const THEME_PRESETS: ThemePreset[] = [
     },
   },
   {
-    id: "mtr",
-    name: "港鐵",
+    id: "new_classic",
+    name: "新經典",
+    // more yellow background in light mode compared to the original
     colors: {
       light: {
-        background: "#f5f5f5",
-        primary: "#b3130f",
-        eta: "#1b5aa6",
-        secondary: "#b3130f",
+        background: "#fedb00",
+        primary: "#444444",
+        // deepened from #3285e3 so the highlighted ETA text meets WCAG AA
+        eta: "#1b6bc5",
+        secondary: "#000000",
       },
       dark: {
-        background: "#1a0a0a",
-        primary: "#ff8a80",
-        eta: "#ffffff",
-        secondary: "#ff8a80",
+        background: "#000000",
+        primary: "#fedb00",
+        eta: "#fedb00",
+        secondary: "#fedb00",
       },
     },
   },
   {
-    id: "tram",
-    name: "電車",
+    id: "black_white",
+    name: "黑白",
     colors: {
       light: {
-        background: "#f3ecc8",
-        primary: "#00573f",
-        eta: "#8a3b00",
-        secondary: "#00573f",
+        background: "#ffffff",
+        primary: "#000000",
+        eta: "#000000",
+        secondary: "#000000",
       },
       dark: {
-        background: "#0a1a14",
+        background: "#000000",
+        primary: "#ffffff",
+        eta: "#ffffff",
+        secondary: "#ffffff",
+      },
+    },
+  },
+  {
+    id: "grey",
+    name: "港鐵",
+    colors: {
+      light: {
+        background: "#c0c0c0",
+        primary: "#404040",
+        eta: "#404040",
+        secondary: "#404040",
+      },
+      dark: {
+        background: "#404040",
+        primary: "#c0c0c0",
+        eta: "#c0c0c0",
+        secondary: "#c0c0c0",
+      },
+    },
+  },
+  {
+    id: "blue_red",
+    name: "九鐵",
+    colors: {
+      light: {
+        background: "#c0c0c0",
+        primary: "#b3203d",
+        eta: "#1b5596",
+        secondary: "#b3203d",
+      },
+      dark: {
+        background: "#404040",
+        primary: "#f0a1b1",
+        eta: "#8eb5e4",
+        secondary: "#f0a1b1",
+      },
+    },
+  },
+  {
+    id: "HK_Tram_Green",
+    name: "香港電車",
+    colors: {
+      light: {
+        background: "#7fd1b0",
+        primary: "#01633a",
+        eta: "#01633a",
+        secondary: "#01633a",
+      },
+      dark: {
+        background: "#01633a",
         primary: "#7fd1b0",
-        eta: "#ffd54f",
+        eta: "#7fd1b0",
         secondary: "#7fd1b0",
       },
     },
   },
   {
-    id: "kcr",
-    name: "九鐵",
+    id: "green_white",
+    name: "天星小輪",
     colors: {
       light: {
-        background: "#fdd9a8",
-        primary: "#7a3e00",
-        eta: "#1565c0",
-        secondary: "#7a3e00",
+        background: "#ffffff",
+        primary: "#003d35",
+        eta: "#007749",
+        secondary: "#003d35",
       },
       dark: {
-        background: "#1a1208",
-        primary: "#ffb74d",
-        eta: "#5eb6e4",
-        secondary: "#ffb74d",
+        background: "#003d35",
+        primary: "#7fce9a",
+        eta: "#ffffff",
+        secondary: "#7fce9a",
       },
     },
   },
   {
-    id: "starferry",
-    name: "天星小輪",
+    id: "red",
+    name: "九巴紅",
     colors: {
       light: {
-        background: "#e8f5ec",
-        primary: "#006b3f",
-        eta: "#b3261e",
-        secondary: "#006b3f",
+        background: "#ffd6d7",
+        primary: "#ed1b23",
+        eta: "#ed1b23",
+        secondary: "#ed1b23",
       },
       dark: {
-        background: "#071a12",
-        primary: "#81c9a3",
-        eta: "#ffffff",
-        secondary: "#81c9a3",
+        background: "#5a090d",
+        primary: "#ff6b72",
+        eta: "#ff6b72",
+        secondary: "#ff6b72",
+      },
+    },
+  },
+  {
+    id: "green",
+    name: "九巴綠",
+    colors: {
+      light: {
+        background: "#00ff00",
+        primary: "#003300",
+        eta: "#003300",
+        secondary: "#003300",
+      },
+      dark: {
+        background: "#006400",
+        primary: "#00ff00",
+        eta: "#00ff00",
+        secondary: "#00ff00",
+      },
+    },
+  },
+  {
+    id: "brown_gold",
+    name: "九巴金",
+    colors: {
+      light: {
+        background: "#d9c39d",
+        primary: "#694926",
+        eta: "#694926",
+        secondary: "#694926",
+      },
+      dark: {
+        background: "#694926",
+        primary: "#d9c39d",
+        eta: "#d9c39d",
+        secondary: "#d9c39d",
+      },
+    },
+  },
+  {
+    id: "orange",
+    name: "龍運巴士",
+    colors: {
+      light: {
+        background: "#ffb38a",
+        primary: "#a6360d",
+        eta: "#a6360d",
+        secondary: "#a6360d",
+      },
+      dark: {
+        background: "#3c1405",
+        primary: "#f05621",
+        eta: "#f05621",
+        secondary: "#f05621",
+      },
+    },
+  },
+  {
+    id: "blue_yellow",
+    name: "城巴",
+    colors: {
+      light: {
+        background: "#ffe100",
+        primary: "#0061a4",
+        eta: "#ec1e31",
+        secondary: "#0061a4",
+      },
+      dark: {
+        background: "#0061a4",
+        primary: "#ffe100",
+        eta: "#ffe100",
+        secondary: "#ffe100",
+      },
+    },
+  },
+  {
+    id: "red_yellow",
+    name: "城巴機場快線",
+    colors: {
+      light: {
+        background: "#ffe100",
+        primary: "#8a0908",
+        eta: "#8a0908",
+        secondary: "#8a0908",
+      },
+      dark: {
+        background: "#8a0908",
+        primary: "#ffe100",
+        eta: "#ffe100",
+        secondary: "#ffe100",
+      },
+    },
+  },
+  {
+    id: "green_orange",
+    name: "新巴",
+    colors: {
+      light: {
+        background: "#ffffff",
+        primary: "#00853f",
+        eta: "#a64a00",
+        secondary: "#00853f",
+      },
+      dark: {
+        background: "#404040",
+        primary: "#4fcc8b",
+        eta: "#f37a22",
+        secondary: "#4fcc8b",
       },
     },
   },
