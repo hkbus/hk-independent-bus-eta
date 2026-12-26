@@ -146,6 +146,25 @@ export const THEME_PRESETS: ThemePreset[] = [
       },
     },
   },
+  {
+    id: "maviskuku",
+    name: "雞蛋妹",
+    colors: {
+      light: {
+        background: "#c1d7db",
+        primary: "#000000",
+        // deepened from #3285e3 so the highlighted ETA text meets WCAG AA
+        eta: "#1b5aa6",
+        secondary: "#000000",
+      },
+      dark: {
+        background: "#0c1719",
+        primary: "#c1d7db",
+        eta: "#7ab8ff",
+        secondary: "#c1d7db",
+      },
+    },
+  },
 ];
 
 export const DEFAULT_THEME_COLORS: ModeThemeColors = THEME_PRESETS[0].colors;

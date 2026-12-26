@@ -201,6 +201,7 @@ const resources = {
       電車: "HK Tramways",
       九鐵: "KCR",
       天星小輪: "Star Ferry",
+      雞蛋妹: "maviskuku",
       自訂顏色: "Custom Colours",
       背景顏色: "Background",
       主要顏色: "Primary (text & icons)",
