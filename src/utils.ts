@@ -696,14 +696,16 @@ export const getLineColor = (
     if (forPlatform) {
       color = "#D3A809";
     } else {
-      switch (route) {
+      switch (route.replace(/\*$/, "")) {
         case "505":
           color = "#DA2127";
           break;
         case "507":
+        case "507P":
           color = "#00A652";
           break;
         case "610":
+        case "610P":
           color = "#551C15";
           break;
         case "614":
@@ -727,8 +729,14 @@ export const getLineColor = (
         case "751":
           color = "#F48221";
           break;
+        case "751P":
+          color = "#222222";
+          break;
         case "761P":
           color = "#6F2D91";
+          break;
+        default:
+          color = "#D3A809";
           break;
       }
     }

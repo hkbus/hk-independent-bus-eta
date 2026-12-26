@@ -124,6 +124,7 @@ export interface RouteAlignment {
 export interface AlignmentPosition extends GeoLocation {
   distanceMetres: number;
   offsetMetres: number;
+  clamped?: boolean;
 }
 
 export interface SolarSample extends GeoLocation {
@@ -201,6 +202,117 @@ export const flattenRouteGeoJson = (
   return points;
 };
 
+type RouteGeoJsonInput = Parameters<typeof flattenRouteGeoJson>[0];
+
+const nearestVertexIndex = (
+  points: GeoLocation[],
+  target: GeoLocation
+): { index: number; distanceMetres: number } => {
+  let index = 0;
+  let distanceMetres = Infinity;
+  for (let i = 0; i < points.length; i += 1) {
+    const d = metresBetween(points[i], target);
+    if (d < distanceMetres) {
+      distanceMetres = d;
+      index = i;
+    }
+  }
+  return { index, distanceMetres };
+};
+
+const dedupeAdjacent = (points: GeoLocation[]): GeoLocation[] => {
+  const out: GeoLocation[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    const prev = out[out.length - 1];
+    if (prev !== undefined && isSameLocation(prev, points[i])) continue;
+    out.push(points[i]);
+  }
+  return out;
+};
+
+/**
+ * Extract continuous candidate polylines from a route GeoJSON.
+ * Normal head-to-tail routes return `[flattenRouteGeoJson(geoJson)]`, while
+ * branching MultiLineStrings (e.g. MTR EAL/TKL) are spliced at their track
+ * junctions so disconnected branches never create straight-line teleports.
+ */
+export const buildRouteCandidatePaths = (
+  geoJson: RouteGeoJsonInput,
+  maxJoinGapMetres = 200
+): GeoLocation[][] => {
+  if (!geoJson?.features?.length) return [];
+
+  const parts: GeoLocation[][] = [];
+  geoJson.features.forEach(({ geometry }) => {
+    const toPart = (coordinates: Array<[number, number]>) =>
+      dedupeAdjacent(coordinates.map(([lng, lat]) => ({ lat, lng })));
+    if (geometry.type === "MultiLineString") {
+      (geometry.coordinates as Array<Array<[number, number]>>).forEach(
+        (coordinates) => {
+          const part = toPart(coordinates);
+          if (part.length >= 2) parts.push(part);
+        }
+      );
+    } else if (geometry.type === "LineString") {
+      const part = toPart(geometry.coordinates as Array<[number, number]>);
+      if (part.length >= 2) parts.push(part);
+    }
+  });
+
+  if (parts.length <= 1) return parts;
+
+  // Check if parts are already connected head-to-tail (normal bus/tram routes)
+  let tail = parts[0][parts[0].length - 1];
+  let sequential = true;
+  for (let i = 1; i < parts.length; i += 1) {
+    const part = parts[i];
+    const dHead = metresBetween(tail, part[0]);
+    const dTail = metresBetween(tail, part[part.length - 1]);
+    if (Math.min(dHead, dTail) > maxJoinGapMetres) {
+      sequential = false;
+      break;
+    }
+    tail = dTail < dHead ? part[0] : part[part.length - 1];
+  }
+  if (sequential) return [flattenRouteGeoJson(geoJson)];
+
+  // Branching MultiLineString: emit continuous individual parts plus junction splices
+  const candidates: GeoLocation[][] = [...parts];
+  const base = parts[0];
+  for (let i = 1; i < parts.length; i += 1) {
+    const branch = parts[i];
+    const nearStart = nearestVertexIndex(base, branch[0]);
+    const nearEnd = nearestVertexIndex(base, branch[branch.length - 1]);
+    const startAttached = nearStart.distanceMetres <= maxJoinGapMetres;
+    const endAttached = nearEnd.distanceMetres <= maxJoinGapMetres;
+
+    if (startAttached && endAttached) {
+      const [firstIdx, secondIdx, ordered] =
+        nearStart.index <= nearEnd.index
+          ? [nearStart.index, nearEnd.index, branch]
+          : [nearEnd.index, nearStart.index, [...branch].reverse()];
+      candidates.push(
+        dedupeAdjacent([
+          ...base.slice(0, firstIdx + 1),
+          ...ordered,
+          ...base.slice(secondIdx),
+        ])
+      );
+    } else if (startAttached || endAttached) {
+      const joinIdx = startAttached ? nearStart.index : nearEnd.index;
+      const outward = startAttached ? branch : [...branch].reverse();
+      candidates.push(
+        dedupeAdjacent([...base.slice(0, joinIdx + 1), ...outward])
+      );
+      candidates.push(
+        dedupeAdjacent([...[...outward].reverse(), ...base.slice(joinIdx)])
+      );
+    }
+  }
+
+  return candidates;
+};
+
 export const buildRouteAlignment = (points: GeoLocation[]): RouteAlignment => {
   const cumulativeMetres = new Array<number>(points.length);
   let total = 0;
@@ -209,6 +321,77 @@ export const buildRouteAlignment = (points: GeoLocation[]): RouteAlignment => {
     cumulativeMetres[i] = total;
   });
   return { points, cumulativeMetres, lengthMetres: total };
+};
+
+/**
+ * Rotate a closed-loop polyline so it begins and ends at the nearest projection
+ * to `start`, preventing the GeoJSON seam from splitting the stop sequence.
+ */
+export const rotateClosedLoopToStart = (
+  points: GeoLocation[],
+  start: GeoLocation,
+  maxGapMetres = 50
+): GeoLocation[] => {
+  if (points.length < 3) return points;
+  const seamGap = metresBetween(points[0], points[points.length - 1]);
+  if (seamGap > maxGapMetres) return points;
+
+  const ring = seamGap < 1 ? points.slice(0, -1) : points;
+  const n = ring.length;
+  if (n < 2) return points;
+
+  const project = makeLocalProjection(start.lat);
+  const targetX = project.x(start);
+  const targetY = project.y(start);
+
+  let bestSeg = 0;
+  let bestDistSq = Infinity;
+  let bestPoint: GeoLocation = ring[0];
+  let bestFraction = 0;
+
+  for (let i = 0; i < n; i += 1) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    const ax = project.x(a);
+    const ay = project.y(a);
+    const dx = project.x(b) - ax;
+    const dy = project.y(b) - ay;
+    const lenSq = dx * dx + dy * dy;
+    const fraction =
+      lenSq === 0
+        ? 0
+        : Math.min(
+            1,
+            Math.max(0, ((targetX - ax) * dx + (targetY - ay) * dy) / lenSq)
+          );
+    const px = ax + dx * fraction;
+    const py = ay + dy * fraction;
+    const distSq = (targetX - px) * (targetX - px) + (targetY - py) * (targetY - py);
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestSeg = i;
+      bestFraction = fraction;
+      bestPoint =
+        fraction === 0
+          ? a
+          : fraction === 1
+            ? b
+            : { lat: project.lat(py), lng: project.lng(px) };
+    }
+  }
+
+  // Already starting right at the closest vertex/segment start
+  if (bestSeg === 0 && bestFraction === 0) return points;
+
+  const rotated: GeoLocation[] = [bestPoint];
+  for (let step = 1; step <= n; step += 1) {
+    const next = ring[(bestSeg + step) % n];
+    const prev = rotated[rotated.length - 1];
+    if (!isSameLocation(prev, next)) rotated.push(next);
+  }
+  const last = rotated[rotated.length - 1];
+  if (!isSameLocation(last, bestPoint)) rotated.push(bestPoint);
+  return rotated;
 };
 
 export const locationAtDistance = (
@@ -396,24 +579,37 @@ export const findClosestApproaches = (
     bandMetres = Math.max(maxOffsetMetres, nearestOffsetAmong(nearby));
   }
 
+  // Keep every local minimum within a contiguous segment run so tight turning
+  // loops and overlapping out-and-back circular roads preserve both passes.
   const passes: AlignmentPosition[] = [];
-  let currentPass: AlignmentPosition | null = null;
+  let run: AlignmentPosition[] = [];
   let previousSegment = -2;
+  const flushRun = () => {
+    if (run.length === 0) return;
+    if (run.length === 1) {
+      passes.push(run[0]);
+    } else {
+      for (let i = 0; i < run.length; i += 1) {
+        const cur = run[i].offsetMetres;
+        const prev = i > 0 ? run[i - 1].offsetMetres : Infinity;
+        const next = i + 1 < run.length ? run[i + 1].offsetMetres : Infinity;
+        if (cur <= prev && cur <= next) {
+          passes.push(run[i]);
+        }
+      }
+    }
+    run = [];
+  };
   nearby.forEach((segment) => {
     if (segment === previousSegment) return;
     const approach = approachAt(segment);
     if (segment > previousSegment + 1) {
-      if (currentPass) passes.push(currentPass);
-      currentPass = approach;
-    } else if (
-      currentPass &&
-      approach.offsetMetres < currentPass.offsetMetres
-    ) {
-      currentPass = approach;
+      flushRun();
     }
+    run.push(approach);
     previousSegment = segment;
   });
-  if (currentPass) passes.push(currentPass);
+  flushRun();
 
   const nearest = passes.reduce(
     (best, pass) => (pass.offsetMetres < best.offsetMetres ? pass : best),
@@ -457,6 +653,7 @@ export const snapStopSequenceToAlignment = (
   const bestCost: number[][] = [];
   const cameFrom: number[][] = [];
 
+  const fallbackLayers = new Set<number>();
   layers.forEach((layer, stopIndex) => {
     const costs = layer.map(({ offsetMetres }) => offsetMetres * offsetMetres);
     if (stopIndex === 0) {
@@ -488,6 +685,7 @@ export const snapStopSequenceToAlignment = (
     });
 
     if (costs.every((cost) => !Number.isFinite(cost))) {
+      fallbackLayers.add(stopIndex);
       let fallback = 0;
       previousCosts.forEach((cost, index) => {
         if (cost < previousCosts[fallback]) fallback = index;
@@ -511,7 +709,9 @@ export const snapStopSequenceToAlignment = (
     if (cost < finalCosts[chosen]) chosen = index;
   });
   for (let i = stops.length - 1; i >= 0; i -= 1) {
-    snapped[i] = layers[i][chosen];
+    snapped[i] = fallbackLayers.has(i)
+      ? { ...layers[i][chosen], clamped: true }
+      : layers[i][chosen];
     chosen = cameFrom[i][chosen] >= 0 ? cameFrom[i][chosen] : 0;
   }
 
@@ -520,6 +720,7 @@ export const snapStopSequenceToAlignment = (
       snapped[i] = {
         ...snapped[i],
         distanceMetres: snapped[i - 1].distanceMetres,
+        clamped: true,
       };
     }
   }
