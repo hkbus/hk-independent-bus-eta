@@ -12,7 +12,6 @@ import {
   ListItem,
 } from "@mui/material";
 import {
-  SwipeUpOutlined as SwipeUpIcon,
   Battery20 as Battery20Icon,
   BatteryStd as BatteryStdIcon,
   Delete as DeleteIcon,
@@ -43,11 +42,10 @@ import FontSizeSlider from "./FontSizeSlider";
 import { CUSTOM_THEME_ID, getPreset } from "../../theme";
 
 interface OptionsListProps {
-  goToManage: () => void;
   goToAppearance: () => void;
 }
 
-const OptionsList = ({ goToManage, goToAppearance }: OptionsListProps) => {
+const OptionsList = ({ goToAppearance }: OptionsListProps) => {
   const {
     resetUsageRecord,
     isRouteFilter,
@@ -77,19 +75,6 @@ const OptionsList = ({ goToManage, goToAppearance }: OptionsListProps) => {
 
   return (
     <List sx={ListSx}>
-      <ListItemButton
-        onClick={() => {
-          vibrate(vibrateDuration);
-          goToManage();
-        }}
-      >
-        <ListItemAvatar>
-          <Avatar>
-            <SwipeUpIcon />
-          </Avatar>
-        </ListItemAvatar>
-        <ListItemText primary={t("管理收藏")} />
-      </ListItemButton>
       <ListItemButton
         onClick={() => {
           vibrate(vibrateDuration);
