@@ -32,8 +32,10 @@ const DataExport = () => {
     numPadOrder,
     isRouteFilter,
     busSortOrder,
-    analytics,
     isRecentSearchShown,
+    fontSize,
+    searchRange,
+    reduceMotion,
   } = useContext(AppContext);
 
   const exportUrl = useMemo<string>(
@@ -58,8 +60,10 @@ const DataExport = () => {
               numPadOrder,
               isRouteFilter,
               busSortOrder,
-              analytics,
               isRecentSearchShown,
+              fontSize,
+              searchRange,
+              reduceMotion,
             },
             null,
             0
@@ -84,8 +88,10 @@ const DataExport = () => {
       isRouteFilter,
       busSortOrder,
       language,
-      analytics,
       isRecentSearchShown,
+      fontSize,
+      searchRange,
+      reduceMotion,
     ]
   );
   const [isCopied, setIsCopied] = useState<boolean>(false);

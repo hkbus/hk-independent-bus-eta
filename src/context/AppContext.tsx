@@ -9,8 +9,6 @@ import type { ReactNode } from "react";
 import {
   DEFAULT_GEOLOCATION,
   DEFAULT_SEARCH_RANGE,
-  iOSRNWebView,
-  iOSTracking,
   isStrings,
   vibrate,
 } from "../utils";
@@ -28,6 +26,7 @@ import {
 import { DeviceOrientationPermission } from "react-world-compass";
 import useLanguage from "../hooks/useTranslation";
 import { getDaylightState } from "../sunTimes";
+import { reportVisit } from "../reportVisit";
 import {
   CUSTOM_THEME_ID,
   DEFAULT_THEME_ID,
@@ -97,10 +96,6 @@ export interface AppState {
    */
   isVisible: boolean;
   /**
-   * enable analytics or not
-   */
-  analytics: boolean;
-  /**
    * ETA refresh interval (millisecond)
    */
   refreshInterval: number;
@@ -112,6 +107,10 @@ export interface AppState {
    * Show recently searched
    */
   isRecentSearchShown: boolean;
+  /**
+   * Disable UI transitions and animations
+   */
+  reduceMotion: boolean;
   /**
    * Font size
    */
@@ -161,10 +160,10 @@ interface AppContextValue extends AppState {
   toggleEnergyMode: () => void;
   togglePlatformMode: () => void;
   toggleVibrateDuration: () => void;
-  toggleAnalytics: () => void; // not
   updateRefreshInterval: (interval: number) => void;
   toggleAnnotateScheduled: () => void;
   toggleIsRecentSearchShown: () => void;
+  toggleReduceMotion: () => void;
   changeLanguage: (lang: Language) => void;
   setFontSize: (fontSize: number) => void;
   importAppState: (appState: AppState) => void;
@@ -295,11 +294,14 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       isRecentSearchShown: !!JSON.parse(
         localStorage.getItem("isRecentSearchShown") ?? "true"
       ),
+      reduceMotion: JSON.parse(
+        localStorage.getItem("reduceMotion") ??
+          JSON.stringify(
+            window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ??
+              false
+          )
+      ),
       isVisible: true,
-      analytics:
-        iOSRNWebView() && !iOSTracking()
-          ? false
-          : JSON.parse(localStorage.getItem("analytics") || "true"),
       refreshInterval: JSON.parse(
         localStorage.getItem("refreshInterval") ?? "30000"
       ),
@@ -391,6 +393,7 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       const visible = !document.hidden;
       refreshGeoWatcher();
       setVisible(visible);
+      if (visible) reportVisit();
     };
 
     // Some Android WebViews (notably react-native-webview) do NOT reliably fire
@@ -403,6 +406,7 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
     const onResume = () => {
       refreshGeoWatcher();
       setVisible(true);
+      reportVisit();
     };
 
     onVisibilityChange();
@@ -618,16 +622,6 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
     );
   }, []);
 
-  const toggleAnalytics = useCallback(() => {
-    setStateRaw(
-      produce((state: State) => {
-        const prev = state.analytics;
-        const analytics = !prev;
-        state.analytics = analytics;
-      })
-    );
-  }, []);
-
   const updateRefreshInterval = useCallback((refreshInterval: number) => {
     setStateRaw(
       produce((state: State) => {
@@ -722,6 +716,14 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       produce((state: State) => {
         const prev = state.isRecentSearchShown;
         state.isRecentSearchShown = !prev;
+      })
+    );
+  }, []);
+
+  const toggleReduceMotion = useCallback(() => {
+    setStateRaw(
+      produce((state: State) => {
+        state.reduceMotion = !state.reduceMotion;
       })
     );
   }, []);
@@ -922,8 +924,8 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
   }, [state.isRecentSearchShown]);
 
   useEffect(() => {
-    localStorage.setItem("analytics", JSON.stringify(state.analytics));
-  }, [state.analytics]);
+    localStorage.setItem("reduceMotion", JSON.stringify(state.reduceMotion));
+  }, [state.reduceMotion]);
 
   useEffect(() => {
     localStorage.setItem(
@@ -992,10 +994,10 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       toggleEnergyMode,
       togglePlatformMode,
       toggleVibrateDuration,
-      toggleAnalytics,
       updateRefreshInterval,
       toggleAnnotateScheduled,
       toggleIsRecentSearchShown,
+      toggleReduceMotion,
       changeLanguage,
       setFontSize,
       importAppState,
@@ -1029,10 +1031,10 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       toggleEnergyMode,
       togglePlatformMode,
       toggleVibrateDuration,
-      toggleAnalytics,
       updateRefreshInterval,
       toggleAnnotateScheduled,
       toggleIsRecentSearchShown,
+      toggleReduceMotion,
       changeLanguage,
       setFontSize,
       importAppState,

@@ -18,7 +18,6 @@ import AppContext from "./context/AppContext";
 import { SearchContextProvider } from "./SearchContext";
 import Root from "./components/layout/Root";
 import RedirectPage from "./pages/RedirectPagePage";
-import reportWebVitals, { sendToGoogleAnalytics } from "./reportWebVitals";
 import useLanguage from "./hooks/useTranslation";
 import StopEtaListPage from "./pages/StopEtaListPage";
 import { DEFAULT_THEME_ID, getThemeTokens, resolveThemeColors } from "./theme";
@@ -43,7 +42,7 @@ const DataImportPage = React.lazy(() => import("./pages/DataImportPage"));
 const DataExportPage = React.lazy(() => import("./pages/DataExportPage"));
 
 const App = () => {
-  const { analytics, colorMode, fontSize, themeId, customTheme } =
+  const { colorMode, fontSize, themeId, customTheme, reduceMotion } =
     useContext(AppContext);
   const language = useLanguage();
 
@@ -58,10 +57,11 @@ const App = () => {
         colorMode,
         fontSize,
         themeColors,
-        themeId === DEFAULT_THEME_ID
+        themeId === DEFAULT_THEME_ID,
+        reduceMotion
       )
     );
-  }, [colorMode, fontSize, themeColors, themeId]);
+  }, [colorMode, fontSize, themeColors, themeId, reduceMotion]);
 
   useEffect(() => {
     // keep the browser / PWA chrome in sync with a non-classic background
@@ -72,13 +72,6 @@ const App = () => {
         themeId === DEFAULT_THEME_ID ? "#000000" : themeColors.background
       );
   }, [themeId, themeColors.background]);
-
-  useEffect(() => {
-    // If you want to start measuring performance in your app, pass a function
-    // to log results (for example: reportWebVitals(console.log))
-    // or send to an analytics endpoint. Learn more: https://bit.ly/CRA-vitals
-    if (analytics) reportWebVitals(sendToGoogleAnalytics);
-  }, [analytics]);
 
   return (
     <StyledEngineProvider injectFirst>

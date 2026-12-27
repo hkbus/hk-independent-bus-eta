@@ -28,7 +28,6 @@ import {
   Gavel as GavelIcon,
   InsertEmoticon as InsertEmoticonIcon,
   SsidChart as SsidChartIcon,
-  BarChart as BarChartIcon,
   Info as InfoIcon,
   SendToMobile as SendToMobileIcon,
   HelpOutline as HelpIcon,
@@ -64,14 +63,8 @@ const Settings = () => {
     autoRenew,
     toggleAutoDbRenew,
   } = useContext(DbContext);
-  const {
-    geoPermission,
-    updateGeoPermission,
-    vibrateDuration,
-    toggleAnalytics,
-    analytics,
-    openUrl,
-  } = useContext(AppContext);
+  const { geoPermission, updateGeoPermission, vibrateDuration, openUrl } =
+    useContext(AppContext);
   const { debug, toggleDebug } = useContext(ReactNativeContext);
   const { os } = useContext(ReactNativeContext);
   const [updating, setUpdating] = useState(false);
@@ -370,19 +363,6 @@ const Settings = () => {
             <ListItemText
               primary={t("協助")}
               secondary={t("歡迎意見及技術交流")}
-            />
-          </ListItemButton>
-        )}
-        {!iOSRNWebView() && (
-          <ListItemButton onClick={toggleAnalytics}>
-            <ListItemAvatar>
-              <Avatar>
-                <BarChartIcon />
-              </Avatar>
-            </ListItemAvatar>
-            <ListItemText
-              primary={"Google Analytics"}
-              secondary={t(analytics ? "開啟" : "關閉")}
             />
           </ListItemButton>
         )}
