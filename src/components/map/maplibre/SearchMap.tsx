@@ -501,7 +501,14 @@ const TransitLegLayer = ({
 
   useEffect(() => {
     onReadyChange(leg.key, routePath !== null && loadedRouteId === leg.routeId);
-  }, [itineraryId, leg.key, leg.routeId, routePath, loadedRouteId, onReadyChange]);
+  }, [
+    itineraryId,
+    leg.key,
+    leg.routeId,
+    routePath,
+    loadedRouteId,
+    onReadyChange,
+  ]);
 
   const candidatePaths = useMemo(
     () => buildRouteCandidatePaths(routePath),

@@ -384,7 +384,8 @@ export const rotateClosedLoopToStart = (
           );
     const px = ax + dx * fraction;
     const py = ay + dy * fraction;
-    const distSq = (targetX - px) * (targetX - px) + (targetY - py) * (targetY - py);
+    const distSq =
+      (targetX - px) * (targetX - px) + (targetY - py) * (targetY - py);
     if (distSq < bestDistSq) {
       bestDistSq = distSq;
       bestSeg = i;

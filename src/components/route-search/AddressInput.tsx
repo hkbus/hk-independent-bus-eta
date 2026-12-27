@@ -371,7 +371,9 @@ const AddressInput = ({
       ];
 
       const recentRows: AddressOption[] = recentLocations
-        .filter((addr) => !seenCoords.some((c) => coordsClose(c, addr.location)))
+        .filter(
+          (addr) => !seenCoords.some((c) => coordsClose(c, addr.location))
+        )
         .map((addr) => ({
           ...addr,
           kind: "recent",
@@ -454,12 +456,7 @@ const AddressInput = ({
           kind: "starred",
           distanceMeters: distFromUser(item.location),
           isStarred: true,
-          score: scorePlaceMatch(
-            item.label,
-            item.subtitle ?? "",
-            trimmed,
-            28
-          ),
+          score: scorePlaceMatch(item.label, item.subtitle ?? "", trimmed, 28),
         });
       }
     });
@@ -474,12 +471,7 @@ const AddressInput = ({
           kind: "recent",
           distanceMeters: distFromUser(item.location),
           isStarred: isStarredAddr(item),
-          score: scorePlaceMatch(
-            item.label,
-            item.subtitle ?? "",
-            trimmed,
-            22
-          ),
+          score: scorePlaceMatch(item.label, item.subtitle ?? "", trimmed, 22),
         });
       }
     });
@@ -602,16 +594,16 @@ const AddressInput = ({
         );
         const canStar = Boolean(
           onToggleStarredRef.current &&
-            !data.action &&
-            data.kind !== "current" &&
-            data.kind !== "pick-map" &&
-            data.kind !== "home" &&
-            data.kind !== "work"
+          !data.action &&
+          data.kind !== "current" &&
+          data.kind !== "pick-map" &&
+          data.kind !== "home" &&
+          data.kind !== "work"
         );
         const canEditSaved = Boolean(
           (data.kind === "home" || data.kind === "work") &&
-            !data.action &&
-            onRequestSetSavedRef.current
+          !data.action &&
+          onRequestSetSavedRef.current
         );
 
         const iconNode = (() => {
@@ -769,7 +761,9 @@ const AddressInput = ({
                 </IconButton>
               )}
               {canEditSaved && (
-                <Box sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+                <Box
+                  sx={{ display: "flex", alignItems: "center", flexShrink: 0 }}
+                >
                   <IconButton
                     size="small"
                     aria-label={labelsRef.current.setAddr}

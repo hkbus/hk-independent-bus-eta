@@ -97,9 +97,11 @@ export const subscribeMtrFares = (listener: () => void): (() => void) => {
 export const getMtrFaresVersion = (): number => mtrFaresVersion;
 
 export const preloadMtrFares = (): Promise<boolean> =>
-  Promise.all([mtrLoader.load(), aelLoader.load(), lightRailLoader.load()]).then(
-    ([mtrOk]) => mtrOk
-  );
+  Promise.all([
+    mtrLoader.load(),
+    aelLoader.load(),
+    lightRailLoader.load(),
+  ]).then(([mtrOk]) => mtrOk);
 
 const lookupFare = (
   table: ParsedFareTable | null,
@@ -122,11 +124,15 @@ const lookupFare = (
   return typeof fare === "number" && Number.isFinite(fare) ? fare : null;
 };
 
-export const getMtrFare = (fromStopId: string, toStopId: string): number | null =>
-  lookupFare(mtrLoader.get(), fromStopId, toStopId);
+export const getMtrFare = (
+  fromStopId: string,
+  toStopId: string
+): number | null => lookupFare(mtrLoader.get(), fromStopId, toStopId);
 
-export const getAelFare = (fromStopId: string, toStopId: string): number | null =>
-  lookupFare(aelLoader.get(), fromStopId, toStopId);
+export const getAelFare = (
+  fromStopId: string,
+  toStopId: string
+): number | null => lookupFare(aelLoader.get(), fromStopId, toStopId);
 
 export const getLightRailFare = (
   fromStopId: string,

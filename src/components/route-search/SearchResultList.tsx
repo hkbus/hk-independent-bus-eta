@@ -547,7 +547,12 @@ const SearchResultList = ({
       ? missedConnection.legIdx === 0
       : isPastDeparture;
     onMissedConnectionChange?.(itinerary.id, isMissed, isFirstLegMissed);
-  }, [onMissedConnectionChange, itinerary.id, missedConnection, isPastDeparture]);
+  }, [
+    onMissedConnectionChange,
+    itinerary.id,
+    missedConnection,
+    isPastDeparture,
+  ]);
 
   useEffect(() => {
     onEffectiveDurationChange?.(itinerary.id, effectiveTotalMin);
@@ -767,38 +772,36 @@ const SearchResultList = ({
         </Box>
       )}
 
-      {isActive &&
-        isOnline &&
-        (missedConnection || isPastDeparture) && (
-          <Box
+      {isActive && isOnline && (missedConnection || isPastDeparture) && (
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+          }}
+        >
+          <WarningIcon
             sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: "4px",
+              fontSize: 14,
+              color: (theme) =>
+                theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
+            }}
+          />
+          <Typography
+            component="span"
+            sx={{
+              fontSize: "0.78rem",
+              fontWeight: 600,
+              color: (theme) =>
+                theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
             }}
           >
-            <WarningIcon
-              sx={{
-                fontSize: 14,
-                color: (theme) =>
-                  theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
-              }}
-            />
-            <Typography
-              component="span"
-              sx={{
-                fontSize: "0.78rem",
-                fontWeight: 600,
-                color: (theme) =>
-                  theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
-              }}
-            >
-              {missedConnection
-                ? `${t("未能按時到達")} (${missedConnection.labels.join("/")} · ${t("最早即時預報")} ${formatClockTime(new Date(missedConnection.earliestEtaMs))})`
-                : `${t("未能按時到達")}（${t("出發時間已過")}）`}
-            </Typography>
-          </Box>
-        )}
+            {missedConnection
+              ? `${t("未能按時到達")} (${missedConnection.labels.join("/")} · ${t("最早即時預報")} ${formatClockTime(new Date(missedConnection.earliestEtaMs))})`
+              : `${t("未能按時到達")}（${t("出發時間已過")}）`}
+          </Typography>
+        </Box>
+      )}
 
       {isActive &&
         isOnline &&

@@ -201,7 +201,8 @@ export const isSameNightWindow = (
   }
   const nowHktDate = toHktDate(new Date(nowMs));
   const targetHktDate = toHktDate(new Date(targetMs));
-  const nowMinOfDay = nowHktDate.getUTCHours() * 60 + nowHktDate.getUTCMinutes();
+  const nowMinOfDay =
+    nowHktDate.getUTCHours() * 60 + nowHktDate.getUTCMinutes();
   const targetMinOfDay =
     targetHktDate.getUTCHours() * 60 + targetHktDate.getUTCMinutes();
   // Don't let tonight's late-night "last bus/train passed" or MTR pre-05:30
@@ -519,7 +520,8 @@ const getLegEndpoints = (
 
   const baseMode = getModeCategory(leg.co);
   return {
-    mode: leg.co === "mtr" && leg.route.toUpperCase() === "AEL" ? "ael" : baseMode,
+    mode:
+      leg.co === "mtr" && leg.route.toUpperCase() === "AEL" ? "ael" : baseMode,
     boardId,
     alightId,
     boardLoc,

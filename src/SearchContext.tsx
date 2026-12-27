@@ -77,7 +77,16 @@ const isValidLeaveTime = (item: unknown): item is LeaveTime => {
   }
   const [y, m, d] = lt.date.split("-").map(Number);
   const [hh, mm] = lt.time.split(":").map(Number);
-  if (m < 1 || m > 12 || d < 1 || d > 31 || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+  if (
+    m < 1 ||
+    m > 12 ||
+    d < 1 ||
+    d > 31 ||
+    hh < 0 ||
+    hh > 23 ||
+    mm < 0 ||
+    mm > 59
+  ) {
     return false;
   }
   const dt = new Date(Date.UTC(y, m - 1, d));

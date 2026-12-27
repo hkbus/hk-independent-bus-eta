@@ -119,9 +119,10 @@ export const sortLegAlternativesByEta = ({
     let score = 0;
 
     if (isArrive) {
-      const catchable = liveMsList.filter((ms) => !isBeforeMinute(targetMs, ms));
-      const bestLiveMs =
-        catchable.length > 0 ? Math.max(...catchable) : null;
+      const catchable = liveMsList.filter(
+        (ms) => !isBeforeMinute(targetMs, ms)
+      );
+      const bestLiveMs = catchable.length > 0 ? Math.max(...catchable) : null;
       const cRoute = leg.co === "mtr" ? undefined : routeList[leg.routeId];
       const liveCoversPastDeadline =
         latestLiveMs !== null && !isBeforeMinute(latestLiveMs, targetMs);
@@ -156,7 +157,9 @@ export const sortLegAlternativesByEta = ({
         score = Math.min(...liveMsList);
       }
     } else {
-      const catchable = liveMsList.filter((ms) => !isBeforeMinute(ms, targetMs));
+      const catchable = liveMsList.filter(
+        (ms) => !isBeforeMinute(ms, targetMs)
+      );
       if (catchable.length > 0) {
         tier = 0;
         score = Math.min(...catchable);

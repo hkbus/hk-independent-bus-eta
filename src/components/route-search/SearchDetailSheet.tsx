@@ -501,8 +501,7 @@ const SearchDetailSheet = ({
         (ms) => !isBeforeMinute(ms, rawStartMs)
       );
       const hasCatchable = catchableMs.length > 0;
-      const latestLiveMs =
-        allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
+      const latestLiveMs = allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
 
       let scheduledBoardMs: number | null = null;
       let scheduledIsTerminus = false;
@@ -782,9 +781,7 @@ const SearchDetailSheet = ({
                 (prevLeg.co === "mtr") !== (nextLeg.co === "mtr");
               const isInStationTransfer =
                 !isCrossModeMtr &&
-                (isMtrToMtr
-                  ? leg.distanceMeters < 200
-                  : displayMeters < 100);
+                (isMtrToMtr ? leg.distanceMeters < 200 : displayMeters < 100);
               const title = isFirst
                 ? formatDisplayName(startLabel)
                 : isInStationTransfer
@@ -1487,12 +1484,17 @@ const LegLiveEtas = ({
     // Reserve space for catchable ETAs (>= departMs) so earlier uncatchable
     // arrivals do not crowd out the earliest bus/train you can actually catch.
     const before = filtered.filter((e) => isBeforeMinute(e.etaMs, departMs));
-    const catchable = filtered.filter((e) => !isBeforeMinute(e.etaMs, departMs));
+    const catchable = filtered.filter(
+      (e) => !isBeforeMinute(e.etaMs, departMs)
+    );
     if (catchable.length === 0) {
       return before.slice(-2);
     }
     const maxBefore = Math.max(0, 3 - Math.min(2, catchable.length));
-    return before.slice(maxBefore === 0 ? before.length : -maxBefore).concat(catchable).slice(0, 3);
+    return before
+      .slice(maxBefore === 0 ? before.length : -maxBefore)
+      .concat(catchable)
+      .slice(0, 3);
   }, [etas, isTransfer, isNowMode, leaveTimeMode, nowMs, departMs]);
 
   useEffect(() => {

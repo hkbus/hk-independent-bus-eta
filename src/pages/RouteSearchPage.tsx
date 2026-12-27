@@ -417,7 +417,14 @@ const RouteSearch = () => {
   const [visibleCount, setVisibleCount] = useState(20);
   useEffect(() => {
     setVisibleCount(20);
-  }, [sortBy, locations.start, locations.end, leaveTime, enabledModes, searchNonce]);
+  }, [
+    sortBy,
+    locations.start,
+    locations.end,
+    leaveTime,
+    enabledModes,
+    searchNonce,
+  ]);
   const [effectiveDurations, setEffectiveDurations] = useState<
     Record<string, number>
   >({});
@@ -824,11 +831,7 @@ const RouteSearch = () => {
       getItineraryDepartMs(it) < nowTick - ETA_FETCH_PAST_GRACE_MS;
     const isItLive = (it: SearchItinerary) =>
       isLiveDepartWindow ||
-      isNearEnoughForLiveEta(
-        leaveTime.mode,
-        getItineraryDepartMs(it),
-        nowTick
-      );
+      isNearEnoughForLiveEta(leaveTime.mode, getItineraryDepartMs(it), nowTick);
     const isFeasible = (it: SearchItinerary) =>
       !isClearlyPastDepart(it) &&
       (!isItLive(it) ||
@@ -1043,7 +1046,9 @@ const RouteSearch = () => {
     [groupedResults, visibleCount]
   );
 
-  const expectedEtaKeys = useMemo<Array<{ key: string; isMtr: boolean }>>(() => {
+  const expectedEtaKeys = useMemo<
+    Array<{ key: string; isMtr: boolean }>
+  >(() => {
     if (!isOnline || status !== "done") return [];
     const seen = new Map<string, boolean>();
     visibleGroups.forEach((g) => {
@@ -1166,7 +1171,9 @@ const RouteSearch = () => {
       }
       return leg;
     });
-    return changed ? { ...selectedItinerary, legs: nextLegs } : selectedItinerary;
+    return changed
+      ? { ...selectedItinerary, legs: nextLegs }
+      : selectedItinerary;
   }, [selectedItinerary, selectedGroup]);
 
   // If the user returns to an old "now" search (>= 2× the journey duration ago,
@@ -1224,9 +1231,7 @@ const RouteSearch = () => {
       setState((prev) => {
         const endIsGps = Boolean(prev.locations.end?.isCurrentLocation);
         if (address?.isCurrentLocation && endIsGps) return prev;
-        const canSearch = Boolean(
-          prev.locations.end && (address || !endIsGps)
-        );
+        const canSearch = Boolean(prev.locations.end && (address || !endIsGps));
         return {
           ...prev,
           locations: { ...prev.locations, start: address },
@@ -1694,7 +1699,9 @@ const RouteSearch = () => {
                 <Typography
                   sx={{ fontSize: "0.8rem", color: "text.secondary" }}
                 >
-                  {t("可以嘗試更改出發時間、開啟更多交通工具，或改用外部地圖。")}
+                  {t(
+                    "可以嘗試更改出發時間、開啟更多交通工具，或改用外部地圖。"
+                  )}
                 </Typography>
                 <Box
                   sx={{
@@ -1888,9 +1895,7 @@ const RouteSearch = () => {
         <Box sx={inputsColSx}>
           <AddressInput
             value={locations.start}
-            placeholder={
-              isEndCurrentLocation ? t("輸入起點") : t("你的位置")
-            }
+            placeholder={isEndCurrentLocation ? t("輸入起點") : t("你的位置")}
             onChange={handleStartChange}
             stopList={stopList}
             recentLocations={recentLocations}
@@ -1959,9 +1964,7 @@ const RouteSearch = () => {
               pickMode={Boolean(mapPickTarget)}
               onCenterChange={setMapPickCenter}
               bottomInset={
-                mapPickTarget
-                  ? 136
-                  : getSheetHeightPx(sheetSnap, 78, 0.6, 0.94)
+                mapPickTarget ? 136 : getSheetHeightPx(sheetSnap, 78, 0.6, 0.94)
               }
             />
           </Box>
@@ -2049,7 +2052,9 @@ const RouteSearch = () => {
                   {mapPickLoading ? (
                     <>
                       <CircularProgress size={16} thickness={5} />
-                      <Typography sx={{ fontSize: "0.85rem", color: "text.secondary" }}>
+                      <Typography
+                        sx={{ fontSize: "0.85rem", color: "text.secondary" }}
+                      >
                         {t("正在查詢地址")}
                       </Typography>
                     </>
@@ -2082,7 +2087,9 @@ const RouteSearch = () => {
                     </Box>
                   )}
                 </Box>
-                <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
+                <Box
+                  sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}
+                >
                   <Button
                     size="small"
                     variant="outlined"
@@ -2152,17 +2159,13 @@ const RouteSearch = () => {
         }}
       >
         <DialogTitle sx={{ fontSize: "1rem", fontWeight: 700, pb: 1 }}>
-          {t(
-            savedPlaceDialogSlot === "home" ? "設定住家位置" : "設定公司位置"
-          )}
+          {t(savedPlaceDialogSlot === "home" ? "設定住家位置" : "設定公司位置")}
         </DialogTitle>
         <DialogContent sx={{ overflow: "visible", pt: 1 }}>
           {savedPlaceDialogSlot && (
             <AddressInput
               value={savedPlaces[savedPlaceDialogSlot]}
-              placeholder={t(
-                savedPlaceDialogSlot === "home" ? "住家" : "公司"
-              )}
+              placeholder={t(savedPlaceDialogSlot === "home" ? "住家" : "公司")}
               onChange={(addr) => {
                 if (!savedPlaceDialogSlot) return;
                 if (addr) {

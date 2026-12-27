@@ -4,10 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { isRouteAvaliable } from "../../timetable";
-import {
-  computeItinerarySchedule,
-  sortLegAlternativesByEta,
-} from "./schedule";
+import { computeItinerarySchedule, sortLegAlternativesByEta } from "./schedule";
 import {
   formatFare,
   fromHktParts,
@@ -27,10 +24,7 @@ import {
  * so regression tests exercise the exact worker implementation.
  */
 const loadWorkerOperatingHelpers = () => {
-  const workerPath = path.resolve(
-    process.cwd(),
-    "public/search-worker.js"
-  );
+  const workerPath = path.resolve(process.cwd(), "public/search-worker.js");
   const src = fs.readFileSync(workerPath, "utf8");
   const wtsMatch = src.match(/const getWeeklyTimestamp =[\s\S]*?;\n/);
   const compileMatch = src.match(/const compileFreqWindows =[\s\S]*?\n\};\n/);
@@ -65,7 +59,15 @@ describe("route-search time logic", () => {
     // Daily route departing terminus 06:00–00:00 (24:00), ~55 min full ride
     const serviceDayMap: Record<
       string,
-      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+      [
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+      ]
     > = {
       "1": ["1", "1", "1", "1", "1", "1", "1"],
     };
@@ -146,12 +148,30 @@ describe("route-search time logic", () => {
   });
 
   it("identifies MTR overnight off-hours accurately in HKT", () => {
-    assert.equal(isMtrOffHours(fromHktParts(2026, 12, 27, 0, 59).getTime()), false);
-    assert.equal(isMtrOffHours(fromHktParts(2026, 12, 27, 1, 0).getTime()), true);
-    assert.equal(isMtrOffHours(fromHktParts(2026, 12, 27, 3, 30).getTime()), true);
-    assert.equal(isMtrOffHours(fromHktParts(2026, 12, 27, 5, 29).getTime()), true);
-    assert.equal(isMtrOffHours(fromHktParts(2026, 12, 27, 5, 30).getTime()), false);
-    assert.equal(isMtrOffHours(fromHktParts(2026, 12, 27, 14, 0).getTime()), false);
+    assert.equal(
+      isMtrOffHours(fromHktParts(2026, 12, 27, 0, 59).getTime()),
+      false
+    );
+    assert.equal(
+      isMtrOffHours(fromHktParts(2026, 12, 27, 1, 0).getTime()),
+      true
+    );
+    assert.equal(
+      isMtrOffHours(fromHktParts(2026, 12, 27, 3, 30).getTime()),
+      true
+    );
+    assert.equal(
+      isMtrOffHours(fromHktParts(2026, 12, 27, 5, 29).getTime()),
+      true
+    );
+    assert.equal(
+      isMtrOffHours(fromHktParts(2026, 12, 27, 5, 30).getTime()),
+      false
+    );
+    assert.equal(
+      isMtrOffHours(fromHktParts(2026, 12, 27, 14, 0).getTime()),
+      false
+    );
   });
 
   it("reports earliest live ETA and latest boarding deadline for missed arrive-by", () => {
@@ -285,7 +305,15 @@ describe("route-search time logic", () => {
 
     const serviceDayMap: Record<
       string,
-      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+      [
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+      ]
     > = {
       "1": ["1", "1", "1", "1", "1", "1", "1"],
     };
@@ -430,7 +458,15 @@ describe("route-search time logic", () => {
 
     const serviceDayMap: Record<
       string,
-      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+      [
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+      ]
     > = {
       "1": ["1", "1", "1", "1", "1", "1", "1"],
     };
@@ -529,7 +565,15 @@ describe("route-search time logic", () => {
     // Route operates only Sunday 00:15-05:30; checked on Saturday 23:30 HKT
     const serviceDayMap: Record<
       string,
-      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+      [
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+      ]
     > = {
       "1": ["1", "0", "0", "0", "0", "0", "0"],
     };
@@ -563,10 +607,20 @@ describe("route-search time logic", () => {
 
   it("does not merge Airport Express (AEL) with regular MTR (TCL) in groupItineraries", () => {
     const stopList = {
-      "MTR-HK": { location: { lat: 22.285, lng: 114.158 }, name: { zh: "香港", en: "Hong Kong" } },
-      "MTR-TSY": { location: { lat: 22.358, lng: 114.107 }, name: { zh: "青衣", en: "Tsing Yi" } },
+      "MTR-HK": {
+        location: { lat: 22.285, lng: 114.158 },
+        name: { zh: "香港", en: "Hong Kong" },
+      },
+      "MTR-TSY": {
+        location: { lat: 22.358, lng: 114.107 },
+        name: { zh: "青衣", en: "Tsing Yi" },
+      },
     } as unknown as Parameters<typeof groupItineraries>[1];
-    const makeRail = (id: string, route: string, fare: number): SearchItinerary => ({
+    const makeRail = (
+      id: string,
+      route: string,
+      fare: number
+    ): SearchItinerary => ({
       id,
       transfers: 0,
       totalWalkMeters: 0,
@@ -674,7 +728,15 @@ describe("route-search time logic", () => {
     });
     const serviceDayMap: Record<
       string,
-      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+      [
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+      ]
     > = {
       "1": ["1", "1", "1", "1", "1", "1", "1"],
     };
@@ -789,10 +851,20 @@ describe("route-search time logic", () => {
 
   it("keeps routes with >= 5 min ride-time difference ungrouped (e.g. A11 vs E11A)", () => {
     const stopList = {
-      S1: { location: { lat: 22.316, lng: 113.936 }, name: { zh: "機場", en: "Airport" } },
-      S2: { location: { lat: 22.282, lng: 114.158 }, name: { zh: "中環", en: "Central" } },
+      S1: {
+        location: { lat: 22.316, lng: 113.936 },
+        name: { zh: "機場", en: "Airport" },
+      },
+      S2: {
+        location: { lat: 22.282, lng: 114.158 },
+        name: { zh: "中環", en: "Central" },
+      },
     } as unknown as Parameters<typeof groupItineraries>[2];
-    const makeAirportBus = (id: string, route: string, estRideMin: number): SearchItinerary => ({
+    const makeAirportBus = (
+      id: string,
+      route: string,
+      estRideMin: number
+    ): SearchItinerary => ({
       id,
       transfers: 0,
       totalWalkMeters: 0,
@@ -861,7 +933,15 @@ describe("route-search time logic", () => {
     });
     const serviceDayMap: Record<
       string,
-      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+      [
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+      ]
     > = {
       "1": ["1", "1", "1", "1", "1", "1", "1"],
     };
@@ -935,7 +1015,15 @@ describe("route-search time logic", () => {
     });
     const serviceDayMap: Record<
       string,
-      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+      [
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+        "0" | "1",
+      ]
     > = {
       "1": ["1", "1", "1", "1", "1", "1", "1"],
     };

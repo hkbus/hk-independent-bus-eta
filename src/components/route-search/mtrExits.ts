@@ -115,9 +115,10 @@ export const loadMtrExits = (): Promise<boolean> => {
   return inFlight;
 };
 
-export const getMtrExitsForStation = (
-  stationName?: { zh?: string; en?: string }
-): MtrExitInfo[] => {
+export const getMtrExitsForStation = (stationName?: {
+  zh?: string;
+  en?: string;
+}): MtrExitInfo[] => {
   if (!stationName || (!cachedByZh && !cachedByEn)) return [];
   if (stationName.zh && cachedByZh) {
     const byZh = cachedByZh.get(normalizeZh(stationName.zh));

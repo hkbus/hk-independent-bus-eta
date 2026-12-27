@@ -150,7 +150,9 @@ const formatAlsBlock = (
 
   return {
     title: titleCaseIfAllCaps(rawTitle),
-    subtitle: titleCaseIfAllCaps(subtitleParts.join(lang === "zh" ? " · " : ", ")),
+    subtitle: titleCaseIfAllCaps(
+      subtitleParts.join(lang === "zh" ? " · " : ", ")
+    ),
   };
 };
 
@@ -177,7 +179,8 @@ const fetchLandsDPlaces = async (
     const name = (lang === "zh" ? sug.nameZH : sug.nameEN)?.trim() ?? "";
     const addr = (lang === "zh" ? sug.addressZH : sug.addressEN)?.trim() ?? "";
     const title = titleCaseIfAllCaps(name || addr);
-    const subtitle = name && addr && addr !== name ? titleCaseIfAllCaps(addr) : "";
+    const subtitle =
+      name && addr && addr !== name ? titleCaseIfAllCaps(addr) : "";
     if (!title) continue;
     results.push({
       title,
@@ -312,10 +315,7 @@ export const scorePlaceMatch = (
       score += 75;
     } else if (t.includes(q)) {
       score += 55;
-    } else if (
-      tokens.length > 1 &&
-      tokens.every((tok) => t.includes(tok))
-    ) {
+    } else if (tokens.length > 1 && tokens.every((tok) => t.includes(tok))) {
       score += 65;
     } else if (
       tokens.length > 1 &&
