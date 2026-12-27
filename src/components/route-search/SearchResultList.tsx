@@ -214,9 +214,10 @@ const SearchResultList = ({
 
   const firstLeg = useMemo(
     () =>
+      legOptions?.[0]?.[0] ??
       itinerary.legs.find((l): l is SearchTransitLeg => l.type === "transit") ??
       null,
-    [itinerary.legs]
+    [legOptions, itinerary.legs]
   );
 
   const onSeq = firstLeg ? firstLeg.on : 0;

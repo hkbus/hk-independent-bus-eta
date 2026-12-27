@@ -1110,6 +1110,31 @@ const RouteSearch = () => {
     [groupedResults, selectedItinerary]
   );
 
+  // Follow each grouped leg's first (catchable-by-ETA) alternative on the map
+  // so route colors, polylines, and stops match the reordered badges.
+  const selectedDisplayItinerary = useMemo<SearchItinerary | null>(() => {
+    if (!selectedItinerary) return null;
+    if (!selectedGroup) return selectedItinerary;
+    let tIdx = 0;
+    let changed = false;
+    const nextLegs = selectedItinerary.legs.map((leg) => {
+      if (leg.type !== "transit") return leg;
+      const bestAlt = selectedGroup.legOptions[tIdx++]?.[0];
+      if (
+        bestAlt &&
+        (bestAlt.routeId !== leg.routeId ||
+          bestAlt.co !== leg.co ||
+          bestAlt.on !== leg.on ||
+          bestAlt.off !== leg.off)
+      ) {
+        changed = true;
+        return { ...bestAlt, key: leg.key };
+      }
+      return leg;
+    });
+    return changed ? { ...selectedItinerary, legs: nextLegs } : selectedItinerary;
+  }, [selectedItinerary, selectedGroup]);
+
   // If the user returns to an old "now" search (>= 2× the journey duration ago,
   // clamped to 10–30 min) while on the results list, reset "now" to the current
   // clock and reload. Never interrupt an active detail timeline mid-journey.
@@ -1510,7 +1535,7 @@ const RouteSearch = () => {
         <Box ref={setStageEl} sx={stageSx}>
           <Box sx={fullMapSx}>
             <SearchMap
-              itinerary={selectedItinerary}
+              itinerary={selectedDisplayItinerary}
               start={startLocation}
               end={endLocation}
               bottomInset={getSheetHeightPx(sheetSnap, 116, 0.62, 0.94)}
@@ -1890,7 +1915,7 @@ const RouteSearch = () => {
             <SearchMap
               itinerary={
                 !mapPickTarget && locations.end && resultsReady
-                  ? selectedItinerary
+                  ? selectedDisplayItinerary
                   : null
               }
               start={startLocation}

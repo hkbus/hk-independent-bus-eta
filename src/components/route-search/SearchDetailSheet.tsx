@@ -902,12 +902,13 @@ const SearchDetailSheet = ({
             const altLegs =
               groupAlts && groupAlts.length > 0 ? groupAlts : [leg];
             const isGrouped = altLegs.length > 1;
+            const displayLeg = altLegs[0];
 
-            const route = routeList[leg.routeId];
+            const route = routeList[displayLeg.routeId];
             if (!route) return null;
-            const stops = getRouteStopsForCompany(route.stops, leg.co);
-            const onSeq = leg.on;
-            const offSeq = leg.off;
+            const stops = getRouteStopsForCompany(route.stops, displayLeg.co);
+            const onSeq = displayLeg.on;
+            const offSeq = displayLeg.off;
             const intermediateIds = stops.slice(onSeq + 1, offSeq);
             const onStopId = stops[onSeq];
             const offStopId = stops[offSeq];
@@ -917,18 +918,20 @@ const SearchDetailSheet = ({
             const offName = formatDisplayName(
               stopList[offStopId]?.name[language] ?? ""
             );
-            const companies = (route.co ?? [leg.co]) as Company[];
+            const companies = (route.co ?? [displayLeg.co]) as Company[];
             const lineColor = getReadableLineColor(
               companies,
-              leg.route,
-              getLineColor(companies, leg.route)
+              displayLeg.route,
+              getLineColor(companies, displayLeg.route)
             );
             const isOpen = !!expandedLegs[leg.key];
 
             const boardExit =
-              leg.co === "mtr" ? walkLegExits.get(idx - 1)?.toExit : undefined;
+              displayLeg.co === "mtr"
+                ? walkLegExits.get(idx - 1)?.toExit
+                : undefined;
             const alightExit =
-              leg.co === "mtr"
+              displayLeg.co === "mtr"
                 ? walkLegExits.get(idx + 1)?.fromExit
                 : undefined;
             const renderExitBadge = (exit: MtrExitInfo) => (
@@ -1281,7 +1284,7 @@ const SearchDetailSheet = ({
                         >
                           <span>
                             {t("乘搭")} {offSeq - onSeq} {t("個站")}（
-                            {leg.estRideMin} {t("分鐘")}）
+                            {displayLeg.estRideMin} {t("分鐘")}）
                           </span>
                           {isOpen ? (
                             <ArrowUpIcon sx={{ fontSize: 16 }} />
@@ -1304,7 +1307,7 @@ const SearchDetailSheet = ({
                     ) : (
                       <Typography sx={{ ...metaSx, mt: 0.75 }}>
                         {t("乘搭")} {Math.max(1, offSeq - onSeq)} {t("個站")}（
-                        {leg.estRideMin} {t("分鐘")}）
+                        {displayLeg.estRideMin} {t("分鐘")}）
                       </Typography>
                     )}
                   </Box>

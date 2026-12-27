@@ -101,7 +101,7 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
           <Box key={leg.key} sx={stepSx}>
             {idx > 0 && <ChevronRightIcon sx={chevSx} />}
             <ModeIcon
-              co={leg.co}
+              co={badges[0].co}
               sx={{ fontSize: 16, color: "text.secondary" }}
             />
             {shownBadges.map((badgeLeg) => {
