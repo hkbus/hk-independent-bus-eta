@@ -13,6 +13,7 @@ import StopDialog from "../components/route-eta/StopDialog";
 import AppContext from "../context/AppContext";
 import { useTranslation } from "react-i18next";
 import {
+  findRenamedRoute,
   setSeoHeader,
   toProperCase,
   getDistance,
@@ -263,7 +264,8 @@ const RouteEta = () => {
 };
 
 const getRouteEntry = (id: string, routeList: RouteList) => {
-  if (routeList[id] !== undefined) return id;
+  const renamed = findRenamedRoute(id, routeList);
+  if (routeList[renamed] !== undefined) return renamed;
   const prefix = id.split("-")[0];
   try {
     return StrSim.findBestMatch(

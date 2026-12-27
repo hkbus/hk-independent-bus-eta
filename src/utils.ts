@@ -604,6 +604,33 @@ export const getPlatformSymbol = (number: number, platformMode: boolean) => {
   return platformMode ? PLATFORM_SOLID[number] : PLATFORM[number];
 };
 
+// operators rename a terminus from time to time, which changes the route id
+export const findRenamedRoute = (routeId: string, routeList: RouteList) => {
+  if (routeId in routeList) return routeId;
+  const matches = Object.keys(routeList).filter((id) => {
+    // id is `${route}-${serviceType}-${orig}-${dest}`
+    const { route, serviceType, orig, dest } = routeList[id];
+    const origAt = `${route}-${serviceType}-`.length;
+    return (
+      routeId.startsWith(id.slice(0, origAt)) &&
+      (routeId.startsWith(id.slice(0, origAt + orig.en.length + 1)) ||
+        routeId.endsWith(id.slice(-dest.en.length - 1)))
+    );
+  });
+  return matches.length === 1 ? matches[0] : routeId;
+};
+
+// returns the same array when nothing is renamed
+export const followRenamedRoutes = (etas: string[], routeList: RouteList) => {
+  const ret = etas.map((eta) => {
+    const [routeId, ...seq] = eta.split("/");
+    return [findRenamedRoute(routeId, routeList), ...seq].join("/");
+  });
+  return ret.some((eta, idx) => eta !== etas[idx])
+    ? ret.filter((v, i, s) => s.indexOf(v) === i)
+    : etas;
+};
+
 export const formatHandling = (
   routes: string[],
   isTodayHoliday: boolean,
