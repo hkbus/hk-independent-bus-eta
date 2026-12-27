@@ -4,7 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { isRouteAvaliable } from "../../timetable";
-import { computeItinerarySchedule } from "./schedule";
+import {
+  computeItinerarySchedule,
+  sortLegAlternativesByEta,
+} from "./schedule";
 import {
   formatFare,
   fromHktParts,
@@ -652,5 +655,135 @@ describe("route-search time logic", () => {
     assert.equal(snapped.length, 3);
     assert.ok(snapped[1].distanceMetres >= snapped[0].distanceMetres - 1e-6);
     assert.ok(snapped[2].distanceMetres >= snapped[1].distanceMetres - 1e-6);
+  });
+
+  it("sorts grouped leg alternatives by catchable ETA in forward mode", () => {
+    const arriveStopMs = fromHktParts(2026, 12, 27, 16, 10).getTime();
+    const makeLeg = (route: string) => ({
+      type: "transit" as const,
+      key: `leg-${route}`,
+      routeId: `${route}+1+A+B`,
+      co: "kmb" as const,
+      route,
+      on: 0,
+      off: 2,
+      stopIds: ["S0", "S1", "S2"],
+      stopCount: 2,
+      estRideMin: 15,
+      fare: 6,
+    });
+    const serviceDayMap: Record<
+      string,
+      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+    > = {
+      "1": ["1", "1", "1", "1", "1", "1", "1"],
+    };
+    const routeList = {
+      "SCHED+1+A+B": {
+        freq: { "1": { "0600": ["2300", "600"] as [string, string] } },
+        stops: { kmb: ["S0", "S1", "S2"] },
+      },
+    } as unknown as Parameters<typeof sortLegAlternativesByEta>[0]["routeList"];
+
+    const alts = [
+      makeLeg("NONE"), // no ETA, no schedule (tier 3)
+      makeLeg("MISSED"), // only 16:05 (tier 2)
+      makeLeg("SCHED"), // no live ETA, scheduled 16:10 (tier 1)
+      makeLeg("LATE"), // catchable 16:20 (tier 0)
+      makeLeg("SOON"), // catchable 16:12 (tier 0)
+    ];
+
+    const sorted = sortLegAlternativesByEta({
+      alternatives: alts,
+      leaveTimeMode: "leave",
+      targetMs: arriveStopMs,
+      routeList,
+      stopList: {},
+      holidays: [],
+      serviceDayMap,
+      canFetchEta: true,
+      scheduleEtaResults: {
+        "MISSED+1+A+B/0": {
+          etaMsList: [fromHktParts(2026, 12, 27, 16, 5).getTime()],
+        },
+        "LATE+1+A+B/0": {
+          etaMsList: [fromHktParts(2026, 12, 27, 16, 20).getTime()],
+        },
+        "SOON+1+A+B/0": {
+          etaMsList: [
+            fromHktParts(2026, 12, 27, 16, 6).getTime(),
+            fromHktParts(2026, 12, 27, 16, 12).getTime(),
+          ],
+        },
+      },
+    });
+
+    assert.deepEqual(
+      sorted.map((l) => l.route),
+      ["SOON", "LATE", "SCHED", "MISSED", "NONE"]
+    );
+  });
+
+  it("sorts grouped leg alternatives by latest catchable ETA in arrive-by mode", () => {
+    const latestBoardMs = fromHktParts(2026, 12, 27, 15, 30).getTime();
+    const makeLeg = (route: string) => ({
+      type: "transit" as const,
+      key: `leg-${route}`,
+      routeId: `${route}+1+A+B`,
+      co: "kmb" as const,
+      route,
+      on: 0,
+      off: 2,
+      stopIds: ["S0", "S1", "S2"],
+      stopCount: 2,
+      estRideMin: 30,
+      fare: 8,
+    });
+    const itinerary: SearchItinerary = {
+      id: "it-sorted-arrive",
+      transfers: 0,
+      totalWalkMeters: 0,
+      estTotalMin: 30,
+      totalFare: 8,
+      legs: [makeLeg("EARLY")],
+    };
+    const legEarly = makeLeg("EARLY"); // live 15:10
+    const legBest = makeLeg("BEST"); // live 15:28
+    const legLate = makeLeg("LATE"); // live 15:35 (missed)
+
+    const result = computeItinerarySchedule({
+      itinerary,
+      legOptions: [[legEarly, legLate, legBest]],
+      routeList: {},
+      stopList: {},
+      holidays: [],
+      serviceDayMap: {},
+      leaveTimeMode: "arrive",
+      targetArriveMs: fromHktParts(2026, 12, 27, 16, 0).getTime(),
+      departAnchorMs: latestBoardMs,
+      displayTotalMin: 30,
+      canFetchEta: true,
+      legEtaKeys: [
+        { key: "EARLY+1+A+B/0", label: "EARLY", legIdx: 0 },
+        { key: "LATE+1+A+B/0", label: "LATE", legIdx: 0 },
+        { key: "BEST+1+A+B/0", label: "BEST", legIdx: 0 },
+      ],
+      scheduleEtaResults: {
+        "EARLY+1+A+B/0": {
+          etaMsList: [fromHktParts(2026, 12, 27, 15, 10).getTime()],
+        },
+        "LATE+1+A+B/0": {
+          etaMsList: [fromHktParts(2026, 12, 27, 15, 35).getTime()],
+        },
+        "BEST+1+A+B/0": {
+          etaMsList: [fromHktParts(2026, 12, 27, 15, 28).getTime()],
+        },
+      },
+    });
+
+    assert.deepEqual(
+      result.sortedLegOptions?.[0].map((l) => l.route),
+      ["BEST", "EARLY", "LATE"]
+    );
   });
 });

@@ -99,6 +99,7 @@ import {
   getModeCategory,
   getRouteStopsForCompany,
   groupItineraries,
+  isBeforeMinute,
   isMtrOffHours,
   isNearEnoughForLiveEta,
   isSameNightWindow,
@@ -903,28 +904,60 @@ const RouteSearch = () => {
         fare: number | null;
       }
     >();
-    for (const g of groups) {
+    const sortedGroups = groups.map((g) => {
       const walkStats = getRoutedWalkStats(g.primary);
       const departMs = getItineraryDepartMs(g.primary);
       const isGroupLive =
-        isLiveDepartWindow ||
-        isNearEnoughForLiveEta(leaveTime.mode, departMs, nowTick);
+        isOnline &&
+        (isLiveDepartWindow ||
+          isNearEnoughForLiveEta(leaveTime.mode, departMs, nowTick));
+
+      const legEtaKeys: Array<{ key: string; label: string; legIdx: number }> =
+        [];
+      const scheduleEtaResults: Record<string, { etaMsList: number[] }> = {};
+      if (isGroupLive) {
+        let tIdx = 0;
+        for (const leg of g.primary.legs) {
+          if (leg.type !== "transit") continue;
+          const legIdx = tIdx++;
+          const alts = g.legOptions[legIdx];
+          const cands = alts && alts.length > 0 ? alts : [leg];
+          for (const c of cands) {
+            const key = `${c.routeId.toUpperCase()}/${c.on}`;
+            legEtaKeys.push({ key, label: c.route, legIdx });
+            const raw = rawScheduleEtaResults[key];
+            if (raw) {
+              scheduleEtaResults[key] = {
+                etaMsList:
+                  leaveTime.mode === "arrive"
+                    ? raw.allFutureMs
+                    : raw.allFutureMs.filter(
+                        (ms) => !isBeforeMinute(ms, departMs)
+                      ),
+              };
+            }
+          }
+        }
+      }
+
+      const sched = computeItinerarySchedule({
+        itinerary: g.primary,
+        legOptions: g.legOptions,
+        routeList,
+        stopList,
+        holidays,
+        serviceDayMap,
+        leaveTimeMode: leaveTime.mode,
+        targetArriveMs,
+        departAnchorMs: departMs,
+        displayTotalMin: getItineraryWalkAdjustedTotalMin(g.primary),
+        canFetchEta: isGroupLive,
+        legEtaKeys,
+        scheduleEtaResults,
+      });
       const liveMin = effectiveDurations[g.primary.id];
       const effectiveMin =
-        liveMin !== undefined
-          ? liveMin
-          : computeItinerarySchedule({
-              itinerary: g.primary,
-              legOptions: g.legOptions,
-              routeList,
-              stopList,
-              holidays,
-              serviceDayMap,
-              leaveTimeMode: leaveTime.mode,
-              targetArriveMs,
-              departAnchorMs: departMs,
-              displayTotalMin: getItineraryWalkAdjustedTotalMin(g.primary),
-            }).effectiveTotalMin;
+        liveMin !== undefined ? liveMin : sched.effectiveTotalMin;
       meta.set(g.primary.id, {
         tier: isGroupLive ? getGroupTier(g) : 0,
         effectiveMin,
@@ -932,9 +965,12 @@ const RouteSearch = () => {
         walkMeters: walkStats.totalWalkMeters,
         fare: getMinGroupFare(g),
       });
-    }
+      return sched.sortedLegOptions
+        ? { ...g, legOptions: sched.sortedLegOptions }
+        : g;
+    });
 
-    return [...groups].sort((a, b) => {
+    return sortedGroups.sort((a, b) => {
       const ma = meta.get(a.primary.id)!;
       const mb = meta.get(b.primary.id)!;
       if (ma.tier !== mb.tier) {
@@ -995,7 +1031,9 @@ const RouteSearch = () => {
     getItineraryWalkAdjustedTotalMin,
     walkCacheVersion,
     mtrFaresVersion,
+    isOnline,
     isLiveDepartWindow,
+    rawScheduleEtaResults,
     noEtaRouteKeys,
     missedItineraryIds,
     effectiveDurations,

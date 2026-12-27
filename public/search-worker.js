@@ -709,6 +709,7 @@ const runSearch = (db, params) => {
   for (const routeId of Object.keys(startRouteMap)) {
     const endInfo = endRouteMap[routeId];
     if (!endInfo) continue;
+    const { cumMin } = routeStopsCache[routeId];
     const startOpts = startRouteMap[routeId].options;
     const endOpts = endInfo.options;
 
@@ -718,8 +719,9 @@ const runSearch = (db, params) => {
       for (let b = 0; b < endOpts.length; b++) {
         const t = endOpts[b];
         if (s.idx >= t.idx) continue;
-        // Favor minimal walking + reasonable stop span
-        const score = s.dist + t.dist + (t.idx - s.idx) * 20;
+        // Favor minimal walking + estimated ride minutes (matches Phases 2-4)
+        const score =
+          s.dist / 75 + t.dist / 75 + (cumMin[t.idx] - cumMin[s.idx]);
         if (!bestPair || score < bestPair.score) {
           bestPair = { on: s.idx, off: t.idx, score };
         }

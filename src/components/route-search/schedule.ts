@@ -32,6 +32,7 @@ export interface ItineraryScheduleResult {
   scheduleEndMs: number;
   isEstimatedSchedule: boolean;
   maxWaitMin: number;
+  sortedLegOptions?: SearchTransitLeg[][];
 }
 
 export interface RoutedWalkStats {
@@ -73,6 +74,142 @@ export interface ComputeScheduleParams {
   legEtaKeys?: Array<{ key: string; label: string; legIdx: number }>;
   scheduleEtaResults?: Record<string, ScheduleEtaSnapshot>;
 }
+
+export interface SortLegAlternativesParams {
+  alternatives: SearchTransitLeg[];
+  leaveTimeMode: LeaveTimeMode;
+  targetMs: number;
+  routeList: RouteList;
+  stopList: Record<string, StopListEntry>;
+  holidays: string[];
+  serviceDayMap: EtaDb["serviceDayMap"];
+  canFetchEta: boolean;
+  scheduleEtaResults: Record<string, ScheduleEtaSnapshot>;
+}
+
+/**
+ * Order grouped alternative routes for a single transit leg so the route the
+ * user is most likely to catch first appears first:
+ * 1) catchable live ETA (soonest in forward mode, latest <= deadline in arrive-by)
+ * 2) scheduled timetable fallback
+ * 3) uncatchable live ETA only (soonest)
+ * 4) no ETA or schedule (original order preserved)
+ */
+export const sortLegAlternativesByEta = ({
+  alternatives,
+  leaveTimeMode,
+  targetMs,
+  routeList,
+  stopList,
+  holidays,
+  serviceDayMap,
+  canFetchEta,
+  scheduleEtaResults,
+}: SortLegAlternativesParams): SearchTransitLeg[] => {
+  if (alternatives.length <= 1) return alternatives;
+
+  const isArrive = leaveTimeMode === "arrive";
+  const ranked = alternatives.map((leg, origIdx) => {
+    const key = `${leg.routeId.toUpperCase()}/${leg.on}`;
+    const snap = canFetchEta ? scheduleEtaResults[key] : undefined;
+    const liveMsList = snap?.etaMsList ?? [];
+    const latestLiveMs = liveMsList.length > 0 ? Math.max(...liveMsList) : null;
+
+    let tier = 3;
+    let score = 0;
+
+    if (isArrive) {
+      const catchable = liveMsList.filter((ms) => !isBeforeMinute(targetMs, ms));
+      const bestLiveMs =
+        catchable.length > 0 ? Math.max(...catchable) : null;
+      const cRoute = leg.co === "mtr" ? undefined : routeList[leg.routeId];
+      const liveCoversPastDeadline =
+        latestLiveMs !== null && latestLiveMs >= targetMs;
+      let scheduledPrev: number | null = null;
+      if (cRoute?.freq && !liveCoversPastDeadline) {
+        const cStops = getRouteStopsForCompany(cRoute.stops, leg.co);
+        const stopOffsetMin =
+          leg.on === 0
+            ? 0
+            : estimateStopOffsetMin(leg.co, cRoute, stopList, cStops, leg.on);
+        scheduledPrev =
+          getScheduledDeparturesBefore(
+            cRoute.freq,
+            targetMs,
+            holidays,
+            serviceDayMap,
+            1,
+            stopOffsetMin
+          )[0] ?? null;
+      }
+      if (bestLiveMs !== null) {
+        tier = 0;
+        const effectiveMs =
+          scheduledPrev !== null && scheduledPrev > bestLiveMs
+            ? scheduledPrev
+            : bestLiveMs;
+        score = -effectiveMs;
+      } else if (scheduledPrev !== null) {
+        tier = 1;
+        score = -scheduledPrev;
+      } else if (liveMsList.length > 0) {
+        tier = 2;
+        score = Math.min(...liveMsList);
+      }
+    } else {
+      const catchable = liveMsList.filter((ms) => !isBeforeMinute(ms, targetMs));
+      if (catchable.length > 0) {
+        tier = 0;
+        score = Math.min(...catchable);
+      } else {
+        const cRoute = leg.co === "mtr" ? undefined : routeList[leg.routeId];
+        if (cRoute?.freq) {
+          const cStops = getRouteStopsForCompany(cRoute.stops, leg.co);
+          const stopOffsetMin =
+            leg.on === 0
+              ? 0
+              : estimateStopOffsetMin(leg.co, cRoute, stopList, cStops, leg.on);
+          const next =
+            latestLiveMs !== null
+              ? getContinuationSchedule(
+                  cRoute.freq,
+                  latestLiveMs,
+                  targetMs,
+                  holidays,
+                  serviceDayMap,
+                  stopOffsetMin
+                )
+              : (getScheduledDepartures(
+                  cRoute.freq,
+                  targetMs,
+                  holidays,
+                  serviceDayMap,
+                  1,
+                  stopOffsetMin
+                )[0] ?? null);
+          if (next !== null) {
+            tier = 1;
+            score = next;
+          }
+        }
+        if (tier === 3 && liveMsList.length > 0) {
+          tier = 2;
+          score = Math.min(...liveMsList);
+        }
+      }
+    }
+
+    return { leg, origIdx, tier, score };
+  });
+
+  ranked.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier - b.tier;
+    if (a.score !== b.score) return a.score - b.score;
+    return a.origIdx - b.origIdx;
+  });
+
+  return ranked.map((r) => r.leg);
+};
 
 /**
  * Pure schedule & duration computation shared between SearchResultList (row
@@ -123,6 +260,9 @@ export const computeItinerarySchedule = ({
       endMs: number;
       isUnknown: boolean;
     }> = new Array(itinerary.legs.length);
+    const sortedLegOptions = legOptions
+      ? new Array<SearchTransitLeg[]>(legOptions.length)
+      : undefined;
 
     let backCursor = targetArriveMs;
     for (let i = itinerary.legs.length - 1; i >= 0; i--) {
@@ -154,6 +294,19 @@ export const computeItinerarySchedule = ({
       const latestAlightMs =
         i < itinerary.legs.length - 1 ? backCursor - 60000 : backCursor;
       const latestBoardMs = latestAlightMs - leg.estRideMin * 60000;
+      if (sortedLegOptions && legOptions?.[currentLegIdx]) {
+        sortedLegOptions[currentLegIdx] = sortLegAlternativesByEta({
+          alternatives: legOptions[currentLegIdx],
+          leaveTimeMode,
+          targetMs: latestBoardMs,
+          routeList,
+          stopList,
+          holidays,
+          serviceDayMap,
+          canFetchEta,
+          scheduleEtaResults,
+        });
+      }
       const catchableMs = allLiveMs.filter(
         (ms) => !isBeforeMinute(latestBoardMs, ms)
       );
@@ -283,6 +436,7 @@ export const computeItinerarySchedule = ({
         scheduleEndMs: targetArriveMs,
         isEstimatedSchedule: true,
         maxWaitMin: 0,
+        ...(sortedLegOptions ? { sortedLegOptions } : {}),
       };
     }
     return {
@@ -292,6 +446,7 @@ export const computeItinerarySchedule = ({
       scheduleEndMs: endMs,
       isEstimatedSchedule: hasEstimatedLeg,
       maxWaitMin: longestWait,
+      ...(sortedLegOptions ? { sortedLegOptions } : {}),
     };
   }
 
@@ -302,6 +457,9 @@ export const computeItinerarySchedule = ({
   let hasScheduledLeg = false;
   let hasEstimatedLeg = false;
   let longestWait = 0;
+  const sortedLegOptions = legOptions
+    ? new Array<SearchTransitLeg[]>(legOptions.length)
+    : undefined;
   for (const leg of itinerary.legs) {
     if (leg.type === "walk") {
       cursor += getWalkMin(leg) * 60000;
@@ -320,6 +478,19 @@ export const computeItinerarySchedule = ({
     const latestLiveMs = allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
     const alts = legOptions?.[currentLegIdx];
     const cands = alts && alts.length > 0 ? alts : [leg];
+    if (sortedLegOptions && alts) {
+      sortedLegOptions[currentLegIdx] = sortLegAlternativesByEta({
+        alternatives: alts,
+        leaveTimeMode,
+        targetMs: cursor,
+        routeList,
+        stopList,
+        holidays,
+        serviceDayMap,
+        canFetchEta,
+        scheduleEtaResults,
+      });
+    }
 
     let scheduledBoardMs: number | null = null;
     let scheduledIsTerminus = false;
@@ -398,6 +569,7 @@ export const computeItinerarySchedule = ({
       scheduleEndMs: departAnchorMs + displayTotalMin * 60000,
       isEstimatedSchedule: true,
       maxWaitMin: 0,
+      ...(sortedLegOptions ? { sortedLegOptions } : {}),
     };
   }
   return {
@@ -410,5 +582,6 @@ export const computeItinerarySchedule = ({
     scheduleEndMs: lastEndMs,
     isEstimatedSchedule: hasEstimatedLeg,
     maxWaitMin: longestWait,
+    ...(sortedLegOptions ? { sortedLegOptions } : {}),
   };
 };
