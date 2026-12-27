@@ -21,7 +21,8 @@ export interface ScheduleEtaSnapshot {
 export interface MissedConnectionInfo {
   legIdx: number;
   labels: string[];
-  lastEtaMs: number;
+  earliestEtaMs: number;
+  latestBoardMs: number;
 }
 
 export interface ItineraryScheduleResult {
@@ -160,7 +161,8 @@ export const computeItinerarySchedule = ({
         missed = {
           legIdx: currentLegIdx,
           labels: legChecks.map((b) => b.label),
-          lastEtaMs: Math.min(...allLiveMs),
+          earliestEtaMs: Math.min(...allLiveMs),
+          latestBoardMs,
         };
       }
 

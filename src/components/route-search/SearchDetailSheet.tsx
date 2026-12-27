@@ -281,7 +281,7 @@ const SearchDetailSheet = ({
         startMs: number;
         endMs: number;
         missedConnection: boolean;
-        lastMissedEtaMs: number | null;
+        earliestMissedEtaMs: number | null;
         isScheduledTerminus: boolean;
         isEstScheduled: boolean;
         isUnknown: boolean;
@@ -298,7 +298,7 @@ const SearchDetailSheet = ({
             startMs,
             endMs,
             missedConnection: false,
-            lastMissedEtaMs: null,
+            earliestMissedEtaMs: null,
             isScheduledTerminus: false,
             isEstScheduled: false,
             isUnknown: false,
@@ -323,7 +323,7 @@ const SearchDetailSheet = ({
         const hasCatchable = catchableMs.length > 0;
         const missedConnection =
           allLoaded && allLiveMs.length > 0 && !hasCatchable;
-        const lastMissedEtaMs = missedConnection
+        const earliestMissedEtaMs = missedConnection
           ? Math.min(...allLiveMs)
           : null;
 
@@ -371,7 +371,7 @@ const SearchDetailSheet = ({
           startMs: boardMs,
           endMs,
           missedConnection,
-          lastMissedEtaMs,
+          earliestMissedEtaMs,
           isScheduledTerminus: isScheduled && scheduledIsTerminus,
           isEstScheduled,
           isUnknown,
@@ -397,7 +397,7 @@ const SearchDetailSheet = ({
             endMs: end.getTime(),
             waitMin: 0,
             missedConnection: false,
-            lastMissedEtaMs: null as number | null,
+            earliestMissedEtaMs: null as number | null,
             isEstimated: hasUnknownBoard || hasEstScheduledChain,
             isScheduled: false,
             isEstScheduled: false,
@@ -421,7 +421,7 @@ const SearchDetailSheet = ({
           endMs: p.endMs,
           waitMin,
           missedConnection: p.missedConnection,
-          lastMissedEtaMs: p.lastMissedEtaMs,
+          earliestMissedEtaMs: p.earliestMissedEtaMs,
           isEstimated:
             p.isEstScheduled ||
             p.isUnknown ||
@@ -453,7 +453,7 @@ const SearchDetailSheet = ({
           endMs: end.getTime(),
           waitMin: 0,
           missedConnection: false,
-          lastMissedEtaMs: null as number | null,
+          earliestMissedEtaMs: null as number | null,
           isEstimated: hasUnknownBoard || hasEstScheduledChain,
           isScheduled: false,
           isEstScheduled: false,
@@ -520,7 +520,7 @@ const SearchDetailSheet = ({
       // Never infer "last bus/train passed" solely from the last returned live ETA
       // without an explicit indication from the operator API.
       const missedConnection = false;
-      const lastMissedEtaMs: number | null = null;
+      const earliestMissedEtaMs: number | null = null;
 
       const isScheduled = !hasCatchable && scheduledBoardMs !== null;
       const isEstScheduled = isScheduled && !scheduledIsTerminus;
@@ -548,7 +548,7 @@ const SearchDetailSheet = ({
         endMs: end.getTime(),
         waitMin,
         missedConnection,
-        lastMissedEtaMs,
+        earliestMissedEtaMs,
         isEstimated:
           isEstScheduled ||
           isUnknown ||
@@ -783,7 +783,7 @@ const SearchDetailSheet = ({
                       <Typography sx={stopTitleSx}>{title}</Typography>
                       {walkDetail}
                       {nextTimes?.missedConnection &&
-                        nextTimes.lastMissedEtaMs !== null && (
+                        nextTimes.earliestMissedEtaMs !== null && (
                           <Box
                             sx={{
                               ...walkInfoSx,
@@ -796,12 +796,12 @@ const SearchDetailSheet = ({
                           >
                             <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
                             <span>
-                              {isFirst ? t("趕不上尾班車") : t("趕不上轉乘")} —{" "}
-                              {t("最後即時預報")}{" "}
+                              {t("未能按時到達")} — {t("最早即時預報")}{" "}
                               {formatClockTime(
-                                new Date(nextTimes.lastMissedEtaMs)
+                                new Date(nextTimes.earliestMissedEtaMs)
                               )}
-                              （{t("早於到達時間")} {nextTimes.start}）
+                              （{t("須於")} {nextTimes.start}
+                              {t("前上車")}）
                             </span>
                           </Box>
                         )}

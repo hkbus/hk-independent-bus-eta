@@ -325,11 +325,29 @@ const RouteSearch = () => {
     );
   }, [locations.start, geolocation, geoPermission, isEndCurrentLocation]);
 
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (status === "searching") {
+      setNowTick(Date.now());
+    }
+  }, [status]);
+  useEffect(() => {
+    const sync = () => {
+      if (document.visibilityState !== "hidden") setNowTick(Date.now());
+    };
+    const timer = window.setInterval(sync, 60000);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+
   const leaveDate = useMemo(() => getLeaveDate(leaveTime), [leaveTime]);
   const isFutureDeparture = leaveTime.mode !== "now";
   const isLiveDepartWindow = useMemo(
-    () => !isFutureDeparture || isSameNightWindow(leaveDate.getTime()),
-    [isFutureDeparture, leaveDate]
+    () => !isFutureDeparture || isSameNightWindow(leaveDate.getTime(), nowTick),
+    [isFutureDeparture, leaveDate, nowTick]
   );
   const [unavailableRouteKeys, setUnavailableRouteKeys] = useState<Set<string>>(
     () => new Set()
@@ -779,15 +797,22 @@ const RouteSearch = () => {
       return scoreDiff !== 0 ? scoreDiff : a.estTotalMin - b.estTotalMin;
     };
 
-    return results
-      .filter(
-        (it) =>
-          matchesModes(it) &&
-          checkAllLegsActive(it) &&
-          (!isLiveDepartWindow ||
-            (!missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id)))
-      )
-      .sort(sortFn);
+    const candidates = results.filter(
+      (it) => matchesModes(it) && checkAllLegsActive(it)
+    );
+    const hasFeasible =
+      !isLiveDepartWindow ||
+      candidates.some(
+        (it) => !missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id)
+      );
+    return (
+      isLiveDepartWindow && hasFeasible
+        ? candidates.filter(
+            (it) =>
+              !missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id)
+          )
+        : candidates
+    ).sort(sortFn);
   }, [
     results,
     routeList,
@@ -1571,7 +1596,9 @@ const RouteSearch = () => {
               status === "done" &&
               groupedResults.length > 0 && (
                 <Box sx={resultsReady ? undefined : { display: "none" }}>
-                  {(!isOnline || !isLiveDepartWindow) &&
+                  {(!isOnline ||
+                    (!isLiveDepartWindow &&
+                      Object.keys(rawEtaResults).length === 0)) &&
                     (() => {
                       let anyExactScheduled = false;
                       let anyMidScheduled = false;

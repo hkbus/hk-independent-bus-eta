@@ -427,7 +427,11 @@ const SearchResultList = ({
     scheduleEtaResults,
   ]);
 
-  const stopArrivalMs = scheduleStartMs + initialWalkMin * 60000;
+  const stopArrivalMs =
+    (leaveTimeMode === "arrive" && isEffectiveNow
+      ? Math.max(scheduleStartMs, nowMs)
+      : scheduleStartMs) +
+    initialWalkMin * 60000;
 
   // Reserve space for catchable ETAs (>= stopArrivalMs) so earlier uncatchable
   // arrivals do not crowd out the earliest bus/train you can actually catch.
@@ -726,38 +730,41 @@ const SearchResultList = ({
         </Box>
       )}
 
-      {isActive && isOnline && missedConnection && (
-        <Box
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: "4px",
-          }}
-        >
-          <WarningIcon
+      {isActive &&
+        isOnline &&
+        (missedConnection ||
+          (leaveTimeMode === "arrive" &&
+            isEffectiveNow &&
+            scheduleStartMs < nowMs - 60000)) && (
+          <Box
             sx={{
-              fontSize: 14,
-              color: (theme) =>
-                theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
-            }}
-          />
-          <Typography
-            component="span"
-            sx={{
-              fontSize: "0.78rem",
-              fontWeight: 600,
-              color: (theme) =>
-                theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
+              display: "flex",
+              alignItems: "center",
+              gap: "4px",
             }}
           >
-            {missedConnection.legIdx === 0
-              ? t("趕不上尾班車")
-              : t("趕不上轉乘")}{" "}
-            ({missedConnection.labels.join("/")} · {t("最後即時預報")}{" "}
-            {formatClockTime(new Date(missedConnection.lastEtaMs))})
-          </Typography>
-        </Box>
-      )}
+            <WarningIcon
+              sx={{
+                fontSize: 14,
+                color: (theme) =>
+                  theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
+              }}
+            />
+            <Typography
+              component="span"
+              sx={{
+                fontSize: "0.78rem",
+                fontWeight: 600,
+                color: (theme) =>
+                  theme.palette.mode === "dark" ? "#fca5a5" : "#b91c1c",
+              }}
+            >
+              {missedConnection
+                ? `${t("未能按時到達")} (${missedConnection.labels.join("/")} · ${t("最早即時預報")} ${formatClockTime(new Date(missedConnection.earliestEtaMs))})`
+                : `${t("未能按時到達")}（${t("出發時間已過")}）`}
+            </Typography>
+          </Box>
+        )}
 
       {isActive &&
         isOnline &&

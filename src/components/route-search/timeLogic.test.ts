@@ -138,4 +138,58 @@ describe("route-search time logic", () => {
     assert.equal(isMtrOffHours(fromHktParts(2026, 12, 27, 5, 30).getTime()), false);
     assert.equal(isMtrOffHours(fromHktParts(2026, 12, 27, 14, 0).getTime()), false);
   });
+
+  it("reports earliest live ETA and latest boarding deadline for missed arrive-by", () => {
+    // Target arrive 13:45 HKT with a 30 min ride -> must board by 13:15
+    const targetArriveMs = fromHktParts(2026, 12, 27, 13, 45).getTime();
+    const eta1334 = fromHktParts(2026, 12, 27, 13, 34).getTime();
+    const eta1346 = fromHktParts(2026, 12, 27, 13, 46).getTime();
+
+    const itinerary: SearchItinerary = {
+      id: "it-missed-arrive",
+      transfers: 0,
+      totalWalkMeters: 0,
+      estTotalMin: 30,
+      totalFare: 9,
+      legs: [
+        {
+          type: "transit",
+          key: "leg-0",
+          routeId: "87D+1+A+B",
+          co: "kmb",
+          route: "87D",
+          on: 0,
+          off: 5,
+          stopIds: ["S0", "S1", "S2", "S3", "S4", "S5"],
+          stopCount: 5,
+          estRideMin: 30,
+          fare: 9,
+        },
+      ],
+    };
+
+    const result = computeItinerarySchedule({
+      itinerary,
+      routeList: {},
+      stopList: {},
+      holidays: [],
+      serviceDayMap: {},
+      leaveTimeMode: "arrive",
+      targetArriveMs,
+      departAnchorMs: targetArriveMs - 30 * 60_000,
+      displayTotalMin: 30,
+      canFetchEta: true,
+      legEtaKeys: [{ key: "87D+1+A+B/0", label: "87D", legIdx: 0 }],
+      scheduleEtaResults: {
+        "87D+1+A+B/0": { etaMsList: [eta1334, eta1346] },
+      },
+    });
+
+    assert.ok(result.missedConnection);
+    assert.equal(result.missedConnection.earliestEtaMs, eta1334);
+    assert.equal(
+      result.missedConnection.latestBoardMs,
+      fromHktParts(2026, 12, 27, 13, 15).getTime()
+    );
+  });
 });
