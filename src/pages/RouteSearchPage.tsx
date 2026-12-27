@@ -84,6 +84,7 @@ import {
 } from "../components/route-search/mtrFares";
 import {
   DEFAULT_ENABLED_MODES,
+  ETA_FETCH_PAST_GRACE_MS,
   LeaveTime,
   SearchItinerary,
   SearchModeFilter,
@@ -818,6 +819,9 @@ const RouteSearch = () => {
     const candidates = results.filter(
       (it) => matchesModes(it) && checkAllLegsActive(it)
     );
+    const isClearlyPastDepart = (it: SearchItinerary) =>
+      leaveTime.mode === "arrive" &&
+      getItineraryDepartMs(it) < nowTick - ETA_FETCH_PAST_GRACE_MS;
     const isItLive = (it: SearchItinerary) =>
       isLiveDepartWindow ||
       isNearEnoughForLiveEta(
@@ -825,20 +829,14 @@ const RouteSearch = () => {
         getItineraryDepartMs(it),
         nowTick
       );
-    const hasFeasible = candidates.some(
-      (it) =>
-        !isItLive(it) ||
-        (!missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id))
+    const isFeasible = (it: SearchItinerary) =>
+      !isClearlyPastDepart(it) &&
+      (!isItLive(it) ||
+        (!missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id)));
+    const hasFeasible = candidates.some(isFeasible);
+    return (hasFeasible ? candidates.filter(isFeasible) : candidates).sort(
+      sortFn
     );
-    return (
-      hasFeasible
-        ? candidates.filter(
-            (it) =>
-              !isItLive(it) ||
-              (!missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id))
-          )
-        : candidates
-    ).sort(sortFn);
   }, [
     results,
     routeList,
@@ -958,8 +956,11 @@ const RouteSearch = () => {
       const liveMin = effectiveDurations[g.primary.id];
       const effectiveMin =
         liveMin !== undefined ? liveMin : sched.effectiveTotalMin;
+      const isClearlyPastDepart =
+        leaveTime.mode === "arrive" &&
+        departMs < nowTick - ETA_FETCH_PAST_GRACE_MS;
       meta.set(g.primary.id, {
-        tier: isGroupLive ? getGroupTier(g) : 0,
+        tier: isClearlyPastDepart ? 2 : isGroupLive ? getGroupTier(g) : 0,
         effectiveMin,
         walkMin: walkStats.totalWalkMin,
         walkMeters: walkStats.totalWalkMeters,

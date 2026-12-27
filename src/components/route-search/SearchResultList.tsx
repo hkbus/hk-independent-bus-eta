@@ -528,9 +528,7 @@ const SearchResultList = ({
   ]);
 
   const isPastDeparture =
-    leaveTimeMode === "arrive" &&
-    isEffectiveNow &&
-    scheduleStartMs < nowMs - 60000;
+    leaveTimeMode === "arrive" && scheduleStartMs < nowMs - 60000;
 
   useEffect(() => {
     const isMissed = Boolean(missedConnection) || isPastDeparture;
@@ -760,10 +758,7 @@ const SearchResultList = ({
 
       {isActive &&
         isOnline &&
-        (missedConnection ||
-          (leaveTimeMode === "arrive" &&
-            isEffectiveNow &&
-            scheduleStartMs < nowMs - 60000)) && (
+        (missedConnection || isPastDeparture) && (
           <Box
             sx={{
               display: "flex",
