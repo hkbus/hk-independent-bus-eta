@@ -199,10 +199,15 @@ export const isSameNightWindow = (
   if (diffMs < -ETA_FETCH_PAST_GRACE_MS || diffMs > ETA_FETCH_HORIZON_MS) {
     return false;
   }
-  const nowHkt = toHktDate(new Date(nowMs)).getUTCHours();
-  const targetHkt = toHktDate(new Date(targetMs)).getUTCHours();
-  // Don't let tonight's late-night "last bus/train passed" affect tomorrow's 05:00+ service
-  if (nowHkt < 5 && targetHkt >= 5) return false;
+  const nowHktDate = toHktDate(new Date(nowMs));
+  const targetHktDate = toHktDate(new Date(targetMs));
+  const nowMinOfDay = nowHktDate.getUTCHours() * 60 + nowHktDate.getUTCMinutes();
+  const targetMinOfDay =
+    targetHktDate.getUTCHours() * 60 + targetHktDate.getUTCMinutes();
+  // Don't let tonight's late-night "last bus/train passed" or MTR pre-05:30
+  // closed response affect morning 05:30+ service.
+  if (targetMs > nowMs && nowMinOfDay < 330 && targetMinOfDay >= 330)
+    return false;
   return true;
 };
 

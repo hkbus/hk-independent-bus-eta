@@ -67,7 +67,9 @@ const isValidLeaveTime = (item: unknown): item is LeaveTime => {
     typeof lt.mode === "string" &&
     VALID_LEAVE_MODES.has(lt.mode) &&
     typeof lt.date === "string" &&
-    typeof lt.time === "string"
+    /^\d{4}-\d{2}-\d{2}$/.test(lt.date) &&
+    typeof lt.time === "string" &&
+    /^\d{2}:\d{2}$/.test(lt.time)
   );
 };
 
@@ -95,7 +97,8 @@ const loadSession = (): Partial<SearchContextState> => {
       : getDefaultLeaveTime();
     // Refresh "now" and expired saved leave/arrive times on reload
     const leaveTime: LeaveTime =
-      savedLeave.mode === "now" || getLeaveDate(savedLeave).getTime() < Date.now()
+      savedLeave.mode === "now" ||
+      getLeaveDate(savedLeave).getTime() <= Date.now()
         ? getDefaultLeaveTime()
         : savedLeave;
 

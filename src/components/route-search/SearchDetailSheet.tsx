@@ -56,6 +56,7 @@ import {
   getReadableLineColor,
   getRouteStopsForCompany,
   isBeforeMinute,
+  isEffectiveNowMode,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
   isSameNightWindow,
@@ -183,6 +184,9 @@ const SearchDetailSheet = ({
     });
   }, []);
 
+  const scheduleAnchorKey =
+    leaveTimeMode === "arrive" ? targetArriveMs : baseTimestamp;
+
   useEffect(() => {
     setLegEtaLists({});
     const hasMtr = itinerary.legs.some(
@@ -197,7 +201,7 @@ const SearchDetailSheet = ({
     if (hasRail) {
       void preloadMtrFares();
     }
-  }, [itinerary.id, itinerary.legs, baseTimestamp]);
+  }, [itinerary.id, itinerary.legs, scheduleAnchorKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -250,7 +254,12 @@ const SearchDetailSheet = ({
   const [anchorNowMs, setAnchorNowMs] = useState(() => Date.now());
   useEffect(() => {
     setAnchorNowMs(Date.now());
-  }, [itinerary.id, baseTimestamp]);
+  }, [itinerary.id, scheduleAnchorKey]);
+  const isEffectiveNow = isEffectiveNowMode(
+    leaveTimeMode,
+    baseTimestamp ?? anchorNowMs,
+    anchorNowMs
+  );
 
   // Build cumulative clock schedule aligned to the earliest catchable live ETA
   // (>= arrival time at each stop) in forward mode, or the latest departure
@@ -314,26 +323,42 @@ const SearchDetailSheet = ({
           .map((c) => legEtaLists[c.key])
           .filter((arr): arr is number[] => Array.isArray(arr));
         const allLoaded = loadedLists.length === candidates.length;
+        const hasEmptyLiveCandidate = loadedLists.some(
+          (arr) => arr.length === 0
+        );
         const allLiveMs = loadedLists.flat();
 
         const latestAlightMs =
           i < itinerary.legs.length - 1 ? backCursor - 60000 : backCursor;
         const latestBoardMs = latestAlightMs - leg.estRideMin * 60000;
-        const catchableMs = allLiveMs.filter((ms) => ms <= latestBoardMs);
-        const hasCatchable = catchableMs.length > 0;
-        const missedConnection =
-          allLoaded && allLiveMs.length > 0 && !hasCatchable;
-        const earliestMissedEtaMs = missedConnection
-          ? Math.min(...allLiveMs)
-          : null;
+        const catchableMs = allLiveMs.filter(
+          (ms) => !isBeforeMinute(latestBoardMs, ms)
+        );
+        const bestLiveMs =
+          catchableMs.length > 0 ? Math.max(...catchableMs) : null;
+        const latestLiveMs =
+          allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
+        const hasCatchable = bestLiveMs !== null;
+        const needScheduleFallback =
+          hasEmptyLiveCandidate ||
+          allLiveMs.length === 0 ||
+          (latestLiveMs !== null && latestBoardMs > latestLiveMs);
 
         let scheduledBoardMs: number | null = null;
         let scheduledIsTerminus = false;
-        if (!hasCatchable && !missedConnection) {
+        if (needScheduleFallback) {
           for (const c of candidates) {
             if (c.co === "mtr") continue;
             const cRoute = routeList[c.routeId];
             if (!cRoute?.freq) continue;
+            const cLive = legEtaLists[c.key];
+            if (
+              cLive &&
+              cLive.length > 0 &&
+              Math.max(...cLive) >= latestBoardMs
+            ) {
+              continue;
+            }
             const cSeq = c.on;
             const cStops = getRouteStopsForCompany(cRoute.stops, c.co);
             const stopOffsetMin =
@@ -358,14 +383,23 @@ const SearchDetailSheet = ({
           }
         }
 
-        const isScheduled = !hasCatchable && scheduledBoardMs !== null;
+        const useScheduled =
+          scheduledBoardMs !== null &&
+          (bestLiveMs === null || scheduledBoardMs > bestLiveMs);
+        const missedConnection =
+          allLoaded && allLiveMs.length > 0 && !hasCatchable && !useScheduled;
+        const earliestMissedEtaMs = missedConnection
+          ? Math.min(...allLiveMs)
+          : null;
+        const isScheduled = useScheduled;
         const isEstScheduled = isScheduled && !scheduledIsTerminus;
-        const isUnknown = !hasCatchable && !isScheduled;
-        const boardMs = hasCatchable
-          ? Math.max(...catchableMs)
-          : scheduledBoardMs !== null
+        const isUnknown = !useScheduled && bestLiveMs === null;
+        const boardMs =
+          useScheduled && scheduledBoardMs !== null
             ? scheduledBoardMs
-            : latestBoardMs;
+            : bestLiveMs !== null
+              ? bestLiveMs
+              : latestBoardMs;
         const endMs = boardMs + leg.estRideMin * 60000;
         picked[i] = {
           startMs: boardMs,
@@ -782,29 +816,33 @@ const SearchDetailSheet = ({
                     <Box sx={{ pb: hasWaitStep ? 2 : 2.5, minWidth: 0 }}>
                       <Typography sx={stopTitleSx}>{title}</Typography>
                       {walkDetail}
-                      {nextTimes?.missedConnection &&
-                        nextTimes.earliestMissedEtaMs !== null && (
-                          <Box
-                            sx={{
-                              ...walkInfoSx,
-                              color: (theme) =>
-                                theme.palette.mode === "dark"
-                                  ? "#fca5a5"
-                                  : "#b91c1c",
-                              fontWeight: 600,
-                            }}
-                          >
-                            <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
-                            <span>
-                              {t("未能按時到達")} — {t("最早即時預報")}{" "}
-                              {formatClockTime(
-                                new Date(nextTimes.earliestMissedEtaMs)
-                              )}
-                              （{t("須於")} {nextTimes.start}
-                              {t("前上車")}）
-                            </span>
-                          </Box>
-                        )}
+                      {((nextTimes?.missedConnection &&
+                        nextTimes.earliestMissedEtaMs !== null) ||
+                        (isFirst &&
+                          leaveTimeMode === "arrive" &&
+                          isEffectiveNow &&
+                          times.startMs < anchorNowMs - 60000)) && (
+                        <Box
+                          sx={{
+                            ...walkInfoSx,
+                            color: (theme) =>
+                              theme.palette.mode === "dark"
+                                ? "#fca5a5"
+                                : "#b91c1c",
+                            fontWeight: 600,
+                          }}
+                        >
+                          <WarningIcon sx={{ fontSize: 14, flexShrink: 0 }} />
+                          <span>
+                            {nextTimes?.missedConnection &&
+                            nextTimes.earliestMissedEtaMs !== null
+                              ? `${t("未能按時到達")} — ${t("最早即時預報")} ${formatClockTime(
+                                  new Date(nextTimes.earliestMissedEtaMs)
+                                )}（${t("須於")} ${nextTimes.start}${t("前上車")}）`
+                              : `${t("未能按時到達")}（${t("出發時間已過")}）`}
+                          </span>
+                        </Box>
+                      )}
                     </Box>
                   </Box>
                   {hasWaitStep &&
@@ -1067,6 +1105,7 @@ const SearchDetailSheet = ({
                                     routeId={altLeg.routeId}
                                     seq={altOnSeq}
                                     leaveTimeMode={leaveTimeMode}
+                                    itineraryDepartMs={baseTimestamp}
                                     targetDepartMs={times.rawStartMs}
                                     isTransfer={currentTransitIdx > 0}
                                     onEtaList={handleLegEtas}
@@ -1181,6 +1220,7 @@ const SearchDetailSheet = ({
                           routeId={leg.routeId}
                           seq={onSeq}
                           leaveTimeMode={leaveTimeMode}
+                          itineraryDepartMs={baseTimestamp}
                           targetDepartMs={times.rawStartMs}
                           isTransfer={currentTransitIdx > 0}
                           onEtaList={handleLegEtas}
@@ -1349,6 +1389,7 @@ const LegLiveEtas = ({
   routeId,
   seq,
   leaveTimeMode = "now",
+  itineraryDepartMs,
   targetDepartMs,
   isTransfer = false,
   onEtaList,
@@ -1361,6 +1402,7 @@ const LegLiveEtas = ({
   routeId: string;
   seq: number;
   leaveTimeMode?: LeaveTimeMode;
+  itineraryDepartMs?: number;
   targetDepartMs?: number;
   isTransfer?: boolean;
   onEtaList?: (legKey: string, etaList: number[]) => void;
@@ -1379,7 +1421,11 @@ const LegLiveEtas = ({
   const isNowMode = leaveTimeMode === "now";
   const [nowMs, setNowMs] = useState(() => Date.now());
   const departMs = targetDepartMs ?? nowMs;
-  const nearEnough = isNearEnoughForLiveEta(leaveTimeMode, departMs, nowMs);
+  const nearEnough = isNearEnoughForLiveEta(
+    leaveTimeMode,
+    itineraryDepartMs ?? departMs,
+    nowMs
+  );
   const disabled = !isOnline || !nearEnough;
 
   useEffect(() => {
@@ -1432,7 +1478,7 @@ const LegLiveEtas = ({
     if (!etas) return [];
     const floorMs = isTransfer
       ? Math.max(nowMs, departMs - TRANSFER_ETA_LEAD_MS)
-      : isNowMode
+      : isNowMode || leaveTimeMode === "arrive"
         ? nowMs
         : Math.max(nowMs, departMs);
     const filtered = etas
@@ -1449,7 +1495,7 @@ const LegLiveEtas = ({
     }
     const maxBefore = Math.max(0, 3 - Math.min(2, catchable.length));
     return before.slice(maxBefore === 0 ? before.length : -maxBefore).concat(catchable).slice(0, 3);
-  }, [etas, isTransfer, isNowMode, nowMs, departMs]);
+  }, [etas, isTransfer, isNowMode, leaveTimeMode, nowMs, departMs]);
 
   useEffect(() => {
     if (disabled || etas === null) return;

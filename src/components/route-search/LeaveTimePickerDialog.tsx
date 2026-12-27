@@ -548,6 +548,7 @@ const LeaveTimePickerDialog = ({
     setMinStr(mm || fallbackTime.split(":")[1]);
   }, [open, value]);
 
+  const todayIso = open ? formatIsoDate(new Date()) : "";
   const dayItems = useMemo(() => {
     const nowHkt = toHktDate(new Date());
     const hktTodayMidnightUtcMs = Date.UTC(
@@ -555,7 +556,7 @@ const LeaveTimePickerDialog = ({
       nowHkt.getUTCMonth(),
       nowHkt.getUTCDate()
     );
-    const todayIso = formatIsoDate(new Date());
+    const currentTodayIso = todayIso || formatIsoDate(new Date());
     const list: Array<{ value: string; label: string }> = [];
 
     for (let offset = -3; offset <= 14; offset++) {
@@ -565,7 +566,7 @@ const LeaveTimePickerDialog = ({
         dHkt.getUTCMonth() + 1
       ).padStart(2, "0")}-${String(dHkt.getUTCDate()).padStart(2, "0")}`;
       let label: string;
-      if (iso === todayIso) {
+      if (iso === currentTodayIso) {
         label = t("今日");
       } else if (language === "zh") {
         label = `${dHkt.getUTCMonth() + 1}月${dHkt.getUTCDate()}日 (${t(`weekday-${dHkt.getUTCDay()}`)})`;
@@ -580,7 +581,7 @@ const LeaveTimePickerDialog = ({
       list.push({ value: iso, label });
     }
     return list;
-  }, [language, t]);
+  }, [language, t, todayIso]);
 
   const hourItems = useMemo(
     () => HOURS.map((h) => ({ value: h, label: h })),

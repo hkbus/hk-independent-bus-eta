@@ -601,6 +601,7 @@ const runSearch = (db, params) => {
     transferWalkCapMeters,
     isHoliday = false,
     refTimeMs = null,
+    isArriveBy = false,
   } = params;
 
   const emit = (msg) =>
@@ -619,12 +620,15 @@ const runSearch = (db, params) => {
       : Math.min(maxWalk, 450);
 
   let targetWts = -1;
+  let isMtrOffHours = false;
   if (Number.isFinite(refTimeMs)) {
     const hkt = new Date(refTimeMs + 8 * 60 * 60 * 1000);
-    targetWts =
-      (isHoliday ? 0 : hkt.getUTCDay()) * 1440 +
-      hkt.getUTCHours() * 60 +
-      hkt.getUTCMinutes();
+    const minOfDay = hkt.getUTCHours() * 60 + hkt.getUTCMinutes();
+    targetWts = (isHoliday ? 0 : hkt.getUTCDay()) * 1440 + minOfDay;
+    // Skip MTR during overnight engineering hours so closed rail doesn't
+    // crowd out night-bus result caps, except arrive-by targets before 02:00
+    // where boarding still happens before the last train departs.
+    isMtrOffHours = minOfDay >= 60 && minOfDay < 270 && !(isArriveBy && minOfDay < 120);
   }
 
   // Build active route cache + stop -> [{ routeId, idx }] index from precomputed static routes
@@ -633,6 +637,9 @@ const runSearch = (db, params) => {
 
   for (let r = 0; r < staticRoutes.length; r++) {
     const entry = staticRoutes[r];
+    if (isMtrOffHours && entry.co === "mtr") {
+      continue;
+    }
     const fullRideMin =
       entry.cumMin.length > 0
         ? Math.ceil(entry.cumMin[entry.cumMin.length - 1])

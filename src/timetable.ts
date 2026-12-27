@@ -15,9 +15,11 @@ const checkValueBetween = (
 ): boolean => {
   if (start - 60 <= target && target <= end + 60) return true;
 
-  // special handle for overnight route
-  let wholeWeek = +24 * 7 * 60;
+  // special handle for overnight route crossing week boundary in either direction
+  const wholeWeek = 24 * 7 * 60;
   if (start - 60 <= target + wholeWeek && target + wholeWeek <= end + 60)
+    return true;
+  if (start - 60 <= target - wholeWeek && target - wholeWeek <= end + 60)
     return true;
   return false;
 };

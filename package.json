@@ -15,6 +15,7 @@
     "docker:build": "docker build . --pull --build-arg $(sed 's:#.*$::g' docker/.env | sed '/^\\s*$/d' | sed ':a;N;$!ba;s/\\n/ --build-arg /g')",
     "docker:build-noenv": "docker build . --pull --build-arg $(sed 's:#.*$::g' .env | sed '/^\\s*$/d' | sed ':a;N;$!ba;s/\\n/ --build-arg /g')",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --report-unused-disable-directives --max-warnings 0",
+    "test": "node -e \"const os=require('os'),path=require('path'),fs=require('fs'),cp=require('child_process');const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hkbus-test-'));const out=path.join(dir,'timeLogic.test.cjs');require('esbuild').buildSync({entryPoints:['src/components/route-search/timeLogic.test.ts'],bundle:true,platform:'node',format:'cjs',outfile:out});try{cp.execFileSync(process.execPath,['--test',out],{stdio:'inherit'})}finally{fs.rmSync(dir,{recursive:true,force:true})}\"",
     "preview": "vite preview"
   },
   "dependencies": {

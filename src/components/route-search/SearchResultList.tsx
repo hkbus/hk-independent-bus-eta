@@ -16,6 +16,7 @@ import DbContext from "../../context/DbContext";
 import {
   estimateStopOffsetMin,
   getScheduledDepartures,
+  getScheduledDeparturesBefore,
 } from "../../timetable";
 import { computeItinerarySchedule } from "./schedule";
 import RouteBadgeChain from "./RouteBadgeChain";
@@ -43,6 +44,7 @@ import {
   isBeforeMinute,
   isEffectiveNowMode,
   isLastBusPassedRemark,
+  isMtrOffHours,
   isNearEnoughForLiveEta,
   shouldUseExactEtaFormat,
 } from "./types";
@@ -149,7 +151,8 @@ export const BusEtaProbe = ({
       // visible instead of silently hiding the route.
       if (
         !hasAnyFutureEta &&
-        ((isMtr && !hasRemark) || (!isMtr && hasRemark))
+        ((isMtr && !hasRemark && !isMtrOffHours(nowMs)) ||
+          (!isMtr && hasRemark))
       ) {
         onUnavailable?.(routeKey);
       }
@@ -253,7 +256,15 @@ const SearchResultList = ({
     return list;
   }, [itinerary.legs, legOptions, t]);
 
-  const floorMs = isNowMode ? nowMs : Math.max(nowMs, targetDepartMs);
+  // In arrive-by mode, keep every non-departed live ETA so earlier catchable
+  // buses before the wait-free estimated departure are not discarded.
+  const floorMs =
+    isNowMode || leaveTimeMode === "arrive"
+      ? nowMs
+      : Math.max(nowMs, targetDepartMs);
+  // Keep the list row's schedule anchor pinned to the search timestamp rather
+  // than advancing on every 15s live ETA tick.
+  const departAnchorMs = baseTimestamp ?? nowMs;
 
   const etaResults = useMemo<Record<string, EtaCheckResult>>(() => {
     const out: Record<string, EtaCheckResult> = {};
@@ -279,9 +290,12 @@ const SearchResultList = ({
     for (const b of busChecks) {
       const raw = rawScheduleEtaResults[b.key];
       if (!raw) continue;
-      const etaMsList = raw.allFutureMs.filter(
-        (ms) => !isBeforeMinute(ms, floorMs)
-      );
+      // Filter frozen snapshots with a fixed anchor so durations and sort
+      // order stay stable while live buses depart mid-browse.
+      const etaMsList =
+        leaveTimeMode === "arrive"
+          ? raw.allFutureMs
+          : raw.allFutureMs.filter((ms) => !isBeforeMinute(ms, departAnchorMs));
       out[b.key] = {
         hasEta: etaMsList.length > 0,
         hasAnyFutureEta: raw.allFutureMs.length > 0,
@@ -291,7 +305,7 @@ const SearchResultList = ({
       };
     }
     return out;
-  }, [busChecks, rawScheduleEtaResults, floorMs]);
+  }, [busChecks, rawScheduleEtaResults, leaveTimeMode, departAnchorMs]);
 
   const mtrDisruptions = useMemo(() => {
     if (!canFetchEta) return [];
@@ -348,9 +362,6 @@ const SearchResultList = ({
     targetDepartMs,
     nowMs
   );
-  // Keep the list row's schedule anchor pinned to the search timestamp rather
-  // than advancing on every 15s live ETA tick.
-  const departAnchorMs = baseTimestamp ?? nowMs;
 
   // Only warn for a transit leg when EVERY option on that leg has no live ETA
   const missingRoutes = useMemo(() => {
@@ -481,14 +492,24 @@ const SearchResultList = ({
               stops,
               cSeq
             );
-      const list = getScheduledDepartures(
-        routeList[c.routeId]?.freq,
-        stopArrivalMs,
-        holidays,
-        serviceDayMap,
-        2,
-        stopOffsetMin
-      );
+      const list =
+        leaveTimeMode === "arrive"
+          ? getScheduledDeparturesBefore(
+              routeList[c.routeId]?.freq,
+              stopArrivalMs,
+              holidays,
+              serviceDayMap,
+              2,
+              stopOffsetMin
+            ).reverse()
+          : getScheduledDepartures(
+              routeList[c.routeId]?.freq,
+              stopArrivalMs,
+              holidays,
+              serviceDayMap,
+              2,
+              stopOffsetMin
+            );
       list.forEach((ms) => merged.push({ ms, isTerminus: cSeq === 0 }));
     }
     merged.sort((a, b) => a.ms - b.ms);
@@ -499,18 +520,24 @@ const SearchResultList = ({
     legOptions,
     routeList,
     stopList,
+    leaveTimeMode,
     stopArrivalMs,
     holidays,
     serviceDayMap,
   ]);
 
+  const isPastDeparture =
+    leaveTimeMode === "arrive" &&
+    isEffectiveNow &&
+    scheduleStartMs < nowMs - 60000;
+
   useEffect(() => {
-    onMissedConnectionChange?.(
-      itinerary.id,
-      Boolean(missedConnection),
-      missedConnection?.legIdx === 0
-    );
-  }, [onMissedConnectionChange, itinerary.id, missedConnection]);
+    const isMissed = Boolean(missedConnection) || isPastDeparture;
+    const isFirstLegMissed = missedConnection
+      ? missedConnection.legIdx === 0
+      : isPastDeparture;
+    onMissedConnectionChange?.(itinerary.id, isMissed, isFirstLegMissed);
+  }, [onMissedConnectionChange, itinerary.id, missedConnection, isPastDeparture]);
 
   useEffect(() => {
     onEffectiveDurationChange?.(itinerary.id, effectiveTotalMin);

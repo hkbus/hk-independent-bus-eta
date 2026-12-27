@@ -28,4 +28,5 @@ jobs:
         cache: yarn
 
     - run: yarn install --frozen-lockfile
+    - run: yarn run test
     - run: yarn run build

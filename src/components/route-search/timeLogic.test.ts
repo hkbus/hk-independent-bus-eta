@@ -5,7 +5,12 @@ import path from "node:path";
 import vm from "node:vm";
 import { isRouteAvaliable } from "../../timetable";
 import { computeItinerarySchedule } from "./schedule";
-import { fromHktParts, isMtrOffHours, type SearchItinerary } from "./types";
+import {
+  fromHktParts,
+  isMtrOffHours,
+  isSameNightWindow,
+  type SearchItinerary,
+} from "./types";
 
 /**
  * Extract the pure operating-window helpers directly from public/search-worker.js
@@ -122,12 +127,12 @@ describe("route-search time logic", () => {
       },
     });
 
-    // Must catch the 14:05 bus (total ~11 min incl. 1 min alight buffer, wait 0),
+    // Must catch the 14:05 bus (10 min ride with no trailing walk, wait 0),
     // NOT miss it and jump to 14:20 (~25 min).
     assert.equal(result.maxWaitMin, 0);
-    assert.equal(result.effectiveTotalMin, 11);
+    assert.equal(result.effectiveTotalMin, 10);
     assert.equal(result.scheduleStartMs, arriveMs);
-    assert.equal(result.scheduleEndMs, arriveMs + 11 * 60_000);
+    assert.equal(result.scheduleEndMs, arriveMs + 10 * 60_000);
   });
 
   it("identifies MTR overnight off-hours accurately in HKT", () => {
@@ -191,5 +196,350 @@ describe("route-search time logic", () => {
       result.missedConnection.latestBoardMs,
       fromHktParts(2026, 12, 27, 13, 15).getTime()
     );
+  });
+
+  it("keeps catchable earlier live bus in arrive-by mode (Item 1)", () => {
+    // 14:50 search, arrive by 16:00, 5m walk + 30m ride (latestBoard = 15:30)
+    // Live buses: 14:58, 15:10, 15:35 -> must pick 15:10 (leave 15:05, arrive 15:40), NOT miss
+    const targetArriveMs = fromHktParts(2026, 12, 27, 16, 0).getTime();
+    const eta1458 = fromHktParts(2026, 12, 27, 14, 58).getTime();
+    const eta1510 = fromHktParts(2026, 12, 27, 15, 10).getTime();
+    const eta1535 = fromHktParts(2026, 12, 27, 15, 35).getTime();
+
+    const itinerary: SearchItinerary = {
+      id: "it-arrive-catchable",
+      transfers: 0,
+      totalWalkMeters: 400,
+      estTotalMin: 35,
+      totalFare: 8,
+      legs: [
+        {
+          type: "walk",
+          from: { lat: 22.3, lng: 114.1 },
+          to: { lat: 22.303, lng: 114.1 },
+          distanceMeters: 400,
+          estMin: 5,
+        },
+        {
+          type: "transit",
+          key: "leg-0",
+          routeId: "10+1+A+B",
+          co: "kmb",
+          route: "10",
+          on: 0,
+          off: 5,
+          stopIds: ["S0", "S1", "S2", "S3", "S4", "S5"],
+          stopCount: 5,
+          estRideMin: 30,
+          fare: 8,
+        },
+      ],
+    };
+
+    const result = computeItinerarySchedule({
+      itinerary,
+      routeList: {},
+      stopList: {},
+      holidays: [],
+      serviceDayMap: {},
+      leaveTimeMode: "arrive",
+      targetArriveMs,
+      departAnchorMs: targetArriveMs - 35 * 60_000,
+      displayTotalMin: 35,
+      canFetchEta: true,
+      legEtaKeys: [{ key: "10+1+A+B/0", label: "10", legIdx: 0 }],
+      scheduleEtaResults: {
+        "10+1+A+B/0": { etaMsList: [eta1458, eta1510, eta1535] },
+      },
+    });
+
+    assert.equal(result.missedConnection, null);
+    assert.equal(
+      result.scheduleStartMs,
+      fromHktParts(2026, 12, 27, 15, 5).getTime()
+    );
+    assert.equal(
+      result.scheduleEndMs,
+      fromHktParts(2026, 12, 27, 15, 40).getTime()
+    );
+  });
+
+  it("uses timetable in arrive-by mode when latestBoardMs exceeds last live ETA (Item 2)", () => {
+    // 14:00 search, arrive by 16:00, 30m ride + 1m alight + 15m final walk -> latestBoard = 15:14
+    // Route runs every 10 min from 06:00-23:00; live ETAs only go up to 14:25.
+    // Must pick scheduled 15:10 (arrive 15:56), NOT live 14:25.
+    const targetArriveMs = fromHktParts(2026, 12, 27, 16, 0).getTime();
+    const eta1405 = fromHktParts(2026, 12, 27, 14, 5).getTime();
+    const eta1415 = fromHktParts(2026, 12, 27, 14, 15).getTime();
+    const eta1425 = fromHktParts(2026, 12, 27, 14, 25).getTime();
+
+    const serviceDayMap: Record<
+      string,
+      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+    > = {
+      "1": ["1", "1", "1", "1", "1", "1", "1"],
+    };
+    const routeList = {
+      "20+1+A+B": {
+        route: "20",
+        co: ["kmb" as const],
+        orig: { zh: "A", en: "A" },
+        dest: { zh: "B", en: "B" },
+        fares: ["8.0"],
+        faresHoliday: ["8.0"],
+        freq: {
+          "1": {
+            "0600": ["2300", "600"] as [string, string],
+          },
+        },
+        jt: "30",
+        nlbId: null,
+        stops: { kmb: ["S0", "S1", "S2"] },
+        bound: { kmb: "O" as const },
+        serviceType: "1",
+        gtfsId: "20",
+        seq: 0,
+      },
+    } as unknown as Parameters<typeof computeItinerarySchedule>[0]["routeList"];
+
+    const itinerary: SearchItinerary = {
+      id: "it-arrive-schedule-fallback",
+      transfers: 0,
+      totalWalkMeters: 1200,
+      estTotalMin: 45,
+      totalFare: 8,
+      legs: [
+        {
+          type: "transit",
+          key: "leg-0",
+          routeId: "20+1+A+B",
+          co: "kmb",
+          route: "20",
+          on: 0,
+          off: 2,
+          stopIds: ["S0", "S1", "S2"],
+          stopCount: 2,
+          estRideMin: 30,
+          fare: 8,
+        },
+        {
+          type: "walk",
+          from: { lat: 22.3, lng: 114.1 },
+          to: { lat: 22.31, lng: 114.1 },
+          distanceMeters: 1200,
+          estMin: 15,
+        },
+      ],
+    };
+
+    const result = computeItinerarySchedule({
+      itinerary,
+      routeList,
+      stopList: {},
+      holidays: [],
+      serviceDayMap,
+      leaveTimeMode: "arrive",
+      targetArriveMs,
+      departAnchorMs: targetArriveMs - 45 * 60_000,
+      displayTotalMin: 45,
+      canFetchEta: true,
+      legEtaKeys: [{ key: "20+1+A+B/0", label: "20", legIdx: 0 }],
+      scheduleEtaResults: {
+        "20+1+A+B/0": { etaMsList: [eta1405, eta1415, eta1425] },
+      },
+    });
+
+    assert.equal(result.missedConnection, null);
+    assert.equal(
+      result.scheduleStartMs,
+      fromHktParts(2026, 12, 27, 15, 10).getTime()
+    );
+    assert.equal(
+      result.scheduleEndMs,
+      fromHktParts(2026, 12, 27, 15, 56).getTime()
+    );
+  });
+
+  it("treats same-minute arrive-by ETA as catchable (#2)", () => {
+    // Target arrive 13:45:00, ride 30m -> latestBoardMs = 13:15:00.
+    // Live ETA at 13:15:30 must still be catchable (minute granularity).
+    const targetArriveMs = fromHktParts(2026, 12, 27, 13, 45).getTime();
+    const eta131530 = fromHktParts(2026, 12, 27, 13, 15).getTime() + 30_000;
+
+    const itinerary: SearchItinerary = {
+      id: "it-arrive-same-min",
+      transfers: 0,
+      totalWalkMeters: 0,
+      estTotalMin: 30,
+      totalFare: 6,
+      legs: [
+        {
+          type: "transit",
+          key: "leg-0",
+          routeId: "1+1+A+B",
+          co: "kmb",
+          route: "1",
+          on: 0,
+          off: 2,
+          stopIds: ["S0", "S1", "S2"],
+          stopCount: 2,
+          estRideMin: 30,
+          fare: 6,
+        },
+      ],
+    };
+
+    const result = computeItinerarySchedule({
+      itinerary,
+      routeList: {},
+      stopList: {},
+      holidays: [],
+      serviceDayMap: {},
+      leaveTimeMode: "arrive",
+      targetArriveMs,
+      departAnchorMs: targetArriveMs - 30 * 60_000,
+      displayTotalMin: 30,
+      canFetchEta: true,
+      legEtaKeys: [{ key: "1+1+A+B/0", label: "1", legIdx: 0 }],
+      scheduleEtaResults: {
+        "1+1+A+B/0": { etaMsList: [eta131530] },
+      },
+    });
+
+    assert.equal(result.missedConnection, null);
+    assert.equal(result.scheduleStartMs, eta131530);
+  });
+
+  it("checks timetable for empty-live sibling in grouped arrive-by leg (#4)", () => {
+    // Arrive by 15:50, ride 45m -> latestBoardMs = 15:05.
+    // Route A returns [15:15, 15:30] (missed); Route B returns [] (freq every 20m -> 15:00).
+    // Must pick Route B's scheduled 15:00 and NOT report missed.
+    const targetArriveMs = fromHktParts(2026, 12, 27, 15, 50).getTime();
+    const eta1515 = fromHktParts(2026, 12, 27, 15, 15).getTime();
+    const eta1530 = fromHktParts(2026, 12, 27, 15, 30).getTime();
+
+    const serviceDayMap: Record<
+      string,
+      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+    > = {
+      "1": ["1", "1", "1", "1", "1", "1", "1"],
+    };
+    const routeList = {
+      "A+1+X+Y": {
+        route: "A",
+        co: ["kmb" as const],
+        orig: { zh: "X", en: "X" },
+        dest: { zh: "Y", en: "Y" },
+        fares: ["8.0"],
+        faresHoliday: ["8.0"],
+        freq: null,
+        jt: "45",
+        nlbId: null,
+        stops: { kmb: ["S0", "S1"] },
+        bound: { kmb: "O" as const },
+        serviceType: "1",
+        gtfsId: "A",
+        seq: 0,
+      },
+      "B+1+X+Y": {
+        route: "B",
+        co: ["kmb" as const],
+        orig: { zh: "X", en: "X" },
+        dest: { zh: "Y", en: "Y" },
+        fares: ["8.0"],
+        faresHoliday: ["8.0"],
+        freq: {
+          "1": {
+            "0600": ["2300", "1200"] as [string, string],
+          },
+        },
+        jt: "45",
+        nlbId: null,
+        stops: { kmb: ["S0", "S1"] },
+        bound: { kmb: "O" as const },
+        serviceType: "1",
+        gtfsId: "B",
+        seq: 0,
+      },
+    } as unknown as Parameters<typeof computeItinerarySchedule>[0]["routeList"];
+
+    const legA = {
+      type: "transit" as const,
+      key: "leg-A",
+      routeId: "A+1+X+Y",
+      co: "kmb" as const,
+      route: "A",
+      on: 0,
+      off: 1,
+      stopIds: ["S0", "S1"],
+      stopCount: 1,
+      estRideMin: 45,
+      fare: 8,
+    };
+    const legB = { ...legA, key: "leg-B", routeId: "B+1+X+Y", route: "B" };
+    const itinerary: SearchItinerary = {
+      id: "it-grouped-empty-live",
+      transfers: 0,
+      totalWalkMeters: 0,
+      estTotalMin: 45,
+      totalFare: 8,
+      legs: [legA],
+    };
+
+    const result = computeItinerarySchedule({
+      itinerary,
+      legOptions: [[legA, legB]],
+      routeList,
+      stopList: {},
+      holidays: [],
+      serviceDayMap,
+      leaveTimeMode: "arrive",
+      targetArriveMs,
+      departAnchorMs: targetArriveMs - 45 * 60_000,
+      displayTotalMin: 45,
+      canFetchEta: true,
+      legEtaKeys: [
+        { key: "A+1+X+Y/0", label: "A", legIdx: 0 },
+        { key: "B+1+X+Y/0", label: "B", legIdx: 0 },
+      ],
+      scheduleEtaResults: {
+        "A+1+X+Y/0": { etaMsList: [eta1515, eta1530] },
+        "B+1+X+Y/0": { etaMsList: [] },
+      },
+    });
+
+    assert.equal(result.missedConnection, null);
+    assert.equal(
+      result.scheduleStartMs,
+      fromHktParts(2026, 12, 27, 15, 0).getTime()
+    );
+  });
+
+  it("handles Saturday->Sunday overnight boundary in isRouteAvaliable (#12)", () => {
+    // Route operates only Sunday 00:15-05:30; checked on Saturday 23:30 HKT
+    const serviceDayMap: Record<
+      string,
+      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+    > = {
+      "1": ["1", "0", "0", "0", "0", "0", "0"],
+    };
+    const freq = {
+      "1": {
+        "0015": ["0530", "1800"] as [string, string],
+      },
+    };
+    const sat2330 = fromHktParts(2026, 12, 26, 23, 30);
+    assert.equal(
+      isRouteAvaliable("N1", freq, false, serviceDayMap, sat2330),
+      true
+    );
+  });
+
+  it("keeps 05:10 -> 06:15 outside same-night live window (#3)", () => {
+    const now0510 = fromHktParts(2026, 12, 27, 5, 10).getTime();
+    const target0615 = fromHktParts(2026, 12, 27, 6, 15).getTime();
+    assert.equal(isSameNightWindow(target0615, now0510), false);
+    const now0530 = fromHktParts(2026, 12, 27, 5, 30).getTime();
+    assert.equal(isSameNightWindow(target0615, now0530), true);
   });
 });

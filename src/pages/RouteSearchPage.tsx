@@ -466,7 +466,8 @@ const RouteSearch = () => {
       prev.itineraryId === summary.itineraryId &&
       prev.start === summary.start &&
       prev.end === summary.end &&
-      prev.totalMin === summary.totalMin
+      prev.totalMin === summary.totalMin &&
+      prev.isEstimated === summary.isEstimated
         ? prev
         : summary
     );
@@ -527,7 +528,7 @@ const RouteSearch = () => {
       setEtaGateOpen(false);
       setEtaWaitTimedOut(false);
     }
-    if (!locations.end) {
+    if (!locations.end || status === "idle") {
       setSearchedCoords(null);
     }
   }, [status, locations.end]);
@@ -651,6 +652,7 @@ const RouteSearch = () => {
       transferWalkCapMeters: 450,
       isHoliday: refHoliday,
       refTimeMs: refDate.getTime(),
+      isArriveBy: leaveTime.mode === "arrive",
     });
 
     return () => {
@@ -1196,6 +1198,9 @@ const RouteSearch = () => {
   const handleReverseClick = useCallback(() => {
     vibrate(vibrateDuration);
     setState((prev) => {
+      if (!prev.locations.start && prev.locations.end?.isCurrentLocation) {
+        return prev;
+      }
       const effectiveStart: Address = prev.locations.start ?? {
         label: t("你的位置"),
         location: geolocation.current,
@@ -1598,7 +1603,9 @@ const RouteSearch = () => {
                 <Box sx={resultsReady ? undefined : { display: "none" }}>
                   {(!isOnline ||
                     (!isLiveDepartWindow &&
-                      Object.keys(rawEtaResults).length === 0)) &&
+                      !Object.values(rawEtaResults).some(
+                        (r) => r.allFutureMs.length > 0
+                      ))) &&
                     (() => {
                       let anyExactScheduled = false;
                       let anyMidScheduled = false;
