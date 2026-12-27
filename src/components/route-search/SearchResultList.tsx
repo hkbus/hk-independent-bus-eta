@@ -513,7 +513,7 @@ const SearchResultList = ({
       list.forEach((ms) => merged.push({ ms, isTerminus: cSeq === 0 }));
     }
     merged.sort((a, b) => a.ms - b.ms);
-    return merged.slice(0, 2);
+    return leaveTimeMode === "arrive" ? merged.slice(-2) : merged.slice(0, 2);
   }, [
     firstLeg,
     topEtas.length,

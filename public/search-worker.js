@@ -628,7 +628,8 @@ const runSearch = (db, params) => {
     // Skip MTR during overnight engineering hours so closed rail doesn't
     // crowd out night-bus result caps, except arrive-by targets before 02:00
     // where boarding still happens before the last train departs.
-    isMtrOffHours = minOfDay >= 60 && minOfDay < 270 && !(isArriveBy && minOfDay < 120);
+    isMtrOffHours =
+      minOfDay >= 60 && minOfDay < 330 && !(isArriveBy && minOfDay < 120);
   }
 
   // Build active route cache + stop -> [{ routeId, idx }] index from precomputed static routes
@@ -675,15 +676,13 @@ const runSearch = (db, params) => {
     for (let j = 0; j < refs.length; j++) {
       const { routeId, idx } = refs[j];
       const prev = startRouteMap[routeId];
-      if (!prev || dist < prev.dist || (dist === prev.dist && idx < prev.idx)) {
-        // Keep the nearest start stop, store earliest index for that stop
-        if (!prev) startRouteMap[routeId] = { idx, dist, options: [] };
-        else if (dist < prev.dist) {
-          prev.idx = idx;
-          prev.dist = dist;
-        }
-        startRouteMap[routeId].options.push({ idx, dist });
+      if (!prev) {
+        startRouteMap[routeId] = { idx, dist, options: [] };
+      } else if (dist < prev.dist || (dist === prev.dist && idx < prev.idx)) {
+        prev.idx = idx;
+        prev.dist = dist;
       }
+      startRouteMap[routeId].options.push({ idx, dist });
     }
   }
 

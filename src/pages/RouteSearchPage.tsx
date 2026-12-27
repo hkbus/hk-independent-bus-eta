@@ -707,8 +707,15 @@ const RouteSearch = () => {
         }
         const modeCategory = getModeCategory(leg.co);
         if (leg.co === "mtr") {
-          if ((!isLiveDepartWindow || !isOnline) && isMtrOffHours(cursorMs)) {
-            return false;
+          if (isMtrOffHours(cursorMs)) {
+            if (
+              !isOnline ||
+              !isLiveDepartWindow ||
+              leaveTime.mode !== "now" ||
+              (settledEtaKeys.has(legKey) && noEtaRouteKeys.has(legKey))
+            ) {
+              return false;
+            }
           }
           if (isOnline && isLiveDepartWindow && !settledEtaKeys.has(legKey)) {
             hasPendingMtrUpstream = true;
@@ -802,16 +809,24 @@ const RouteSearch = () => {
     const candidates = results.filter(
       (it) => matchesModes(it) && checkAllLegsActive(it)
     );
-    const hasFeasible =
-      !isLiveDepartWindow ||
-      candidates.some(
-        (it) => !missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id)
+    const isItLive = (it: SearchItinerary) =>
+      isLiveDepartWindow ||
+      isNearEnoughForLiveEta(
+        leaveTime.mode,
+        getItineraryDepartMs(it),
+        nowTick
       );
+    const hasFeasible = candidates.some(
+      (it) =>
+        !isItLive(it) ||
+        (!missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id))
+    );
     return (
-      isLiveDepartWindow && hasFeasible
+      hasFeasible
         ? candidates.filter(
             (it) =>
-              !missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id)
+              !isItLive(it) ||
+              (!missedFirstLegIds.has(it.id) && !missedItineraryIds.has(it.id))
           )
         : candidates
     ).sort(sortFn);
@@ -823,6 +838,8 @@ const RouteSearch = () => {
     serviceDayMap,
     sortBy,
     enabledModes,
+    leaveTime.mode,
+    nowTick,
     getItineraryDepartMs,
     isOnline,
     isLiveDepartWindow,
@@ -880,9 +897,11 @@ const RouteSearch = () => {
     >();
     for (const g of groups) {
       const walkStats = getRoutedWalkStats(g.primary);
-      const liveMin = isLiveDepartWindow
-        ? effectiveDurations[g.primary.id]
-        : undefined;
+      const departMs = getItineraryDepartMs(g.primary);
+      const isGroupLive =
+        isLiveDepartWindow ||
+        isNearEnoughForLiveEta(leaveTime.mode, departMs, nowTick);
+      const liveMin = effectiveDurations[g.primary.id];
       const effectiveMin =
         liveMin !== undefined
           ? liveMin
@@ -895,11 +914,11 @@ const RouteSearch = () => {
               serviceDayMap,
               leaveTimeMode: leaveTime.mode,
               targetArriveMs,
-              departAnchorMs: getItineraryDepartMs(g.primary),
+              departAnchorMs: departMs,
               displayTotalMin: getItineraryWalkAdjustedTotalMin(g.primary),
             }).effectiveTotalMin;
       meta.set(g.primary.id, {
-        tier: isLiveDepartWindow ? getGroupTier(g) : 0,
+        tier: isGroupLive ? getGroupTier(g) : 0,
         effectiveMin,
         walkMin: walkStats.totalWalkMin,
         walkMeters: walkStats.totalWalkMeters,
@@ -910,7 +929,7 @@ const RouteSearch = () => {
     return [...groups].sort((a, b) => {
       const ma = meta.get(a.primary.id)!;
       const mb = meta.get(b.primary.id)!;
-      if (isLiveDepartWindow && ma.tier !== mb.tier) {
+      if (ma.tier !== mb.tier) {
         return ma.tier - mb.tier;
       }
       if (sortBy === "fastest") {
@@ -963,6 +982,7 @@ const RouteSearch = () => {
     serviceDayMap,
     leaveTime.mode,
     leaveDate,
+    nowTick,
     getItineraryDepartMs,
     getItineraryWalkAdjustedTotalMin,
     walkCacheVersion,
