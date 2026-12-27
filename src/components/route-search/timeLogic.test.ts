@@ -825,6 +825,7 @@ describe("route-search time logic", () => {
       stopList
     );
     assert.equal(separateGroups.length, 2);
+    assert.notEqual(separateGroups[0].key, separateGroups[1].key);
 
     const closeGroups = groupItineraries(
       [makeAirportBus("a11", "A11", 65), makeAirportBus("a11b", "A11P", 69)],

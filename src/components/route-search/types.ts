@@ -562,22 +562,6 @@ const areStopsSameSide = (
   return getDistanceMeters(locA, locB) <= CLOSE_STOP_METERS;
 };
 
-export const getItineraryStopSignature = (
-  it: SearchItinerary,
-  routeList: Record<string, { stops: Record<string, string[]> }>
-): string => {
-  const parts: string[] = [];
-  for (const leg of it.legs) {
-    if (leg.type !== "transit") continue;
-    const route = routeList[leg.routeId];
-    const stops = route ? getRouteStopsForCompany(route.stops, leg.co) : [];
-    const onStopId = stops[leg.on] ?? `${leg.routeId}:${leg.on}`;
-    const offStopId = stops[leg.off] ?? `${leg.routeId}:${leg.off}`;
-    parts.push(`${getModeCategory(leg.co)}:${onStopId}->${offStopId}`);
-  }
-  return parts.join("|");
-};
-
 export const MAX_GROUP_RIDE_DIFF_MIN = 5;
 
 export const groupItineraries = (
@@ -648,7 +632,7 @@ export const groupItineraries = (
         endpoints,
         primaryLegs: transitLegs,
         group: {
-          key: getItineraryStopSignature(it, routeList),
+          key: it.id,
           primary: it,
           items: [it],
           legOptions: transitLegs.map((leg) => [leg]),
