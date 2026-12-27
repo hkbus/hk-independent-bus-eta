@@ -625,11 +625,11 @@ const runSearch = (db, params) => {
     const hkt = new Date(refTimeMs + 8 * 60 * 60 * 1000);
     const minOfDay = hkt.getUTCHours() * 60 + hkt.getUTCMinutes();
     targetWts = (isHoliday ? 0 : hkt.getUTCDay()) * 1440 + minOfDay;
-    // Skip MTR during overnight engineering hours so closed rail doesn't
-    // crowd out night-bus result caps, except arrive-by targets before 02:00
-    // where boarding still happens before the last train departs.
-    isMtrOffHours =
-      minOfDay >= 60 && minOfDay < 330 && !(isArriveBy && minOfDay < 120);
+    // Skip MTR during overnight engineering hours (01:00–04:29) on leave/now
+    // searches so closed rail doesn't crowd out night-bus caps. Arrive-by
+    // targets are exempt because boarding can still happen before 01:00; the
+    // page filters every MTR leg by its actual boarding time (01:00–05:29).
+    isMtrOffHours = !isArriveBy && minOfDay >= 60 && minOfDay < 270;
   }
 
   // Build active route cache + stop -> [{ routeId, idx }] index from precomputed static routes
@@ -889,12 +889,22 @@ const runSearch = (db, params) => {
             }
             if (bestOff2 === -1) continue;
 
+            const isMtrPair =
+              routeStopsCache[r1Id].co === "mtr" &&
+              routeStopsCache[r2Id].co === "mtr";
+            const xferPenalty = isMtrPair
+              ? getMtrTransferWalkMin(
+                  s1[off1],
+                  routeStopsCache[r2Id].stops[cand.idx],
+                  xferDist
+                ) * 75
+              : xferDist * 1.4;
             const score =
               bestOn1Dist +
-              xferDist * 1.4 +
+              xferPenalty +
               bestOff2Dist +
               (cum1[off1] - cum1[bestOn1] + cum2[bestOff2] - cum2[cand.idx]) *
-                250;
+                75;
             const prev = bestXferPairs.get(pairKey);
             if (!prev || score < prev.score) {
               bestXferPairs.set(pairKey, {

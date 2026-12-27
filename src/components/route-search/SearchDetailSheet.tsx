@@ -56,7 +56,6 @@ import {
   getReadableLineColor,
   getRouteStopsForCompany,
   isBeforeMinute,
-  isEffectiveNowMode,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
   isSameNightWindow,
@@ -255,11 +254,6 @@ const SearchDetailSheet = ({
   useEffect(() => {
     setAnchorNowMs(Date.now());
   }, [itinerary.id, scheduleAnchorKey]);
-  const isEffectiveNow = isEffectiveNowMode(
-    leaveTimeMode,
-    baseTimestamp ?? anchorNowMs,
-    anchorNowMs
-  );
 
   // Build cumulative clock schedule aligned to the earliest catchable live ETA
   // (>= arrival time at each stop) in forward mode, or the latest departure
@@ -820,7 +814,6 @@ const SearchDetailSheet = ({
                         nextTimes.earliestMissedEtaMs !== null) ||
                         (isFirst &&
                           leaveTimeMode === "arrive" &&
-                          isEffectiveNow &&
                           times.startMs < anchorNowMs - 60000)) && (
                         <Box
                           sx={{
@@ -1284,7 +1277,8 @@ const SearchDetailSheet = ({
                         >
                           <span>
                             {t("乘搭")} {offSeq - onSeq} {t("個站")}（
-                            {displayLeg.estRideMin} {t("分鐘")}）
+                            {isGrouped ? leg.estRideMin : displayLeg.estRideMin}{" "}
+                            {t("分鐘")}）
                           </span>
                           {isOpen ? (
                             <ArrowUpIcon sx={{ fontSize: 16 }} />
@@ -1307,7 +1301,8 @@ const SearchDetailSheet = ({
                     ) : (
                       <Typography sx={{ ...metaSx, mt: 0.75 }}>
                         {t("乘搭")} {Math.max(1, offSeq - onSeq)} {t("個站")}（
-                        {displayLeg.estRideMin} {t("分鐘")}）
+                        {isGrouped ? leg.estRideMin : displayLeg.estRideMin}{" "}
+                        {t("分鐘")}）
                       </Typography>
                     )}
                   </Box>

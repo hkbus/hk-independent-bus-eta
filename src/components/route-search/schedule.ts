@@ -124,7 +124,7 @@ export const sortLegAlternativesByEta = ({
         catchable.length > 0 ? Math.max(...catchable) : null;
       const cRoute = leg.co === "mtr" ? undefined : routeList[leg.routeId];
       const liveCoversPastDeadline =
-        latestLiveMs !== null && latestLiveMs >= targetMs;
+        latestLiveMs !== null && !isBeforeMinute(latestLiveMs, targetMs);
       let scheduledPrev: number | null = null;
       if (cRoute?.freq && !liveCoversPastDeadline) {
         const cStops = getRouteStopsForCompany(cRoute.stops, leg.co);
@@ -142,13 +142,12 @@ export const sortLegAlternativesByEta = ({
             stopOffsetMin
           )[0] ?? null;
       }
-      if (bestLiveMs !== null) {
+      if (
+        bestLiveMs !== null &&
+        (scheduledPrev === null || bestLiveMs >= scheduledPrev)
+      ) {
         tier = 0;
-        const effectiveMs =
-          scheduledPrev !== null && scheduledPrev > bestLiveMs
-            ? scheduledPrev
-            : bestLiveMs;
-        score = -effectiveMs;
+        score = -bestLiveMs;
       } else if (scheduledPrev !== null) {
         tier = 1;
         score = -scheduledPrev;
@@ -286,9 +285,6 @@ export const computeItinerarySchedule = ({
         canFetchEta &&
         legChecks.length > 0 &&
         loaded.length === legChecks.length;
-      const hasEmptyLiveCandidate = loaded.some(
-        (res) => res.etaMsList.length === 0
-      );
       const allLiveMs = loaded.flatMap((res) => res.etaMsList);
 
       const latestAlightMs =
@@ -312,16 +308,10 @@ export const computeItinerarySchedule = ({
       );
       const bestLiveMs =
         catchableMs.length > 0 ? Math.max(...catchableMs) : null;
-      const latestLiveMs =
-        allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
-      const needScheduleFallback =
-        hasEmptyLiveCandidate ||
-        allLiveMs.length === 0 ||
-        (latestLiveMs !== null && latestBoardMs > latestLiveMs);
 
       let scheduledBoardMs: number | null = null;
       let scheduledIsTerminus = false;
-      if (needScheduleFallback) {
+      {
         const alts = legOptions?.[currentLegIdx];
         const cands = alts && alts.length > 0 ? alts : [leg];
         for (const c of cands) {
@@ -330,11 +320,11 @@ export const computeItinerarySchedule = ({
           if (!cRoute?.freq) continue;
           const cKey = `${c.routeId.toUpperCase()}/${c.on}`;
           const cLive = canFetchEta ? scheduleEtaResults[cKey] : undefined;
-          // Skip candidates whose live ETAs already cover past latestBoardMs
+          // Skip candidates whose live ETAs already cover the deadline minute
           if (
             cLive &&
             cLive.etaMsList.length > 0 &&
-            Math.max(...cLive.etaMsList) >= latestBoardMs
+            !isBeforeMinute(Math.max(...cLive.etaMsList), latestBoardMs)
           ) {
             continue;
           }
@@ -475,7 +465,6 @@ export const computeItinerarySchedule = ({
       : [];
     const allLiveMs = loaded.flatMap((res) => res.etaMsList);
     const catchableMs = allLiveMs.filter((ms) => !isBeforeMinute(ms, cursor));
-    const latestLiveMs = allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
     const alts = legOptions?.[currentLegIdx];
     const cands = alts && alts.length > 0 ? alts : [leg];
     if (sortedLegOptions && alts) {
@@ -499,6 +488,12 @@ export const computeItinerarySchedule = ({
         if (c.co === "mtr") continue;
         const cRoute = routeList[c.routeId];
         if (!cRoute?.freq) continue;
+        const cKey = `${c.routeId.toUpperCase()}/${c.on}`;
+        const cLiveList = canFetchEta
+          ? (scheduleEtaResults[cKey]?.etaMsList ?? [])
+          : [];
+        const cLatestLiveMs =
+          cLiveList.length > 0 ? Math.max(...cLiveList) : null;
         const cSeq = c.on;
         const cStops = getRouteStopsForCompany(cRoute.stops, c.co);
         const stopOffsetMin =
@@ -506,10 +501,10 @@ export const computeItinerarySchedule = ({
             ? 0
             : estimateStopOffsetMin(c.co, cRoute, stopList, cStops, cSeq);
         const next =
-          latestLiveMs !== null
+          cLatestLiveMs !== null
             ? getContinuationSchedule(
                 cRoute.freq,
-                latestLiveMs,
+                cLatestLiveMs,
                 cursor,
                 holidays,
                 serviceDayMap,

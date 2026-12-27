@@ -906,9 +906,7 @@ const RouteSearch = () => {
       const walkStats = getRoutedWalkStats(g.primary);
       const departMs = getItineraryDepartMs(g.primary);
       const isGroupLive =
-        isOnline &&
-        (isLiveDepartWindow ||
-          isNearEnoughForLiveEta(leaveTime.mode, departMs, nowTick));
+        isOnline && isNearEnoughForLiveEta(leaveTime.mode, departMs, nowTick);
 
       const legEtaKeys: Array<{ key: string; label: string; legIdx: number }> =
         [];
@@ -1033,7 +1031,6 @@ const RouteSearch = () => {
     walkCacheVersion,
     mtrFaresVersion,
     isOnline,
-    isLiveDepartWindow,
     rawScheduleEtaResults,
     noEtaRouteKeys,
     missedItineraryIds,
@@ -1051,7 +1048,7 @@ const RouteSearch = () => {
     const seen = new Map<string, boolean>();
     visibleGroups.forEach((g) => {
       const departMs = getItineraryDepartMs(g.primary);
-      if (!isNearEnoughForLiveEta(leaveTime.mode, departMs)) return;
+      if (!isNearEnoughForLiveEta(leaveTime.mode, departMs, nowTick)) return;
       const transitLegs = g.primary.legs.filter(
         (l): l is SearchTransitLeg => l.type === "transit"
       );
@@ -1065,7 +1062,14 @@ const RouteSearch = () => {
       });
     });
     return Array.from(seen, ([key, isMtr]) => ({ key, isMtr }));
-  }, [isOnline, status, visibleGroups, getItineraryDepartMs, leaveTime.mode]);
+  }, [
+    isOnline,
+    status,
+    visibleGroups,
+    getItineraryDepartMs,
+    leaveTime.mode,
+    nowTick,
+  ]);
 
   const allEtasSettled =
     expectedEtaKeys.length === 0 ||
@@ -1093,15 +1097,15 @@ const RouteSearch = () => {
   const selectedItinerary = useMemo(
     () =>
       (view === "detail" && selectedId
-        ? activeResults.find((r) => r.id === selectedId)
+        ? results.find((r) => r.id === selectedId)
         : undefined) ??
       groupedResults[0]?.primary ??
       activeResults[0] ??
       null,
-    [view, selectedId, activeResults, groupedResults]
+    [view, selectedId, results, groupedResults, activeResults]
   );
 
-  const selectedGroup = useMemo(
+  const liveSelectedGroup = useMemo(
     () =>
       selectedItinerary
         ? (groupedResults.find((g) =>
@@ -1110,6 +1114,35 @@ const RouteSearch = () => {
         : null,
     [groupedResults, selectedItinerary]
   );
+
+  const [pinnedDetailGroup, setPinnedDetailGroup] = useState<
+    (typeof groupedResults)[number] | null
+  >(null);
+  useEffect(() => {
+    if (view !== "detail" || status === "searching" || !selectedId) {
+      setPinnedDetailGroup(null);
+      return;
+    }
+    if (
+      liveSelectedGroup &&
+      liveSelectedGroup.items.some((item) => item.id === selectedId)
+    ) {
+      setPinnedDetailGroup(liveSelectedGroup);
+    } else if (
+      pinnedDetailGroup &&
+      !pinnedDetailGroup.items.some((item) => item.id === selectedId)
+    ) {
+      setPinnedDetailGroup(null);
+    }
+  }, [view, status, selectedId, liveSelectedGroup, pinnedDetailGroup]);
+
+  const selectedGroup =
+    liveSelectedGroup ??
+    (view === "detail" &&
+    selectedItinerary &&
+    pinnedDetailGroup?.items.some((item) => item.id === selectedItinerary.id)
+      ? pinnedDetailGroup
+      : null);
 
   // Follow each grouped leg's first (catchable-by-ETA) alternative on the map
   // so route colors, polylines, and stops match the reordered badges.
@@ -1790,6 +1823,8 @@ const RouteSearch = () => {
                       onSelect={handleSelectItinerary}
                       rawEtaResults={rawEtaResults}
                       rawScheduleEtaResults={rawScheduleEtaResults}
+                      etaTimedOut={etaWaitTimedOut}
+                      liveNowMs={nowTick}
                       onEffectiveDurationChange={handleEffectiveDurationChange}
                       onMissedConnectionChange={handleMissedConnectionChange}
                     />

@@ -578,14 +578,19 @@ export const getItineraryStopSignature = (
   return parts.join("|");
 };
 
+export const MAX_GROUP_RIDE_DIFF_MIN = 5;
+
 export const groupItineraries = (
   itineraries: SearchItinerary[],
   routeList: Record<string, { stops: Record<string, string[]> }>,
   stopList: Record<string, StopListEntry> = {},
   stopMap: StopMap = {}
 ): ItineraryGroup[] => {
-  const groups: Array<{ group: ItineraryGroup; endpoints: LegEndpointMeta[] }> =
-    [];
+  const groups: Array<{
+    group: ItineraryGroup;
+    endpoints: LegEndpointMeta[];
+    primaryLegs: SearchTransitLeg[];
+  }> = [];
 
   for (const it of itineraries) {
     const transitLegs = it.legs.filter(
@@ -601,6 +606,20 @@ export const groupItineraries = (
       return endpoints.every((ep, idx) => {
         const ref = entry.endpoints[idx];
         if (ref.mode !== ep.mode) return false;
+        const candRide = transitLegs[idx].estRideMin;
+        const existingLegs = entry.group.legOptions[idx] ?? [
+          entry.primaryLegs[idx],
+        ];
+        if (
+          !Number.isFinite(candRide) ||
+          existingLegs.some(
+            (ex) =>
+              !Number.isFinite(ex.estRideMin) ||
+              Math.abs(ex.estRideMin - candRide) >= MAX_GROUP_RIDE_DIFF_MIN
+          )
+        ) {
+          return false;
+        }
         return (
           areStopsSameSide(
             ref.boardId,
@@ -627,6 +646,7 @@ export const groupItineraries = (
     if (!matched) {
       groups.push({
         endpoints,
+        primaryLegs: transitLegs,
         group: {
           key: getItineraryStopSignature(it, routeList),
           primary: it,

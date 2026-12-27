@@ -1155,12 +1155,22 @@ const SearchMap = ({
   const [walkReady, setWalkReady] = useState(false);
   const [routeRevealTimedOut, setRouteRevealTimedOut] = useState(false);
 
-  const itineraryId = itinerary?.id ?? null;
-  const [prevItineraryId, setPrevItineraryId] = useState<string | null>(
-    itineraryId
+  const routeSignature = useMemo(
+    () =>
+      itinerary
+        ? `${itinerary.id}|${itinerary.legs
+            .map((l) =>
+              l.type === "transit" ? `${l.routeId}:${l.on}:${l.off}` : "w"
+            )
+            .join(",")}`
+        : null,
+    [itinerary]
   );
-  if (prevItineraryId !== itineraryId) {
-    setPrevItineraryId(itineraryId);
+  const [prevRouteSignature, setPrevRouteSignature] = useState<string | null>(
+    routeSignature
+  );
+  if (prevRouteSignature !== routeSignature) {
+    setPrevRouteSignature(routeSignature);
     setSnappedEndpoints({});
     setTransitReadyByLeg({});
     setWalkReady(false);
@@ -1168,13 +1178,13 @@ const SearchMap = ({
   }
 
   useEffect(() => {
-    if (!itineraryId) return;
+    if (!routeSignature) return;
     const timer = window.setTimeout(
       () => setRouteRevealTimedOut(true),
       MAP_ROUTE_TIMEOUT_MS
     );
     return () => window.clearTimeout(timer);
-  }, [itineraryId]);
+  }, [routeSignature]);
 
   const handleTransitReadyChange = useCallback(
     (legKey: string, ready: boolean) => {
@@ -1322,7 +1332,7 @@ const SearchMap = ({
           onCenterChange={onCenterChange}
         />
         <WalkLines
-          key={itineraryId ?? "none"}
+          key={routeSignature ?? "none"}
           itinerary={itinerary}
           start={safeStart}
           end={end}
@@ -1333,7 +1343,7 @@ const SearchMap = ({
         {activeTransitLegs.map((leg, idx, arr) => (
           <TransitLegLayer
             key={`slot-${idx}`}
-            itineraryId={itineraryId}
+            itineraryId={routeSignature}
             lv={idx}
             leg={leg}
             isTransferBoard={idx > 0}

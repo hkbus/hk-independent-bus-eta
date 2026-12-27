@@ -68,6 +68,8 @@ interface SearchResultRowProps {
   onSelect: (id: string) => void;
   rawEtaResults: Record<string, RawEtaResult>;
   rawScheduleEtaResults: Record<string, RawEtaResult>;
+  etaTimedOut?: boolean;
+  liveNowMs?: number;
   onEffectiveDurationChange?: (itineraryId: string, totalMin: number) => void;
   onMissedConnectionChange?: (
     itineraryId: string,
@@ -201,6 +203,8 @@ const SearchResultList = ({
   onSelect,
   rawEtaResults,
   rawScheduleEtaResults,
+  etaTimedOut = false,
+  liveNowMs,
   onEffectiveDurationChange,
   onMissedConnectionChange,
 }: SearchResultRowProps) => {
@@ -229,7 +233,7 @@ const SearchResultList = ({
     isOnline &&
     isActive &&
     fetchLiveEta &&
-    isNearEnoughForLiveEta(leaveTimeMode, targetDepartMs, nowMs);
+    isNearEnoughForLiveEta(leaveTimeMode, targetDepartMs, liveNowMs ?? nowMs);
 
   // Check every transit leg and every grouped alternative bus in this row
   const busChecks = useMemo<EtaCheckItem[]>(() => {
@@ -527,8 +531,15 @@ const SearchResultList = ({
     serviceDayMap,
   ]);
 
+  const allEtasLoaded =
+    !canFetchEta ||
+    etaTimedOut ||
+    (busChecks.length > 0 &&
+      busChecks.every((b) => b.key in scheduleEtaResults));
   const isPastDeparture =
-    leaveTimeMode === "arrive" && scheduleStartMs < nowMs - 60000;
+    leaveTimeMode === "arrive" &&
+    allEtasLoaded &&
+    scheduleStartMs < nowMs - 60000;
 
   useEffect(() => {
     const isMissed = Boolean(missedConnection) || isPastDeparture;

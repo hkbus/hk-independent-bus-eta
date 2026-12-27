@@ -786,4 +786,228 @@ describe("route-search time logic", () => {
       ["BEST", "EARLY", "LATE"]
     );
   });
+
+  it("keeps routes with >= 5 min ride-time difference ungrouped (e.g. A11 vs E11A)", () => {
+    const stopList = {
+      S1: { location: { lat: 22.316, lng: 113.936 }, name: { zh: "機場", en: "Airport" } },
+      S2: { location: { lat: 22.282, lng: 114.158 }, name: { zh: "中環", en: "Central" } },
+    } as unknown as Parameters<typeof groupItineraries>[2];
+    const makeAirportBus = (id: string, route: string, estRideMin: number): SearchItinerary => ({
+      id,
+      transfers: 0,
+      totalWalkMeters: 0,
+      estTotalMin: estRideMin,
+      totalFare: 40,
+      legs: [
+        {
+          type: "transit",
+          key: `${route}-leg`,
+          routeId: `${route}+1+AIR+CEN`,
+          co: "ctb",
+          route,
+          on: 0,
+          off: 1,
+          stopIds: ["S1", "S2"],
+          stopCount: 1,
+          estRideMin,
+          fare: 40,
+        },
+      ],
+    });
+    const routeList = {
+      "A11+1+AIR+CEN": { stops: { ctb: ["S1", "S2"] } },
+      "E11A+1+AIR+CEN": { stops: { ctb: ["S1", "S2"] } },
+      "A11P+1+AIR+CEN": { stops: { ctb: ["S1", "S2"] } },
+    };
+    const separateGroups = groupItineraries(
+      [makeAirportBus("a11", "A11", 65), makeAirportBus("e11a", "E11A", 110)],
+      routeList,
+      stopList
+    );
+    assert.equal(separateGroups.length, 2);
+
+    const closeGroups = groupItineraries(
+      [makeAirportBus("a11", "A11", 65), makeAirportBus("a11b", "A11P", 69)],
+      routeList,
+      stopList
+    );
+    assert.equal(closeGroups.length, 1);
+  });
+
+  it("keeps MTR enabled in worker from 04:30 onward so early post-05:30 trips are found", () => {
+    const workerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "public/search-worker.js"),
+      "utf8"
+    );
+    assert.match(workerSrc, /!isArriveBy && minOfDay >= 60 && minOfDay < 270/);
+    assert.match(workerSrc, /\*[\s\n]+75;/);
+  });
+
+  it("checks arrive-by schedule fallback per candidate even if another sibling has live ETA past deadline", () => {
+    const targetArriveMs = fromHktParts(2026, 12, 27, 16, 0).getTime();
+    const makeLeg = (route: string) => ({
+      type: "transit" as const,
+      key: `leg-${route}`,
+      routeId: `${route}+1+A+B`,
+      co: "kmb" as const,
+      route,
+      on: 0,
+      off: 1,
+      stopIds: ["S0", "S1"],
+      stopCount: 1,
+      estRideMin: 30,
+      fare: 8,
+    });
+    const serviceDayMap: Record<
+      string,
+      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+    > = {
+      "1": ["1", "1", "1", "1", "1", "1", "1"],
+    };
+    const routeList = {
+      "A+1+A+B": {
+        freq: { "1": { "0600": ["2300", "600"] as [string, string] } },
+        stops: { kmb: ["S0", "S1"] },
+      },
+      "B+1+A+B": {
+        freq: null,
+        stops: { kmb: ["S0", "S1"] },
+      },
+    } as unknown as Parameters<typeof computeItinerarySchedule>[0]["routeList"];
+    const legA = makeLeg("A");
+    const legB = makeLeg("B");
+    const res = computeItinerarySchedule({
+      itinerary: {
+        id: "it-per-cand-arrive",
+        transfers: 0,
+        totalWalkMeters: 0,
+        estTotalMin: 30,
+        totalFare: 8,
+        legs: [legA],
+      },
+      legOptions: [[legA, legB]],
+      routeList,
+      stopList: {},
+      holidays: [],
+      serviceDayMap,
+      leaveTimeMode: "arrive",
+      targetArriveMs,
+      departAnchorMs: targetArriveMs - 30 * 60_000,
+      displayTotalMin: 30,
+      canFetchEta: true,
+      legEtaKeys: [
+        { key: "A+1+A+B/0", label: "A", legIdx: 0 },
+        { key: "B+1+A+B/0", label: "B", legIdx: 0 },
+      ],
+      scheduleEtaResults: {
+        "A+1+A+B/0": {
+          etaMsList: [
+            fromHktParts(2026, 12, 27, 14, 30).getTime(),
+            fromHktParts(2026, 12, 27, 14, 40).getTime(),
+          ],
+        },
+        "B+1+A+B/0": {
+          etaMsList: [fromHktParts(2026, 12, 27, 15, 35).getTime()],
+        },
+      },
+    });
+    assert.equal(
+      res.scheduleStartMs,
+      fromHktParts(2026, 12, 27, 15, 30).getTime()
+    );
+  });
+
+  it("ranks scheduled-only winner ahead of earlier live+later-scheduled fallback in arrive-by sort", () => {
+    const targetMs = fromHktParts(2026, 12, 27, 15, 30).getTime();
+    const makeLeg = (route: string) => ({
+      type: "transit" as const,
+      key: `leg-${route}`,
+      routeId: `${route}+1+A+B`,
+      co: "kmb" as const,
+      route,
+      on: 0,
+      off: 1,
+      stopIds: ["S0", "S1"],
+      stopCount: 1,
+      estRideMin: 30,
+      fare: 8,
+    });
+    const serviceDayMap: Record<
+      string,
+      ["0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1", "0" | "1"]
+    > = {
+      "1": ["1", "1", "1", "1", "1", "1", "1"],
+    };
+    const routeList = {
+      "A+1+A+B": {
+        freq: { "1": { "0600": ["2300", "3600"] as [string, string] } }, // 15:00
+        stops: { kmb: ["S0", "S1"] },
+      },
+      "B+1+A+B": {
+        freq: { "1": { "0620": ["2320", "3600"] as [string, string] } }, // 15:20
+        stops: { kmb: ["S0", "S1"] },
+      },
+    } as unknown as Parameters<typeof sortLegAlternativesByEta>[0]["routeList"];
+
+    const sorted = sortLegAlternativesByEta({
+      alternatives: [makeLeg("A"), makeLeg("B")],
+      leaveTimeMode: "arrive",
+      targetMs,
+      routeList,
+      stopList: {},
+      holidays: [],
+      serviceDayMap,
+      canFetchEta: true,
+      scheduleEtaResults: {
+        "A+1+A+B/0": {
+          etaMsList: [fromHktParts(2026, 12, 27, 14, 5).getTime()],
+        },
+        "B+1+A+B/0": { etaMsList: [] },
+      },
+    });
+    assert.deepEqual(
+      sorted.map((l) => l.route),
+      ["B", "A"]
+    );
+  });
+
+  it("prevents transitive >4 min ride spread in groupItineraries", () => {
+    const stopList = {
+      S1: { location: { lat: 22.3, lng: 114.1 }, name: { zh: "A", en: "A" } },
+      S2: { location: { lat: 22.31, lng: 114.1 }, name: { zh: "B", en: "B" } },
+    } as unknown as Parameters<typeof groupItineraries>[2];
+    const makeIt = (route: string, estRideMin: number): SearchItinerary => ({
+      id: route,
+      transfers: 0,
+      totalWalkMeters: 0,
+      estTotalMin: estRideMin,
+      totalFare: 6,
+      legs: [
+        {
+          type: "transit",
+          key: route,
+          routeId: `${route}+1+A+B`,
+          co: "kmb",
+          route,
+          on: 0,
+          off: 1,
+          stopIds: ["S1", "S2"],
+          stopCount: 1,
+          estRideMin,
+          fare: 6,
+        },
+      ],
+    });
+    const routeList = {
+      "R1+1+A+B": { stops: { kmb: ["S1", "S2"] } },
+      "R2+1+A+B": { stops: { kmb: ["S1", "S2"] } },
+      "R3+1+A+B": { stops: { kmb: ["S1", "S2"] } },
+    };
+    const groups = groupItineraries(
+      [makeIt("R1", 20), makeIt("R2", 16), makeIt("R3", 24)],
+      routeList,
+      stopList
+    );
+    assert.equal(groups.length, 2);
+  });
 });
