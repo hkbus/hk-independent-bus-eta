@@ -129,6 +129,10 @@ export const formatClockTime = (date: Date): string => {
   ).padStart(2, "0")}`;
 };
 
+/** Compare two timestamps at displayed minute granularity (matching formatClockTime). */
+export const isBeforeMinute = (etaMs: number, targetMs: number): boolean =>
+  Math.floor(etaMs / 60000) < Math.floor(targetMs / 60000);
+
 export const getDefaultLeaveTime = (): LeaveTime => {
   const now = new Date();
   return {

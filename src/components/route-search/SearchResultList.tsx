@@ -41,6 +41,7 @@ import {
   formatEtaDisplay,
   formatFare,
   getRouteStopsForCompany,
+  isBeforeMinute,
   isEffectiveNowMode,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
@@ -460,8 +461,10 @@ const SearchResultList = ({
       });
     });
     merged.sort((a, b) => a.etaMs - b.etaMs);
-    const before = merged.filter((e) => e.etaMs < stopArrivalMs);
-    const catchable = merged.filter((e) => e.etaMs >= stopArrivalMs);
+    const before = merged.filter((e) => isBeforeMinute(e.etaMs, stopArrivalMs));
+    const catchable = merged.filter(
+      (e) => !isBeforeMinute(e.etaMs, stopArrivalMs)
+    );
     if (catchable.length === 0) {
       return before.slice(-2);
     }
@@ -624,10 +627,13 @@ const SearchResultList = ({
                   nowMs
                 );
                 const firstCatchableIdx = topEtas.findIndex(
-                  (item) => item.etaMs >= stopArrivalMs
+                  (item) => !isBeforeMinute(item.etaMs, stopArrivalMs)
                 );
                 return topEtas.map((item, idx) => {
-                  const beforeArrival = item.etaMs < stopArrivalMs;
+                  const beforeArrival = isBeforeMinute(
+                    item.etaMs,
+                    stopArrivalMs
+                  );
                   const isPrimary = idx === firstCatchableIdx;
                   return (
                     <Box

@@ -55,6 +55,7 @@ import {
   getBadgeTextColor,
   getReadableLineColor,
   getRouteStopsForCompany,
+  isBeforeMinute,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
   isSameNightWindow,
@@ -475,7 +476,9 @@ const SearchDetailSheet = ({
         .map((c) => legEtaLists[c.key])
         .filter((arr): arr is number[] => Array.isArray(arr));
       const allLiveMs = loadedLists.flat();
-      const catchableMs = allLiveMs.filter((ms) => ms >= rawStartMs);
+      const catchableMs = allLiveMs.filter(
+        (ms) => !isBeforeMinute(ms, rawStartMs)
+      );
       const hasCatchable = catchableMs.length > 0;
       const latestLiveMs =
         allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
@@ -536,7 +539,7 @@ const SearchDetailSheet = ({
       if (isUnknown) hasUnknownBoard = true;
 
       const boardMs = hasCatchable
-        ? Math.min(...catchableMs)
+        ? Math.max(rawStartMs, Math.min(...catchableMs))
         : scheduledBoardMs !== null
           ? scheduledBoardMs
           : rawStartMs;
@@ -1459,8 +1462,8 @@ const LegLiveEtas = ({
       .sort((a, b) => a.etaMs - b.etaMs);
     // Reserve space for catchable ETAs (>= departMs) so earlier uncatchable
     // arrivals do not crowd out the earliest bus/train you can actually catch.
-    const before = filtered.filter((e) => e.etaMs < departMs);
-    const catchable = filtered.filter((e) => e.etaMs >= departMs);
+    const before = filtered.filter((e) => isBeforeMinute(e.etaMs, departMs));
+    const catchable = filtered.filter((e) => !isBeforeMinute(e.etaMs, departMs));
     if (catchable.length === 0) {
       return before.slice(-2);
     }
@@ -1558,13 +1561,15 @@ const LegLiveEtas = ({
       {(() => {
         const useExact =
           isTransfer || shouldUseExactEtaFormat(leaveTimeMode, departMs, nowMs);
-        const firstCatchableIdx = validMs.findIndex((e) => e.etaMs >= departMs);
+        const firstCatchableIdx = validMs.findIndex(
+          (e) => !isBeforeMinute(e.etaMs, departMs)
+        );
         return validMs.map((e, idx) => {
           const clock = formatClockTime(new Date(e.etaMs));
           const text = useExact
             ? clock
             : `${formatEtaDisplay(e.etaMs, nowMs, t, false, language)} (${clock})`;
-          const beforeArrival = e.etaMs < departMs;
+          const beforeArrival = isBeforeMinute(e.etaMs, departMs);
           const isPrimary = idx === firstCatchableIdx;
           return (
             <Box component="span" key={`${e.co}-${e.etaMs}-${idx}`}>
