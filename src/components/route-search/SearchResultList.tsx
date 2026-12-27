@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -45,9 +44,14 @@ import {
   isEffectiveNowMode,
   isLastBusPassedRemark,
   isNearEnoughForLiveEta,
-  isSameNightWindow,
   shouldUseExactEtaFormat,
 } from "./types";
+
+export interface RawEtaResult {
+  allFutureMs: number[];
+  hasRemark: boolean;
+  remarkText: string;
+}
 
 interface SearchResultRowProps {
   itinerary: SearchItinerary;
@@ -60,11 +64,8 @@ interface SearchResultRowProps {
   targetArriveMs?: number;
   leaveTimeMode?: LeaveTimeMode;
   onSelect: (id: string) => void;
-  stopOverrides: Record<string, number>;
-  onUnavailableRoute?: (routeKey: string) => void;
-  onEtaAvailabilityChange?: (routeKey: string, hasEta: boolean) => void;
-  onEtaSettled?: (routeKey: string) => void;
-  onFirstEtaChange?: (routeKey: string, firstEtaMs: number | null) => void;
+  rawEtaResults: Record<string, RawEtaResult>;
+  rawScheduleEtaResults: Record<string, RawEtaResult>;
   onEffectiveDurationChange?: (itineraryId: string, totalMin: number) => void;
   onMissedConnectionChange?: (
     itineraryId: string,
@@ -88,15 +89,14 @@ interface EtaCheckResult {
   remarkText: string;
 }
 
-const sameMsList = (a: number[], b: number[]): boolean =>
+export const sameMsList = (a: number[], b: number[]): boolean =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
-const BusEtaProbe = ({
+export const BusEtaProbe = ({
   routeKey,
   disabled,
-  isNowMode,
+  isLiveWindow,
   isMtr,
-  minEtaMs,
   onResult,
   onUnavailable,
   onAvailabilityChange,
@@ -105,10 +105,9 @@ const BusEtaProbe = ({
 }: {
   routeKey: string;
   disabled: boolean;
-  isNowMode: boolean;
+  isLiveWindow: boolean;
   isMtr: boolean;
-  minEtaMs: number | null;
-  onResult: (key: string, result: EtaCheckResult) => void;
+  onResult: (key: string, result: RawEtaResult) => void;
   onUnavailable?: (key: string) => void;
   onAvailabilityChange?: (key: string, hasEta: boolean) => void;
   onSettled?: (key: string) => void;
@@ -127,16 +126,12 @@ const BusEtaProbe = ({
   useEffect(() => {
     if (disabled || etas === null) return;
     const nowMs = Date.now();
-    const floorMs =
-      isNowMode || minEtaMs === null ? nowMs : Math.max(nowMs, minEtaMs);
     const allFutureMs = etas
       .filter((e) => e.eta)
       .map((e) => new Date(e.eta).getTime())
       .filter((ms) => Number.isFinite(ms) && ms >= nowMs)
       .sort((a, b) => a - b);
-    const etaMsList = allFutureMs.filter((ms) => ms >= floorMs);
 
-    const hasEta = etaMsList.length > 0;
     const hasAnyFutureEta = allFutureMs.length > 0;
     const remarkText =
       etas.length > 0 && etas.every((e) => !e.eta)
@@ -146,8 +141,6 @@ const BusEtaProbe = ({
           ""
         : "";
     const hasRemark = Boolean(remarkText);
-    const isLiveWindow =
-      isNowMode || (minEtaMs !== null && isSameNightWindow(minEtaMs, nowMs));
 
     if (isLiveWindow) {
       onAvailabilityChange?.(routeKey, hasAnyFutureEta);
@@ -163,9 +156,7 @@ const BusEtaProbe = ({
     }
 
     onResult(routeKey, {
-      hasEta,
-      hasAnyFutureEta,
-      etaMsList,
+      allFutureMs,
       hasRemark,
       remarkText,
     });
@@ -179,9 +170,8 @@ const BusEtaProbe = ({
   }, [
     routeKey,
     disabled,
-    isNowMode,
+    isLiveWindow,
     isMtr,
-    minEtaMs,
     etas,
     language,
     tick,
@@ -206,11 +196,8 @@ const SearchResultList = ({
   targetArriveMs,
   leaveTimeMode = "now",
   onSelect,
-  stopOverrides,
-  onUnavailableRoute,
-  onEtaAvailabilityChange,
-  onEtaSettled,
-  onFirstEtaChange,
+  rawEtaResults,
+  rawScheduleEtaResults,
   onEffectiveDurationChange,
   onMissedConnectionChange,
 }: SearchResultRowProps) => {
@@ -229,12 +216,7 @@ const SearchResultList = ({
     [itinerary.legs]
   );
 
-  const onSeq = firstLeg
-    ? Math.min(
-        firstLeg.off - 1,
-        Math.max(firstLeg.on, firstLeg.on + (stopOverrides[firstLeg.key] ?? 0))
-      )
-    : 0;
+  const onSeq = firstLeg ? firstLeg.on : 0;
 
   const isNowMode = leaveTimeMode === "now";
   const nowMs = Date.now();
@@ -256,11 +238,7 @@ const SearchResultList = ({
       const alts = legOptions?.[tIdx];
       const candidates = alts && alts.length > 0 ? alts : [leg];
       candidates.forEach((cand) => {
-        const seq = Math.min(
-          cand.off - 1,
-          Math.max(cand.on, cand.on + (stopOverrides[cand.key] ?? 0))
-        );
-        const key = `${cand.routeId.toUpperCase()}/${seq}`;
+        const key = `${cand.routeId.toUpperCase()}/${cand.on}`;
         if (!seen.has(key)) {
           seen.add(key);
           list.push({
@@ -273,42 +251,47 @@ const SearchResultList = ({
       });
     });
     return list;
-  }, [itinerary.legs, legOptions, stopOverrides, t]);
+  }, [itinerary.legs, legOptions, t]);
 
-  const [etaResults, setEtaResults] = useState<Record<string, EtaCheckResult>>(
-    {}
-  );
-  const [scheduleEtaResults, setScheduleEtaResults] = useState<
-    Record<string, EtaCheckResult>
-  >({});
+  const floorMs = isNowMode ? nowMs : Math.max(nowMs, targetDepartMs);
 
-  useEffect(() => {
-    setScheduleEtaResults({});
-  }, [itinerary.id, baseTimestamp]);
+  const etaResults = useMemo<Record<string, EtaCheckResult>>(() => {
+    const out: Record<string, EtaCheckResult> = {};
+    for (const b of busChecks) {
+      const raw = rawEtaResults[b.key];
+      if (!raw) continue;
+      const etaMsList = raw.allFutureMs.filter(
+        (ms) => !isBeforeMinute(ms, floorMs)
+      );
+      out[b.key] = {
+        hasEta: etaMsList.length > 0,
+        hasAnyFutureEta: raw.allFutureMs.length > 0,
+        etaMsList,
+        hasRemark: raw.hasRemark,
+        remarkText: raw.remarkText,
+      };
+    }
+    return out;
+  }, [busChecks, rawEtaResults, floorMs]);
 
-  const handleEtaResult = useCallback((key: string, result: EtaCheckResult) => {
-    setEtaResults((prev) => {
-      const cur = prev[key];
-      if (
-        cur &&
-        cur.hasEta === result.hasEta &&
-        cur.hasAnyFutureEta === result.hasAnyFutureEta &&
-        cur.hasRemark === result.hasRemark &&
-        cur.remarkText === result.remarkText &&
-        sameMsList(cur.etaMsList, result.etaMsList)
-      ) {
-        return prev;
-      }
-      return { ...prev, [key]: result };
-    });
-    // Keep the first resolved snapshot per leg for row duration, time span,
-    // sort order, and missed-connection checks so the list doesn't shift
-    // mid-journey while topEtas continues refreshing live countdowns.
-    setScheduleEtaResults((prev) => {
-      if (key in prev) return prev;
-      return { ...prev, [key]: result };
-    });
-  }, []);
+  const scheduleEtaResults = useMemo<Record<string, EtaCheckResult>>(() => {
+    const out: Record<string, EtaCheckResult> = {};
+    for (const b of busChecks) {
+      const raw = rawScheduleEtaResults[b.key];
+      if (!raw) continue;
+      const etaMsList = raw.allFutureMs.filter(
+        (ms) => !isBeforeMinute(ms, floorMs)
+      );
+      out[b.key] = {
+        hasEta: etaMsList.length > 0,
+        hasAnyFutureEta: raw.allFutureMs.length > 0,
+        etaMsList,
+        hasRemark: raw.hasRemark,
+        remarkText: raw.remarkText,
+      };
+    }
+    return out;
+  }, [busChecks, rawScheduleEtaResults, floorMs]);
 
   const mtrDisruptions = useMemo(() => {
     if (!canFetchEta) return [];
@@ -415,7 +398,6 @@ const SearchResultList = ({
     return computeItinerarySchedule({
       itinerary,
       legOptions,
-      stopOverrides,
       routeList,
       stopList,
       holidays,
@@ -437,7 +419,6 @@ const SearchResultList = ({
     displayTotalMin,
     itinerary,
     legOptions,
-    stopOverrides,
     routeList,
     stopList,
     holidays,
@@ -482,10 +463,7 @@ const SearchResultList = ({
     const merged: Array<{ ms: number; isTerminus: boolean }> = [];
     for (const c of cands) {
       if (c.co === "mtr") continue;
-      const cSeq = Math.min(
-        c.off - 1,
-        Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
-      );
+      const cSeq = c.on;
       const stops = routeList[c.routeId]
         ? getRouteStopsForCompany(routeList[c.routeId].stops, c.co)
         : [];
@@ -515,7 +493,6 @@ const SearchResultList = ({
     firstLeg,
     topEtas.length,
     legOptions,
-    stopOverrides,
     routeList,
     stopList,
     stopArrivalMs,
@@ -582,22 +559,6 @@ const SearchResultList = ({
       sx={rowSx(selected, isActive)}
       focusRipple
     >
-      {canFetchEta &&
-        busChecks.map((b) => (
-          <BusEtaProbe
-            key={b.key}
-            routeKey={b.key}
-            disabled={false}
-            isNowMode={isNowMode}
-            isMtr={b.isMtr}
-            minEtaMs={isNowMode ? null : targetDepartMs}
-            onResult={handleEtaResult}
-            onUnavailable={onUnavailableRoute}
-            onAvailabilityChange={onEtaAvailabilityChange}
-            onSettled={onEtaSettled}
-            onFirstEtaChange={onFirstEtaChange}
-          />
-        ))}
       <Box sx={topLineSx}>
         <RouteBadgeChain legs={itinerary.legs} legOptions={legOptions} />
         <Typography component="span" sx={durationSx}>

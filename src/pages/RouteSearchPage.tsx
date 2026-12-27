@@ -42,7 +42,11 @@ import SearchContext from "../SearchContext";
 import useLanguage from "../hooks/useTranslation";
 import useOnline from "../hooks/useOnline";
 import { setSeoHeader, vibrate } from "../utils";
-import { isHoliday, isRouteAvaliable } from "../timetable";
+import {
+  estimateStopOffsetMin,
+  isHoliday,
+  isRouteAvaliable,
+} from "../timetable";
 import type { Location } from "hk-bus-eta";
 import {
   reverseGeocode,
@@ -50,7 +54,11 @@ import {
 } from "../components/route-search/geocoder";
 import AddressInput, { Address } from "../components/route-search/AddressInput";
 import SearchMap from "../components/map/maplibre/SearchMap";
-import SearchResultList from "../components/route-search/SearchResultList";
+import SearchResultList, {
+  BusEtaProbe,
+  sameMsList,
+  type RawEtaResult,
+} from "../components/route-search/SearchResultList";
 import SearchDetailSheet, {
   type ScheduleSummary,
 } from "../components/route-search/SearchDetailSheet";
@@ -89,10 +97,20 @@ import {
   getDefaultLeaveTime,
   getLeaveDate,
   getModeCategory,
+  getRouteStopsForCompany,
   groupItineraries,
+  isMtrOffHours,
   isNearEnoughForLiveEta,
   isSameNightWindow,
 } from "../components/route-search/types";
+
+const resolveCoords = (
+  addr: Address | null,
+  fallbackGps: Location
+): Location =>
+  !addr || addr.isCurrentLocation
+    ? { lat: fallbackGps.lat, lng: fallbackGps.lng }
+    : addr.location;
 
 const RouteSearch = () => {
   const { t } = useTranslation();
@@ -114,7 +132,6 @@ const RouteSearch = () => {
     results,
     selectedId,
     view,
-    stopOverrides,
     recentLocations,
     addRecentLocation,
     removeRecentLocation,
@@ -271,14 +288,30 @@ const RouteSearch = () => {
     });
   }, [language, t, AppTitle]);
 
+  const [searchedCoords, setSearchedCoords] = useState<{
+    start: Location;
+    end: Location;
+  } | null>(null);
+
   const isEndCurrentLocation = useMemo(() => {
     if (!locations.end) return false;
     return Boolean(locations.end.isCurrentLocation);
   }, [locations.end]);
 
   const startLocation = useMemo(
-    () => (locations.start ? locations.start.location : geolocation.current),
-    [locations.start, geolocation]
+    () =>
+      searchedCoords?.start ??
+      resolveCoords(locations.start, geolocation.current),
+    [searchedCoords, locations.start, geolocation]
+  );
+
+  const endLocation = useMemo(
+    () =>
+      locations.end
+        ? (searchedCoords?.end ??
+          resolveCoords(locations.end, geolocation.current))
+        : null,
+    [searchedCoords, locations.end, geolocation]
   );
 
   const isStartCurrentLocation = useMemo(() => {
@@ -313,6 +346,32 @@ const RouteSearch = () => {
   const [settledEtaKeys, setSettledEtaKeys] = useState<Set<string>>(
     () => new Set()
   );
+  const [rawEtaResults, setRawEtaResults] = useState<
+    Record<string, RawEtaResult>
+  >({});
+  const [rawScheduleEtaResults, setRawScheduleEtaResults] = useState<
+    Record<string, RawEtaResult>
+  >({});
+  const handleEtaResult = useCallback((key: string, result: RawEtaResult) => {
+    setRawEtaResults((prev) => {
+      const cur = prev[key];
+      if (
+        cur &&
+        cur.hasRemark === result.hasRemark &&
+        cur.remarkText === result.remarkText &&
+        sameMsList(cur.allFutureMs, result.allFutureMs)
+      ) {
+        return prev;
+      }
+      return { ...prev, [key]: result };
+    });
+    // Keep the first resolved snapshot per leg so row duration, time span,
+    // sort order, and missed-connection checks don't shift mid-journey.
+    setRawScheduleEtaResults((prev) => {
+      if (key in prev) return prev;
+      return { ...prev, [key]: result };
+    });
+  }, []);
   const [firstEtaMsByKey, setFirstEtaMsByKey] = useState<
     Record<string, number>
   >({});
@@ -422,6 +481,10 @@ const RouteSearch = () => {
     setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
     setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
     setSettledEtaKeys((prev) => (prev.size === 0 ? prev : new Set()));
+    setRawEtaResults((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+    setRawScheduleEtaResults((prev) =>
+      Object.keys(prev).length === 0 ? prev : {}
+    );
     setFirstEtaMsByKey((prev) => (Object.keys(prev).length === 0 ? prev : {}));
     setEffectiveDurations((prev) =>
       Object.keys(prev).length === 0 ? prev : {}
@@ -433,6 +496,10 @@ const RouteSearch = () => {
   useEffect(() => {
     if (status === "searching" || !locations.end) {
       setSettledEtaKeys((prev) => (prev.size === 0 ? prev : new Set()));
+      setRawEtaResults((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      setRawScheduleEtaResults((prev) =>
+        Object.keys(prev).length === 0 ? prev : {}
+      );
       setFirstEtaMsByKey((prev) =>
         Object.keys(prev).length === 0 ? prev : {}
       );
@@ -441,6 +508,9 @@ const RouteSearch = () => {
       );
       setEtaGateOpen(false);
       setEtaWaitTimedOut(false);
+    }
+    if (!locations.end) {
+      setSearchedCoords(null);
     }
   }, [status, locations.end]);
 
@@ -511,6 +581,9 @@ const RouteSearch = () => {
     setMissedItineraryIds((prev) => (prev.size === 0 ? prev : new Set()));
     setMissedFirstLegIds((prev) => (prev.size === 0 ? prev : new Set()));
     setSheetSnap((prev) => (prev === "minimized" ? "default" : prev));
+    const freshStart = resolveCoords(locations.start, geolocation.current);
+    const freshEnd = resolveCoords(locations.end, geolocation.current);
+    setSearchedCoords({ start: freshStart, end: freshEnd });
     const worker = ensureWorkerReady();
     if (!worker) {
       setState((prev) => ({ ...prev, status: "done", phase: null }));
@@ -554,8 +627,8 @@ const RouteSearch = () => {
     worker.postMessage({
       type: "search",
       requestId,
-      start: startLocation,
-      end: locations.end.location,
+      start: freshStart,
+      end: freshEnd,
       walkCapMeters: 800,
       transferWalkCapMeters: 450,
       isHoliday: refHoliday,
@@ -572,7 +645,7 @@ const RouteSearch = () => {
     locations.start,
     locations.end,
     isEndCurrentLocation,
-    startLocation,
+    geolocation,
     leaveTime,
     routeList,
     stopList,
@@ -601,10 +674,7 @@ const RouteSearch = () => {
         hasTransit = true;
         const route = routeList[leg.routeId];
         if (!route) return false;
-        const onSeq = Math.min(
-          leg.off - 1,
-          Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
-        );
+        const onSeq = leg.on;
         const legKey = `${leg.routeId.toUpperCase()}/${onSeq}`;
         if (unavailableRouteKeys.size > 0 && unavailableRouteKeys.has(legKey)) {
           return false;
@@ -617,6 +687,9 @@ const RouteSearch = () => {
         }
         const modeCategory = getModeCategory(leg.co);
         if (leg.co === "mtr") {
+          if ((!isLiveDepartWindow || !isOnline) && isMtrOffHours(cursorMs)) {
+            return false;
+          }
           if (isOnline && isLiveDepartWindow && !settledEtaKeys.has(legKey)) {
             hasPendingMtrUpstream = true;
           }
@@ -637,7 +710,20 @@ const RouteSearch = () => {
           ) {
             return false;
           }
-          const boardDate = new Date(cursorMs);
+          // route.freq holds terminus departure times, so shift back by the
+          // estimated ride time from the terminus to this boarding stop.
+          const stopListForCo = getRouteStopsForCompany(route.stops, leg.co);
+          const stopOffsetMin =
+            onSeq === 0
+              ? 0
+              : estimateStopOffsetMin(
+                  leg.co,
+                  route,
+                  stopList,
+                  stopListForCo,
+                  onSeq
+                );
+          const boardDate = new Date(cursorMs - stopOffsetMin * 60000);
           const boardHoliday = isHoliday(holidays, boardDate);
           if (
             !isRouteAvaliable(
@@ -705,6 +791,7 @@ const RouteSearch = () => {
   }, [
     results,
     routeList,
+    stopList,
     holidays,
     serviceDayMap,
     sortBy,
@@ -718,7 +805,6 @@ const RouteSearch = () => {
     firstEtaMsByKey,
     missedFirstLegIds,
     missedItineraryIds,
-    stopOverrides,
   ]);
 
   const groupedResults = useMemo(() => {
@@ -730,18 +816,8 @@ const RouteSearch = () => {
       stopMap
     );
 
-    const legHasNoEta = (leg: {
-      routeId: string;
-      key: string;
-      on: number;
-      off: number;
-    }): boolean => {
-      const onSeq = Math.min(
-        leg.off - 1,
-        Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
-      );
-      return noEtaRouteKeys.has(`${leg.routeId.toUpperCase()}/${onSeq}`);
-    };
+    const legHasNoEta = (leg: { routeId: string; on: number }): boolean =>
+      noEtaRouteKeys.has(`${leg.routeId.toUpperCase()}/${leg.on}`);
 
     const getGroupTier = (g: (typeof groups)[number]): number => {
       if (g.items.some((it) => missedItineraryIds.has(it.id))) return 2;
@@ -786,7 +862,6 @@ const RouteSearch = () => {
           : computeItinerarySchedule({
               itinerary: g.primary,
               legOptions: g.legOptions,
-              stopOverrides,
               routeList,
               stopList,
               holidays,
@@ -870,7 +945,6 @@ const RouteSearch = () => {
     missedItineraryIds,
     effectiveDurations,
     sortBy,
-    stopOverrides,
   ]);
 
   const visibleGroups = useMemo(
@@ -878,9 +952,9 @@ const RouteSearch = () => {
     [groupedResults, visibleCount]
   );
 
-  const expectedEtaKeys = useMemo(() => {
-    if (!isOnline || status !== "done") return [] as string[];
-    const set = new Set<string>();
+  const expectedEtaKeys = useMemo<Array<{ key: string; isMtr: boolean }>>(() => {
+    if (!isOnline || status !== "done") return [];
+    const seen = new Map<string, boolean>();
     visibleGroups.forEach((g) => {
       const departMs = getItineraryDepartMs(g.primary);
       if (!isNearEnoughForLiveEta(leaveTime.mode, departMs)) return;
@@ -891,27 +965,17 @@ const RouteSearch = () => {
         const alts = g.legOptions[tIdx];
         const cands = alts && alts.length > 0 ? alts : [leg];
         cands.forEach((c) => {
-          const seq = Math.min(
-            c.off - 1,
-            Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
-          );
-          set.add(`${c.routeId.toUpperCase()}/${seq}`);
+          const key = `${c.routeId.toUpperCase()}/${c.on}`;
+          if (!seen.has(key)) seen.set(key, c.co === "mtr");
         });
       });
     });
-    return Array.from(set);
-  }, [
-    isOnline,
-    status,
-    visibleGroups,
-    getItineraryDepartMs,
-    leaveTime.mode,
-    stopOverrides,
-  ]);
+    return Array.from(seen, ([key, isMtr]) => ({ key, isMtr }));
+  }, [isOnline, status, visibleGroups, getItineraryDepartMs, leaveTime.mode]);
 
   const allEtasSettled =
     expectedEtaKeys.length === 0 ||
-    expectedEtaKeys.every((k) => settledEtaKeys.has(k));
+    expectedEtaKeys.every((entry) => settledEtaKeys.has(entry.key));
 
   useEffect(() => {
     if (!locations.end || status !== "done" || etaGateOpen) return;
@@ -980,7 +1044,6 @@ const RouteSearch = () => {
         leaveTime: getDefaultLeaveTime(),
         results: [],
         selectedId: null,
-        stopOverrides: {},
         status: "searching",
         phase: "direct",
       }));
@@ -1024,7 +1087,6 @@ const RouteSearch = () => {
           results: [],
           selectedId: null,
           view: "list",
-          stopOverrides: {},
         };
       });
     },
@@ -1052,7 +1114,6 @@ const RouteSearch = () => {
             results: [],
             selectedId: null,
             view: "list",
-            stopOverrides: {},
           };
         }
         return {
@@ -1067,7 +1128,6 @@ const RouteSearch = () => {
           results: [],
           selectedId: null,
           view: "list",
-          stopOverrides: {},
         };
       });
     },
@@ -1133,7 +1193,6 @@ const RouteSearch = () => {
         results: [],
         selectedId: null,
         view: "list",
-        stopOverrides: {},
       };
     });
   }, [vibrateDuration, setState, t, geolocation]);
@@ -1146,21 +1205,6 @@ const RouteSearch = () => {
         ...prev,
         selectedId: id,
         view: "detail",
-        stopOverrides: {},
-      }));
-    },
-    [vibrateDuration, setState]
-  );
-
-  const handleStopClick = useCallback(
-    (legKey: string, offset: number) => {
-      vibrate(vibrateDuration);
-      setState((prev) => ({
-        ...prev,
-        stopOverrides: {
-          ...prev.stopOverrides,
-          [legKey]: offset,
-        },
       }));
     },
     [vibrateDuration, setState]
@@ -1176,7 +1220,6 @@ const RouteSearch = () => {
       phase: prev.locations.end ? "direct" : null,
       results: [],
       selectedId: null,
-      stopOverrides: {},
     }));
   }, [vibrateDuration, setState]);
 
@@ -1186,6 +1229,10 @@ const RouteSearch = () => {
       setState((prev) => ({
         ...prev,
         leaveTime: next,
+        status: prev.locations.end ? "searching" : "idle",
+        phase: prev.locations.end ? "direct" : null,
+        results: [],
+        selectedId: null,
       }));
     },
     [vibrateDuration, setState]
@@ -1218,11 +1265,10 @@ const RouteSearch = () => {
   );
 
   const isSearching = status === "searching";
-  const hasStopOverride = Object.values(stopOverrides).some((v) => v !== 0);
   const allModesOn = Object.values(enabledModes).every(Boolean);
 
   // Google Maps Detail screen
-  if (view === "detail" && selectedItinerary && locations.end) {
+  if (view === "detail" && selectedItinerary && locations.end && endLocation) {
     const groupItems = selectedGroup?.items ?? [selectedItinerary];
     void mtrFaresVersion;
     const groupFares = groupItems
@@ -1255,7 +1301,6 @@ const RouteSearch = () => {
       setState((prev) => ({
         ...prev,
         view: "list",
-        stopOverrides: {},
       }));
     };
 
@@ -1320,10 +1365,9 @@ const RouteSearch = () => {
                 itinerary={selectedItinerary}
                 legOptions={selectedGroup?.legOptions}
                 startLocation={startLocation}
-                endLocation={locations.end.location}
+                endLocation={endLocation}
                 startLabel={locations.start?.label ?? t("你的位置")}
                 endLabel={locations.end.label}
-                stopOverrides={stopOverrides}
                 baseTimestamp={detailDepartMs}
                 targetArriveMs={
                   leaveTime.mode === "arrive" ? leaveDate.getTime() : undefined
@@ -1345,29 +1389,10 @@ const RouteSearch = () => {
             <SearchMap
               itinerary={selectedItinerary}
               start={startLocation}
-              end={locations.end.location}
-              stopOverrides={stopOverrides}
-              onStopClick={handleStopClick}
+              end={endLocation}
               bottomInset={getSheetHeightPx(sheetSnap, 116, 0.62, 0.94)}
             />
           </Box>
-          {hasStopOverride && (
-            <Box sx={overrideBannerSx}>
-              <span>{t("已切換上車站點")}</span>
-              <ButtonBase
-                onClick={() =>
-                  setState((prev) => ({ ...prev, stopOverrides: {} }))
-                }
-                sx={{
-                  fontSize: "0.75rem",
-                  fontWeight: 700,
-                  textDecoration: "underline",
-                }}
-              >
-                {t("重設")}
-              </ButtonBase>
-            </Box>
-          )}
           <DraggableSheet
             minimizedPx={116}
             defaultRatio={0.62}
@@ -1381,10 +1406,9 @@ const RouteSearch = () => {
                 itinerary={selectedItinerary}
                 legOptions={selectedGroup?.legOptions}
                 startLocation={startLocation}
-                endLocation={locations.end.location}
+                endLocation={endLocation}
                 startLabel={locations.start?.label ?? t("你的位置")}
                 endLabel={locations.end.label}
-                stopOverrides={stopOverrides}
                 baseTimestamp={detailDepartMs}
                 targetArriveMs={
                   leaveTime.mode === "arrive" ? leaveDate.getTime() : undefined
@@ -1402,11 +1426,11 @@ const RouteSearch = () => {
   }
 
   // Google Maps List screen
-  const googleFallbackUrl = locations.end
-    ? `https://www.google.com/maps/dir/?api=1&origin=${startLocation.lat},${startLocation.lng}&destination=${locations.end.location.lat},${locations.end.location.lng}&travelmode=transit`
+  const googleFallbackUrl = endLocation
+    ? `https://www.google.com/maps/dir/?api=1&origin=${startLocation.lat},${startLocation.lng}&destination=${endLocation.lat},${endLocation.lng}&travelmode=transit`
     : "";
-  const appleFallbackUrl = locations.end
-    ? `https://maps.apple.com/?saddr=${startLocation.lat},${startLocation.lng}&daddr=${locations.end.location.lat},${locations.end.location.lng}&dirflg=r`
+  const appleFallbackUrl = endLocation
+    ? `https://maps.apple.com/?saddr=${startLocation.lat},${startLocation.lng}&daddr=${endLocation.lat},${endLocation.lng}&dirflg=r`
     : "";
 
   const listHeader = (
@@ -1426,6 +1450,20 @@ const RouteSearch = () => {
 
   const listBody = (
     <>
+      {expectedEtaKeys.map(({ key, isMtr }) => (
+        <BusEtaProbe
+          key={key}
+          routeKey={key}
+          disabled={false}
+          isLiveWindow={isLiveDepartWindow}
+          isMtr={isMtr}
+          onResult={handleEtaResult}
+          onUnavailable={handleUnavailableRoute}
+          onAvailabilityChange={handleEtaAvailabilityChange}
+          onSettled={handleEtaSettled}
+          onFirstEtaChange={handleFirstEtaChange}
+        />
+      ))}
       {(isSearching || etasStillLoadingAfterReveal) && (
         <Box sx={{ flexShrink: 0 }}>
           <LinearProgress sx={{ height: 2 }} />
@@ -1474,7 +1512,7 @@ const RouteSearch = () => {
                 <Typography
                   sx={{ fontSize: "0.8rem", color: "text.secondary" }}
                 >
-                  {t("可以放寬步行距離，或改用外部地圖。")}
+                  {t("可以嘗試更改出發時間、開啟更多交通工具，或改用外部地圖。")}
                 </Typography>
                 <Box
                   sx={{
@@ -1551,11 +1589,7 @@ const RouteSearch = () => {
                             const freq = routeList[c.routeId]?.freq;
                             if (!freq || Object.keys(freq).length === 0)
                               continue;
-                            const seq = Math.min(
-                              c.off - 1,
-                              Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
-                            );
-                            if (seq === 0) legHasExact = true;
+                            if (c.on === 0) legHasExact = true;
                             else legHasMid = true;
                           }
                           if (legHasExact) anyExactScheduled = true;
@@ -1601,11 +1635,8 @@ const RouteSearch = () => {
                       }
                       leaveTimeMode={leaveTime.mode}
                       onSelect={handleSelectItinerary}
-                      stopOverrides={stopOverrides}
-                      onUnavailableRoute={handleUnavailableRoute}
-                      onEtaAvailabilityChange={handleEtaAvailabilityChange}
-                      onEtaSettled={handleEtaSettled}
-                      onFirstEtaChange={handleFirstEtaChange}
+                      rawEtaResults={rawEtaResults}
+                      rawScheduleEtaResults={rawScheduleEtaResults}
                       onEffectiveDurationChange={handleEffectiveDurationChange}
                       onMissedConnectionChange={handleMissedConnectionChange}
                     />
@@ -1736,9 +1767,7 @@ const RouteSearch = () => {
                   : null
               }
               start={startLocation}
-              end={locations.end ? locations.end.location : null}
-              stopOverrides={stopOverrides}
-              onStopClick={handleStopClick}
+              end={endLocation}
               pickMode={Boolean(mapPickTarget)}
               onCenterChange={setMapPickCenter}
               bottomInset={
@@ -2166,24 +2195,6 @@ const sheetCloseBtnSx: SxProps<Theme> = {
   "&:hover": {
     backgroundColor: (t) => (t.palette.mode === "dark" ? "#383838" : "#e8eaed"),
   },
-};
-
-const overrideBannerSx: SxProps<Theme> = {
-  position: "absolute",
-  top: 12,
-  left: 12,
-  right: 58,
-  zIndex: 1,
-  px: 1.5,
-  py: 0.75,
-  borderRadius: "8px",
-  fontSize: "0.75rem",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  backgroundColor: "#111111",
-  color: "#fedb00",
-  boxShadow: "0 2px 8px rgba(0,0,0,0.25)",
 };
 
 const energySheetSx: SxProps<Theme> = {

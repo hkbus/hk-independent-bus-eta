@@ -98,7 +98,6 @@ interface SearchDetailSheetProps {
   endLocation: Location;
   startLabel: string;
   endLabel: string;
-  stopOverrides: Record<string, number>;
   baseTimestamp?: number;
   targetArriveMs?: number;
   hideHeader?: boolean;
@@ -114,7 +113,6 @@ const SearchDetailSheet = ({
   endLocation,
   startLabel,
   endLabel,
-  stopOverrides,
   baseTimestamp,
   targetArriveMs,
   hideHeader = false,
@@ -145,7 +143,6 @@ const SearchDetailSheet = ({
       itinerary,
       startLocation,
       endLocation,
-      stopOverrides,
       routeList,
       stopList
     );
@@ -153,7 +150,6 @@ const SearchDetailSheet = ({
     itinerary,
     startLocation,
     endLocation,
-    stopOverrides,
     routeList,
     stopList,
     mtrExitsVersion,
@@ -338,10 +334,7 @@ const SearchDetailSheet = ({
             if (c.co === "mtr") continue;
             const cRoute = routeList[c.routeId];
             if (!cRoute?.freq) continue;
-            const cSeq = Math.min(
-              c.off - 1,
-              Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
-            );
+            const cSeq = c.on;
             const cStops = getRouteStopsForCompany(cRoute.stops, c.co);
             const stopOffsetMin =
               cSeq === 0
@@ -490,10 +483,7 @@ const SearchDetailSheet = ({
           if (c.co === "mtr") continue;
           const cRoute = routeList[c.routeId];
           if (!cRoute?.freq) continue;
-          const cSeq = Math.min(
-            c.off - 1,
-            Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
-          );
+          const cSeq = c.on;
           const cStops = getRouteStopsForCompany(cRoute.stops, c.co);
           const stopOffsetMin =
             cSeq === 0
@@ -581,7 +571,6 @@ const SearchDetailSheet = ({
     routedWalks,
     getWalkEndpoints,
     legEtaLists,
-    stopOverrides,
     routeList,
     stopList,
     holidays,
@@ -879,10 +868,7 @@ const SearchDetailSheet = ({
             const route = routeList[leg.routeId];
             if (!route) return null;
             const stops = getRouteStopsForCompany(route.stops, leg.co);
-            const onSeq = Math.min(
-              leg.off - 1,
-              Math.max(leg.on, leg.on + (stopOverrides[leg.key] ?? 0))
-            );
+            const onSeq = leg.on;
             const offSeq = leg.off;
             const intermediateIds = stops.slice(onSeq + 1, offSeq);
             const onStopId = stops[onSeq];
@@ -1001,13 +987,7 @@ const SearchDetailSheet = ({
                             altRoute.stops,
                             altLeg.co
                           );
-                          const altOnSeq = Math.min(
-                            altLeg.off - 1,
-                            Math.max(
-                              altLeg.on,
-                              altLeg.on + (stopOverrides[altLeg.key] ?? 0)
-                            )
-                          );
+                          const altOnSeq = altLeg.on;
                           const altOnStopId = altStops[altOnSeq];
                           const altCos = (altRoute.co ?? [
                             altLeg.co,

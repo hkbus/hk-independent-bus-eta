@@ -177,7 +177,6 @@ export const resolveWalkLegMtrExits = (
   itinerary: SearchItinerary | null,
   start: GeoLocation | null,
   end: GeoLocation | null,
-  stopOverrides: Record<string, number>,
   routeList: Record<string, RouteListEntry>,
   stopList: Record<string, StopListEntry>
 ): Map<number, WalkLegMtrExits> => {
@@ -213,24 +212,21 @@ export const resolveWalkLegMtrExits = (
       );
       let target: GeoLocation | null = end;
       if (nextLeg?.type === "transit") {
-        const nextOn = Math.min(
-          nextLeg.off - 1,
-          Math.max(nextLeg.on, nextLeg.on + (stopOverrides[nextLeg.key] ?? 0))
-        );
         target =
-          getStopEntryForLeg(nextLeg, nextOn, routeList, stopList)?.location ??
-          null;
+          getStopEntryForLeg(nextLeg, nextLeg.on, routeList, stopList)
+            ?.location ?? null;
       }
       const exit = findNearestMtrExit(mtrStop?.name, target, mtrStop?.location);
       if (exit) entry.fromExit = exit;
     }
 
     if (nextLeg?.type === "transit" && nextLeg.co === "mtr") {
-      const nextOn = Math.min(
-        nextLeg.off - 1,
-        Math.max(nextLeg.on, nextLeg.on + (stopOverrides[nextLeg.key] ?? 0))
+      const mtrStop = getStopEntryForLeg(
+        nextLeg,
+        nextLeg.on,
+        routeList,
+        stopList
       );
-      const mtrStop = getStopEntryForLeg(nextLeg, nextOn, routeList, stopList);
       let target: GeoLocation | null = start;
       if (prevLeg?.type === "transit") {
         target =

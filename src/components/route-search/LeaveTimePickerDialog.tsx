@@ -592,7 +592,6 @@ const LeaveTimePickerDialog = ({
   );
 
   const showTimeWheels = tab === "leave" || tab === "arrive";
-  const showDateWheel = showTimeWheels || tab === "last";
 
   const handleDone = () => {
     if (tab === "now") {
@@ -601,12 +600,6 @@ const LeaveTimePickerDialog = ({
         mode: "now",
         date: formatIsoDate(now),
         time: formatClockTime(now),
-      });
-    } else if (tab === "last") {
-      onConfirm({
-        mode: "last",
-        date: dateStr,
-        time: "23:30",
       });
     } else {
       onConfirm({
@@ -626,7 +619,7 @@ const LeaveTimePickerDialog = ({
       maxWidth="xs"
       PaperProps={{ sx: dialogPaperSx }}
     >
-      {/* Top tab bar: Now | Leave | Arrive | Last */}
+      {/* Top tab bar: Now | Leave | Arrive */}
       <Tabs
         value={tab}
         onChange={(_, next: LeaveTimeMode) => setTab(next)}
@@ -636,26 +629,11 @@ const LeaveTimePickerDialog = ({
         <Tab value="now" label={t("現在")} sx={tabSx} />
         <Tab value="leave" label={t("出發")} sx={tabSx} />
         <Tab value="arrive" label={t("到達")} sx={tabSx} />
-        <Tab value="last" label={t("尾班車")} sx={tabSx} />
       </Tabs>
-
-      {tab === "last" && (
-        <Typography
-          sx={{
-            px: 2,
-            pt: 1.25,
-            fontSize: "0.78rem",
-            color: "text.secondary",
-            textAlign: "center",
-          }}
-        >
-          {t("尾班車提示")}
-        </Typography>
-      )}
 
       {/* Wheel picker area */}
       <Box sx={pickerWrapSx}>
-        {showDateWheel ? (
+        {showTimeWheels ? (
           <>
             {/* Rounded center highlight pill across wheel columns */}
             <Box sx={centerPillSx} aria-hidden="true" />
@@ -664,8 +642,8 @@ const LeaveTimePickerDialog = ({
                 items={dayItems}
                 selectedValue={dateStr}
                 onSelect={setDateStr}
-                align={showTimeWheels ? "right" : "center"}
-                width={showTimeWheels ? "46%" : "100%"}
+                align="right"
+                width="46%"
               />
               {showTimeWheels && (
                 <>

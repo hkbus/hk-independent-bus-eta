@@ -7,8 +7,8 @@ import {
   SearchItinerary,
   SearchModeFilter,
   SearchSortBy,
-  WalkCap,
   getDefaultLeaveTime,
+  getLeaveDate,
 } from "./components/route-search/types";
 
 export type SearchStatus = "idle" | "searching" | "done";
@@ -26,8 +26,7 @@ const VALID_SORT_BY = new Set<SearchSortBy>([
   "transfers",
   "walk",
 ]);
-const VALID_WALK_CAPS = new Set<WalkCap>([300, 500, 800]);
-const VALID_LEAVE_MODES = new Set(["now", "leave", "arrive", "last"]);
+const VALID_LEAVE_MODES = new Set(["now", "leave", "arrive"]);
 
 export interface SavedPlaces {
   home: Address | null;
@@ -37,7 +36,6 @@ export interface SavedPlaces {
 
 interface StoredSearchPreferences {
   sortBy: SearchSortBy;
-  walkCap: WalkCap;
   enabledModes: Record<SearchModeFilter, boolean>;
 }
 
@@ -95,9 +93,11 @@ const loadSession = (): Partial<SearchContextState> => {
     const savedLeave: LeaveTime = isValidLeaveTime(parsed.leaveTime)
       ? parsed.leaveTime
       : getDefaultLeaveTime();
-    // Refresh "now" timestamp on reload so searches always reflect current time
+    // Refresh "now" and expired saved leave/arrive times on reload
     const leaveTime: LeaveTime =
-      savedLeave.mode === "now" ? getDefaultLeaveTime() : savedLeave;
+      savedLeave.mode === "now" || getLeaveDate(savedLeave).getTime() < Date.now()
+        ? getDefaultLeaveTime()
+        : savedLeave;
 
     return {
       locations: { start, end },
@@ -107,7 +107,6 @@ const loadSession = (): Partial<SearchContextState> => {
       results: [],
       selectedId: null,
       view: "list",
-      stopOverrides: {},
     };
   } catch {
     return {};
@@ -128,7 +127,6 @@ const loadPreferences = (): StoredSearchPreferences => {
     if (!raw) {
       return {
         sortBy: "best",
-        walkCap: 500,
         enabledModes: { ...DEFAULT_ENABLED_MODES },
       };
     }
@@ -136,9 +134,6 @@ const loadPreferences = (): StoredSearchPreferences => {
     const sortBy: SearchSortBy = VALID_SORT_BY.has(parsed?.sortBy)
       ? parsed.sortBy
       : "best";
-    const walkCap: WalkCap = VALID_WALK_CAPS.has(parsed?.walkCap)
-      ? parsed.walkCap
-      : 500;
     const enabledModes: Record<SearchModeFilter, boolean> = {
       ...DEFAULT_ENABLED_MODES,
     };
@@ -152,11 +147,10 @@ const loadPreferences = (): StoredSearchPreferences => {
         Object.assign(enabledModes, DEFAULT_ENABLED_MODES);
       }
     }
-    return { sortBy, walkCap, enabledModes };
+    return { sortBy, enabledModes };
   } catch {
     return {
       sortBy: "best",
-      walkCap: 500,
       enabledModes: { ...DEFAULT_ENABLED_MODES },
     };
   }
@@ -246,7 +240,6 @@ export interface SearchContextState {
     end: Address | null;
   };
   sortBy: SearchSortBy;
-  walkCap: WalkCap;
   enabledModes: Record<SearchModeFilter, boolean>;
   leaveTime: LeaveTime;
   status: SearchStatus;
@@ -254,7 +247,6 @@ export interface SearchContextState {
   results: SearchItinerary[];
   selectedId: string | null;
   view: "list" | "detail";
-  stopOverrides: Record<string, number>;
 }
 
 interface SearchContextValue extends SearchContextState {
@@ -289,10 +281,9 @@ export const SearchContextProvider = ({
   useEffect(() => {
     savePreferences({
       sortBy: state.sortBy,
-      walkCap: state.walkCap,
       enabledModes: state.enabledModes,
     });
-  }, [state.sortBy, state.walkCap, state.enabledModes]);
+  }, [state.sortBy, state.enabledModes]);
 
   useEffect(() => {
     saveSession({
@@ -387,7 +378,6 @@ const DEFAULT_STATE: SearchContextState = {
     end: null,
   },
   sortBy: "best",
-  walkCap: 500,
   enabledModes: { ...DEFAULT_ENABLED_MODES },
   leaveTime: getDefaultLeaveTime(),
   status: "idle",
@@ -395,5 +385,4 @@ const DEFAULT_STATE: SearchContextState = {
   results: [],
   selectedId: null,
   view: "list",
-  stopOverrides: {},
 };

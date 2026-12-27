@@ -96,9 +96,6 @@ const SearchFilterBar = ({
     : `, ${formatPillDate(effectiveDate, language)}`;
 
   const leaveLabel = (() => {
-    if (leaveTime.mode === "last") {
-      return `${t("尾班車")}${dateSuffix}`;
-    }
     const prefix = leaveTime.mode === "arrive" ? t("到達") : t("出發");
     return `${prefix} ${displayTime}${dateSuffix}`;
   })();
@@ -118,7 +115,7 @@ const SearchFilterBar = ({
         <RefreshIcon sx={{ fontSize: 22 }} />
       </IconButton>
 
-      {/* Dropdown 1: Leave / Arrive / Last wheel picker */}
+      {/* Dropdown 1: Leave / Arrive wheel picker */}
       <ButtonBase
         onClick={() => setTimePickerOpen(true)}
         sx={pillSx(isCustomTime, isCustomTime)}

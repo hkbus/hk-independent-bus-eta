@@ -1,9 +1,8 @@
 import type { Company, Location, StopListEntry, StopMap } from "hk-bus-eta";
 
 export type SearchSortBy = "best" | "fastest" | "transfers" | "walk";
-export type WalkCap = 300 | 500 | 800;
 export type SearchModeFilter = "bus" | "mtr" | "gmb" | "lightRail" | "ferry";
-export type LeaveTimeMode = "now" | "leave" | "arrive" | "last";
+export type LeaveTimeMode = "now" | "leave" | "arrive";
 
 export interface LeaveTime {
   mode: LeaveTimeMode;
@@ -133,6 +132,16 @@ export const formatClockTime = (date: Date): string => {
 export const isBeforeMinute = (etaMs: number, targetMs: number): boolean =>
   Math.floor(etaMs / 60000) < Math.floor(targetMs / 60000);
 
+/**
+ * Returns true during typical MTR overnight engineering hours (01:00–05:29 HKT)
+ * so non-live searches do not suggest trains when the railway is closed.
+ */
+export const isMtrOffHours = (ms: number): boolean => {
+  const hkt = toHktDate(new Date(ms));
+  const minOfDay = hkt.getUTCHours() * 60 + hkt.getUTCMinutes();
+  return minOfDay >= 60 && minOfDay < 330;
+};
+
 export const getDefaultLeaveTime = (): LeaveTime => {
   const now = new Date();
   return {
@@ -145,22 +154,9 @@ export const getDefaultLeaveTime = (): LeaveTime => {
 export const getLeaveDate = (leaveTime: LeaveTime): Date => {
   const now = new Date();
   if (leaveTime.mode === "now") return now;
-  const nowHkt = toHktDate(now);
   const [yy, mo, dd] = (leaveTime.date || formatIsoDate(now))
     .split("-")
     .map((n) => parseInt(n, 10));
-  if (leaveTime.mode === "last") {
-    if (!Number.isFinite(yy) || !Number.isFinite(mo) || !Number.isFinite(dd)) {
-      return fromHktParts(
-        nowHkt.getUTCFullYear(),
-        nowHkt.getUTCMonth() + 1,
-        nowHkt.getUTCDate(),
-        23,
-        30
-      );
-    }
-    return fromHktParts(yy, mo, dd, 23, 30);
-  }
   const [hh, mm] = (leaveTime.time || formatClockTime(now))
     .split(":")
     .map((n) => parseInt(n, 10));

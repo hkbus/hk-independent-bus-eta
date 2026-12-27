@@ -13,29 +13,6 @@ const getDistance = (a, b) => {
   return R * c;
 };
 
-// Fast equirectangular filter before computing exact haversine distance
-const getStopsWithin = (stopList, stopIds, target, maxDist) => {
-  const latPad = maxDist / 110540;
-  const lngPad = maxDist / (111320 * Math.max(0.2, Math.cos((target.lat * Math.PI) / 180)));
-  const hits = [];
-  for (let i = 0; i < stopIds.length; i++) {
-    const id = stopIds[i];
-    const loc = stopList[id]?.location;
-    if (!loc) continue;
-    if (
-      Math.abs(loc.lat - target.lat) > latPad ||
-      Math.abs(loc.lng - target.lng) > lngPad
-    ) {
-      continue;
-    }
-    const dist = getDistance(loc, target);
-    if (dist <= maxDist) {
-      hits.push({ stopId: id, dist });
-    }
-  }
-  return hits;
-};
-
 const pickCanonicalStops = (route) => {
   const entries = Object.entries(route.stops || {}).filter(
     ([, arr]) => Array.isArray(arr) && arr.length > 0
@@ -303,53 +280,6 @@ const routeChainKey = (it) =>
 const getWeeklyTimestamp = (day, hhmm) =>
   day * 1440 + parseInt(hhmm.slice(0, 2), 10) * 60 + parseInt(hhmm.slice(2), 10);
 
-const isBetweenWithPad = (start, end, target, padBefore, padAfter) => {
-  if (start - padBefore <= target && target <= end + padAfter) return true;
-  const week = 7 * 1440;
-  return (
-    (start - padBefore <= target + week && target + week <= end + padAfter) ||
-    (start - padBefore <= target - week && target - week <= end + padAfter)
-  );
-};
-
-// Keep routes operating within [refTime - 30m, refTime + 100m] so transfer
-// legs starting later in the trip are retained while peak-only / overnight
-// routes don't consume search result slots.
-const isRouteOperatingAround = (
-  freq,
-  isHoliday,
-  serviceDayMap,
-  refTimeMs
-) => {
-  if (!freq || !serviceDayMap || !Number.isFinite(refTimeMs)) return true;
-  const entries = Object.entries(freq);
-  if (entries.length === 0) return true;
-  const hkt = new Date(refTimeMs + 8 * 60 * 60 * 1000);
-  const target = getWeeklyTimestamp(
-    isHoliday ? 0 : hkt.getUTCDay(),
-    `${String(hkt.getUTCHours()).padStart(2, "0")}${String(
-      hkt.getUTCMinutes()
-    ).padStart(2, "0")}`
-  );
-  for (let i = 0; i < entries.length; i++) {
-    const [serviceId, startTimes] = entries[i];
-    const days = serviceDayMap[serviceId];
-    if (!days) return true;
-    const ranges = Object.entries(startTimes || {});
-    for (let d = 0; d < days.length; d++) {
-      if (!Number(days[d])) continue;
-      for (let r = 0; r < ranges.length; r++) {
-        const [startTime, endSpec] = ranges[r];
-        const timeA = getWeeklyTimestamp(d, startTime);
-        let timeB = getWeeklyTimestamp(d, endSpec ? endSpec[0] : startTime);
-        if (timeB < timeA) timeB += 1440;
-        if (isBetweenWithPad(timeA, timeB, target, 100, 30)) return true;
-      }
-    }
-  }
-  return false;
-};
-
 const computeCumMin = (co, route, stopList, stops) => {
   const n = stops.length;
   const cum = new Array(n).fill(0);
@@ -436,7 +366,7 @@ const compileFreqWindows = (freq, serviceDayMap) => {
   return new Int32Array(out);
 };
 
-const isOperatingCompiled = (windows, target) => {
+const isOperatingCompiled = (windows, target, rideEndPadMin = 0) => {
   if (windows === null) return true;
   if (target < 0) return true;
   const n = windows.length;
@@ -444,7 +374,7 @@ const isOperatingCompiled = (windows, target) => {
   const targetMinus = target - 10080;
   for (let i = 0; i < n; i += 2) {
     const a = windows[i] - 100;
-    const b = windows[i + 1] + 30;
+    const b = windows[i + 1] + 30 + rideEndPadMin;
     if (
       (a <= target && target <= b) ||
       (a <= targetPlus && targetPlus <= b) ||
@@ -703,7 +633,11 @@ const runSearch = (db, params) => {
 
   for (let r = 0; r < staticRoutes.length; r++) {
     const entry = staticRoutes[r];
-    if (!isOperatingCompiled(entry.freqWindows, targetWts)) {
+    const fullRideMin =
+      entry.cumMin.length > 0
+        ? Math.ceil(entry.cumMin[entry.cumMin.length - 1])
+        : 0;
+    if (!isOperatingCompiled(entry.freqWindows, targetWts, fullRideMin)) {
       continue;
     }
     const { routeId, co, stops, cumMin, rIdx, lineDestId } = entry;

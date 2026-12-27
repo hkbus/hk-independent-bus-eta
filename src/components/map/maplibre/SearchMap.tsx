@@ -430,11 +430,9 @@ interface SnappedEndpoints {
 interface TransitLegLayerProps {
   leg: SearchTransitLeg;
   lv: number;
-  overrideOffset: number;
   isTransferAlight?: boolean;
   isTransferBoard?: boolean;
   visible: boolean;
-  onStopClick: (legKey: string, offset: number) => void;
   onEndpointsChange: (
     legKey: string,
     endpoints: SnappedEndpoints | null
@@ -445,11 +443,9 @@ interface TransitLegLayerProps {
 const TransitLegLayer = ({
   leg,
   lv,
-  overrideOffset,
   isTransferAlight = false,
   isTransferBoard = false,
   visible,
-  onStopClick,
   onEndpointsChange,
   onReadyChange,
 }: TransitLegLayerProps) => {
@@ -493,10 +489,7 @@ const TransitLegLayer = ({
     [routePath]
   );
 
-  const activeOnSeq = Math.min(
-    leg.off - 1,
-    Math.max(leg.on, leg.on + overrideOffset)
-  );
+  const activeOnSeq = leg.on;
 
   const visibleStops = useMemo(
     () => allStops.slice(leg.on, leg.off + 1),
@@ -632,14 +625,8 @@ const TransitLegLayer = ({
               style={isTransferStop ? { zIndex: 3 } : undefined}
             >
               <Box
-                component="button"
-                type="button"
+                component="span"
                 aria-label={`${leg.route} - ${stop.name[language]}`}
-                onClick={() => {
-                  if (absSeq < leg.off) {
-                    onStopClick(leg.key, idx);
-                  }
-                }}
                 sx={{
                   width: size,
                   height: size,
@@ -649,8 +636,6 @@ const TransitLegLayer = ({
                   boxShadow: isTransferStop
                     ? `0 0 0 2px ${innerBg}, 0 0 0 3.5px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.35)`
                     : "0 1px 4px rgba(0,0,0,0.28)",
-                  p: 0,
-                  cursor: absSeq < leg.off ? "pointer" : "default",
                   display: "block",
                 }}
               />
@@ -665,7 +650,6 @@ interface WalkLinesProps {
   itinerary: SearchItinerary | null;
   start: GeoLocation | null;
   end: GeoLocation | null;
-  stopOverrides: Record<string, number>;
   snappedEndpoints: Record<string, SnappedEndpoints>;
   visible: boolean;
   onReadyChange: (ready: boolean) => void;
@@ -675,7 +659,6 @@ const WalkLines = ({
   itinerary,
   start,
   end,
-  stopOverrides,
   snappedEndpoints,
   visible,
   onReadyChange,
@@ -701,15 +684,8 @@ const WalkLines = ({
 
   const walkLegExits = useMemo(() => {
     void mtrExitsVer;
-    return resolveWalkLegMtrExits(
-      itinerary,
-      start,
-      end,
-      stopOverrides,
-      routeList,
-      stopList
-    );
-  }, [itinerary, start, end, stopOverrides, routeList, stopList, mtrExitsVer]);
+    return resolveWalkLegMtrExits(itinerary, start, end, routeList, stopList);
+  }, [itinerary, start, end, routeList, stopList, mtrExitsVer]);
 
   const segments = useMemo(() => {
     if (!start || !end || !itinerary) return [];
@@ -750,11 +726,7 @@ const WalkLines = ({
       if (exits?.toExit) {
         to = { lat: exits.toExit.lat, lng: exits.toExit.lng };
       } else if (nextLeg?.type === "transit") {
-        const nextOn = Math.min(
-          nextLeg.off - 1,
-          Math.max(nextLeg.on, nextLeg.on + (stopOverrides[nextLeg.key] ?? 0))
-        );
-        to = getLegLoc(nextLeg, nextOn, "on");
+        to = getLegLoc(nextLeg, nextLeg.on, "on");
       }
 
       pushSeg(from, to);
@@ -765,7 +737,6 @@ const WalkLines = ({
     itinerary,
     start,
     end,
-    stopOverrides,
     snappedEndpoints,
     routeList,
     stopList,
@@ -934,13 +905,11 @@ const TRANSFER_MERGE_METERS = 120;
 
 interface TransferMarkersProps {
   transitLegs: SearchTransitLeg[];
-  stopOverrides: Record<string, number>;
   snappedEndpoints: Record<string, SnappedEndpoints>;
 }
 
 const TransferMarkers = ({
   transitLegs,
-  stopOverrides,
   snappedEndpoints,
 }: TransferMarkersProps) => {
   const {
@@ -977,12 +946,8 @@ const TransferMarkers = ({
     for (let i = 0; i < transitLegs.length - 1; i++) {
       const cur = transitLegs[i];
       const next = transitLegs[i + 1];
-      const nextOnSeq = Math.min(
-        next.off - 1,
-        Math.max(next.on, next.on + (stopOverrides[next.key] ?? 0))
-      );
       const offLoc = getLegLoc(cur, cur.off, "off");
-      const onLoc = getLegLoc(next, nextOnSeq, "on");
+      const onLoc = getLegLoc(next, next.on, "on");
       if (!offLoc || !onLoc) continue;
 
       const nextRoute = routeList[next.routeId];
@@ -1003,7 +968,7 @@ const TransferMarkers = ({
     }
 
     return items;
-  }, [transitLegs, stopOverrides, snappedEndpoints, routeList, stopList, t]);
+  }, [transitLegs, snappedEndpoints, routeList, stopList, t]);
 
   if (transfers.length === 0) return null;
   const pillBg = colorMode === "dark" ? "#1e1e1e" : "#ffffff";
@@ -1099,8 +1064,6 @@ interface SearchMapProps {
   itinerary: SearchItinerary | null;
   start: GeoLocation;
   end: GeoLocation | null;
-  stopOverrides: Record<string, number>;
-  onStopClick: (legKey: string, offset: number) => void;
   /** Height in px covered by the bottom sheet so camera centers in the visible area. */
   bottomInset?: number;
   pickMode?: boolean;
@@ -1140,8 +1103,6 @@ const SearchMap = ({
   itinerary,
   start,
   end,
-  stopOverrides,
-  onStopClick,
   bottomInset = 0,
   pickMode = false,
   onCenterChange,
@@ -1330,7 +1291,6 @@ const SearchMap = ({
           itinerary={itinerary}
           start={safeStart}
           end={end}
-          stopOverrides={stopOverrides}
           snappedEndpoints={snappedEndpoints}
           visible={mapRouteReady}
           onReadyChange={setWalkReady}
@@ -1340,11 +1300,9 @@ const SearchMap = ({
             key={`slot-${idx}`}
             lv={idx}
             leg={leg}
-            overrideOffset={stopOverrides[leg.key] ?? 0}
             isTransferBoard={idx > 0}
             isTransferAlight={idx < arr.length - 1}
             visible={mapRouteReady}
-            onStopClick={onStopClick}
             onEndpointsChange={handleEndpointsChange}
             onReadyChange={handleTransitReadyChange}
           />
@@ -1352,7 +1310,6 @@ const SearchMap = ({
         {mapRouteReady && (
           <TransferMarkers
             transitLegs={transitLegs}
-            stopOverrides={stopOverrides}
             snappedEndpoints={snappedEndpoints}
           />
         )}

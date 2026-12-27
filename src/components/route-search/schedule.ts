@@ -11,6 +11,7 @@ import {
   SearchItinerary,
   SearchTransitLeg,
   getRouteStopsForCompany,
+  isBeforeMinute,
 } from "./types";
 
 export interface ScheduleEtaSnapshot {
@@ -59,7 +60,6 @@ export const getRoutedWalkStats = (it: SearchItinerary): RoutedWalkStats => {
 export interface ComputeScheduleParams {
   itinerary: SearchItinerary;
   legOptions?: SearchTransitLeg[][];
-  stopOverrides: Record<string, number>;
   routeList: RouteList;
   stopList: Record<string, StopListEntry>;
   holidays: string[];
@@ -81,7 +81,6 @@ export interface ComputeScheduleParams {
 export const computeItinerarySchedule = ({
   itinerary,
   legOptions,
-  stopOverrides,
   routeList,
   stopList,
   holidays,
@@ -174,10 +173,7 @@ export const computeItinerarySchedule = ({
           if (c.co === "mtr") continue;
           const cRoute = routeList[c.routeId];
           if (!cRoute?.freq) continue;
-          const cSeq = Math.min(
-            c.off - 1,
-            Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
-          );
+          const cSeq = c.on;
           const cStops = getRouteStopsForCompany(cRoute.stops, c.co);
           const stopOffsetMin =
             cSeq === 0
@@ -288,7 +284,7 @@ export const computeItinerarySchedule = ({
           .filter((res): res is ScheduleEtaSnapshot => Boolean(res))
       : [];
     const allLiveMs = loaded.flatMap((res) => res.etaMsList);
-    const catchableMs = allLiveMs.filter((ms) => ms >= cursor);
+    const catchableMs = allLiveMs.filter((ms) => !isBeforeMinute(ms, cursor));
     const latestLiveMs = allLiveMs.length > 0 ? Math.max(...allLiveMs) : null;
     const alts = legOptions?.[currentLegIdx];
     const cands = alts && alts.length > 0 ? alts : [leg];
@@ -300,10 +296,7 @@ export const computeItinerarySchedule = ({
         if (c.co === "mtr") continue;
         const cRoute = routeList[c.routeId];
         if (!cRoute?.freq) continue;
-        const cSeq = Math.min(
-          c.off - 1,
-          Math.max(c.on, c.on + (stopOverrides[c.key] ?? 0))
-        );
+        const cSeq = c.on;
         const cStops = getRouteStopsForCompany(cRoute.stops, c.co);
         const stopOffsetMin =
           cSeq === 0
@@ -357,7 +350,7 @@ export const computeItinerarySchedule = ({
     }
     const boardMs =
       catchableMs.length > 0
-        ? Math.min(...catchableMs)
+        ? Math.max(cursor, Math.min(...catchableMs))
         : scheduledBoardMs !== null
           ? scheduledBoardMs
           : cursor;
