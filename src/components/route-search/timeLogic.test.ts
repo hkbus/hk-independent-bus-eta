@@ -6,11 +6,18 @@ import vm from "node:vm";
 import { isRouteAvaliable } from "../../timetable";
 import { computeItinerarySchedule } from "./schedule";
 import {
+  formatFare,
   fromHktParts,
+  groupItineraries,
   isMtrOffHours,
   isSameNightWindow,
   type SearchItinerary,
 } from "./types";
+import {
+  buildRouteAlignment,
+  buildRouteCandidatePaths,
+  snapStopSequenceToAlignment,
+} from "../../routeAlignment";
 
 /**
  * Extract the pure operating-window helpers directly from public/search-worker.js
@@ -541,5 +548,109 @@ describe("route-search time logic", () => {
     assert.equal(isSameNightWindow(target0615, now0510), false);
     const now0530 = fromHktParts(2026, 12, 27, 5, 30).getTime();
     assert.equal(isSameNightWindow(target0615, now0530), true);
+  });
+
+  it("rounds floating-point fare sums cleanly in formatFare", () => {
+    assert.equal(formatFare(5.3 + 4.6 + 0.1), "$10");
+    assert.equal(formatFare(9.99), "$10");
+    assert.equal(formatFare(10.04), "$10");
+    assert.equal(formatFare(10.06), "$10.1");
+    assert.equal(formatFare(12.5), "$12.5");
+  });
+
+  it("does not merge Airport Express (AEL) with regular MTR (TCL) in groupItineraries", () => {
+    const stopList = {
+      "MTR-HK": { location: { lat: 22.285, lng: 114.158 }, name: { zh: "香港", en: "Hong Kong" } },
+      "MTR-TSY": { location: { lat: 22.358, lng: 114.107 }, name: { zh: "青衣", en: "Tsing Yi" } },
+    } as unknown as Parameters<typeof groupItineraries>[1];
+    const makeRail = (id: string, route: string, fare: number): SearchItinerary => ({
+      id,
+      transfers: 0,
+      totalWalkMeters: 0,
+      estTotalMin: 15,
+      totalFare: fare,
+      legs: [
+        {
+          type: "transit",
+          key: `${route}-leg`,
+          routeId: `${route}+1+HK+TSY`,
+          co: "mtr",
+          route,
+          on: 0,
+          off: 1,
+          stopIds: ["MTR-HK", "MTR-TSY"],
+          stopCount: 1,
+          estRideMin: 15,
+          fare,
+        },
+      ],
+    });
+    const groups = groupItineraries(
+      [makeRail("ael-1", "AEL", 70), makeRail("tcl-1", "TCL", 15)],
+      stopList
+    );
+    assert.equal(groups.length, 2);
+  });
+
+  it("splices branch-first MultiLineString parts transitively in buildRouteCandidatePaths", () => {
+    // Part 0 is a branch attached mid-way to Part 1 (trunk); Part 2 attaches to Part 0's end
+    const geoJson = {
+      type: "FeatureCollection" as const,
+      features: [
+        {
+          type: "Feature" as const,
+          properties: {},
+          geometry: {
+            type: "MultiLineString" as const,
+            coordinates: [
+              // Branch A (mid-trunk to junction)
+              [
+                [114.105, 22.3],
+                [114.105, 22.305],
+              ],
+              // Trunk (west to east through 114.105)
+              [
+                [114.1, 22.3],
+                [114.105, 22.3],
+                [114.11, 22.3],
+              ],
+              // Sub-branch attached to Branch A's end
+              [
+                [114.105, 22.305],
+                [114.108, 22.308],
+              ],
+            ] as [number, number][][],
+          },
+        },
+      ],
+    };
+    const candidates = buildRouteCandidatePaths(geoJson);
+    const hasFullPath = candidates.some(
+      (p) =>
+        p.some((pt) => Math.abs(pt.lng - 114.1) < 1e-6) &&
+        p.some((pt) => Math.abs(pt.lng - 114.108) < 1e-6)
+    );
+    assert.equal(hasFullPath, true);
+  });
+
+  it("keeps stop distances monotonic after fallback clamped DP layer", () => {
+    const alignment = buildRouteAlignment([
+      { lat: 22.3, lng: 114.1 },
+      { lat: 22.3, lng: 114.11 }, // ~1030m east
+    ]);
+    // Stop 0 at ~500m, Stop 1 far off-route near ~100m (triggers fallback clamp),
+    // Stop 2 near ~400m (must NOT step backwards past Stop 0's clamped distance floor)
+    const snapped = snapStopSequenceToAlignment(
+      alignment,
+      [
+        { lat: 22.3, lng: 114.105 },
+        { lat: 22.31, lng: 114.101 },
+        { lat: 22.3, lng: 114.104 },
+      ],
+      { maxOffsetMetres: 100 }
+    );
+    assert.equal(snapped.length, 3);
+    assert.ok(snapped[1].distanceMetres >= snapped[0].distanceMetres - 1e-6);
+    assert.ok(snapped[2].distanceMetres >= snapped[1].distanceMetres - 1e-6);
   });
 });

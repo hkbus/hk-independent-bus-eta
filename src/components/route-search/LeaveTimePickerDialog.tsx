@@ -70,6 +70,7 @@ const WheelColumn = ({
   const wheelTargetRaw = useRef<number | null>(null);
   const wheelLastAt = useRef(0);
   const wheelFrac = useRef(0);
+  const recenterRaf = useRef<number | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startY: number;
@@ -123,7 +124,9 @@ const WheelColumn = ({
     targetRaw: number
   ) => {
     isProgrammatic.current = true;
-    const keepNoSnap = Boolean(dragRef.current || wheelActive.current);
+    const keepNoSnap = Boolean(
+      dragRef.current || wheelActive.current || wheelTargetRaw.current !== null
+    );
     if (!keepNoSnap) {
       el.style.scrollSnapType = "none";
     }
@@ -132,11 +135,16 @@ const WheelColumn = ({
     if (progTimer.current !== null) {
       window.clearTimeout(progTimer.current);
     }
-    window.requestAnimationFrame(() => {
+    if (recenterRaf.current !== null) {
+      window.cancelAnimationFrame(recenterRaf.current);
+    }
+    recenterRaf.current = window.requestAnimationFrame(() => {
+      recenterRaf.current = null;
       if (
         containerRef.current &&
         !dragRef.current &&
-        !wheelActive.current
+        !wheelActive.current &&
+        wheelTargetRaw.current === null
       ) {
         containerRef.current.style.scrollSnapType = "";
       }
@@ -179,6 +187,9 @@ const WheelColumn = ({
       if (wheelSnapTimer.current !== null) {
         window.clearTimeout(wheelSnapTimer.current);
       }
+      if (recenterRaf.current !== null) {
+        window.cancelAnimationFrame(recenterRaf.current);
+      }
     };
   }, []);
 
@@ -191,6 +202,7 @@ const WheelColumn = ({
       if (!el || dragRef.current || wheelActive.current || len === 0) return;
       const pendingTarget = wheelTargetRaw.current;
       wheelTargetRaw.current = null;
+      el.style.scrollSnapType = "";
       const finalRaw =
         pendingTarget !== null
           ? Math.max(0, Math.min(totalLen - 1, pendingTarget))
@@ -477,7 +489,8 @@ const WheelColumn = ({
             key={item.key}
             onClick={() => {
               if (suppressClick.current) return;
-              wheelTargetRaw.current = null;
+              wheelTargetRaw.current = item.rawIdx;
+              wheelLastAt.current = performance.now();
               wheelActive.current = false;
               wheelFrac.current = 0;
               if (wheelSnapTimer.current !== null) {
@@ -486,10 +499,16 @@ const WheelColumn = ({
               }
               expectedValue.current = item.value;
               onSelect(item.value);
-              containerRef.current?.scrollTo({
-                top: item.rawIdx * ITEM_HEIGHT,
-                behavior: "smooth",
-              });
+              const el = containerRef.current;
+              if (el) {
+                el.style.scrollSnapType = "none";
+                el.scrollTo({
+                  top: item.rawIdx * ITEM_HEIGHT,
+                  behavior: "smooth",
+                });
+              }
+              setCenteredIdx(item.rawIdx);
+              scheduleSettle(220);
             }}
             sx={{
               ...wheelItemSx,
@@ -539,13 +558,52 @@ const LeaveTimePickerDialog = ({
     const now = new Date();
     const fallbackDate = formatIsoDate(now);
     const fallbackTime = formatClockTime(now);
+    const [fbHour, fbMin] = fallbackTime.split(":");
     const isNow = value.mode === "now";
     const tStr = isNow ? fallbackTime : value.time || fallbackTime;
-    const [hh, mm] = tStr.split(":");
+    const [rawHh, rawMm] = tStr.split(":");
+    const nextHour = HOURS.includes(rawHh) ? rawHh : fbHour;
+    const nextMin = MINUTES.includes(rawMm) ? rawMm : fbMin;
+
+    let nextDate = fallbackDate;
+    if (!isNow && value.date) {
+      const nowHkt = toHktDate(now);
+      const todayMs = Date.UTC(
+        nowHkt.getUTCFullYear(),
+        nowHkt.getUTCMonth(),
+        nowHkt.getUTCDate()
+      );
+      const minMs = todayMs - 3 * 86400000;
+      const maxMs = todayMs + 14 * 86400000;
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.date);
+      if (match) {
+        const y = Number(match[1]);
+        const m = Number(match[2]);
+        const d = Number(match[3]);
+        const valMs = Date.UTC(y, m - 1, d);
+        const dt = new Date(valMs);
+        if (
+          dt.getUTCFullYear() === y &&
+          dt.getUTCMonth() === m - 1 &&
+          dt.getUTCDate() === d
+        ) {
+          if (valMs < minMs) {
+            const minD = new Date(minMs);
+            nextDate = `${minD.getUTCFullYear()}-${String(minD.getUTCMonth() + 1).padStart(2, "0")}-${String(minD.getUTCDate()).padStart(2, "0")}`;
+          } else if (valMs > maxMs) {
+            const maxD = new Date(maxMs);
+            nextDate = `${maxD.getUTCFullYear()}-${String(maxD.getUTCMonth() + 1).padStart(2, "0")}-${String(maxD.getUTCDate()).padStart(2, "0")}`;
+          } else {
+            nextDate = value.date;
+          }
+        }
+      }
+    }
+
     setTab(isNow ? "leave" : value.mode);
-    setDateStr(isNow ? fallbackDate : value.date || fallbackDate);
-    setHourStr(hh || fallbackTime.split(":")[0]);
-    setMinStr(mm || fallbackTime.split(":")[1]);
+    setDateStr(nextDate);
+    setHourStr(nextHour);
+    setMinStr(nextMin);
   }, [open, value]);
 
   const todayIso = open ? formatIsoDate(new Date()) : "";

@@ -159,6 +159,7 @@ const RouteSearch = () => {
       return;
     }
     const controller = new AbortController();
+    setMapPickResolved(null);
     setMapPickLoading(true);
     const timer = window.setTimeout(() => {
       reverseGeocode(mapPickCenter, language, { signal: controller.signal })
@@ -410,10 +411,11 @@ const RouteSearch = () => {
   );
   const [etaGateOpen, setEtaGateOpen] = useState(false);
   const [etaWaitTimedOut, setEtaWaitTimedOut] = useState(false);
+  const [searchNonce, setSearchNonce] = useState(0);
   const [visibleCount, setVisibleCount] = useState(20);
   useEffect(() => {
     setVisibleCount(20);
-  }, [sortBy, locations.start, locations.end]);
+  }, [sortBy, locations.start, locations.end, leaveTime, enabledModes, searchNonce]);
   const [effectiveDurations, setEffectiveDurations] = useState<
     Record<string, number>
   >({});
@@ -460,6 +462,11 @@ const RouteSearch = () => {
   const [detailSchedule, setDetailSchedule] = useState<ScheduleSummary | null>(
     null
   );
+  useEffect(() => {
+    if (status === "searching" || view !== "detail") {
+      setDetailSchedule(null);
+    }
+  }, [status, view]);
   const handleScheduleChange = useCallback((summary: ScheduleSummary) => {
     setDetailSchedule((prev) =>
       prev &&
@@ -670,6 +677,7 @@ const RouteSearch = () => {
     routeList,
     stopList,
     holidays,
+    searchNonce,
     ensureWorkerReady,
     setState,
     terminateWorker,
@@ -1187,10 +1195,11 @@ const RouteSearch = () => {
       return;
     }
     vibrate(vibrateDuration);
+    const resolved = mapPickLoading ? null : mapPickResolved;
     const label =
-      mapPickResolved?.title ||
+      resolved?.title ||
       `${mapPickCenter.lat.toFixed(5)}, ${mapPickCenter.lng.toFixed(5)}`;
-    const subtitle = mapPickResolved?.subtitle || undefined;
+    const subtitle = resolved?.subtitle || undefined;
     const picked: Address = {
       label,
       ...(subtitle ? { subtitle } : {}),
@@ -1208,6 +1217,7 @@ const RouteSearch = () => {
   }, [
     mapPickTarget,
     mapPickCenter,
+    mapPickLoading,
     mapPickResolved,
     vibrateDuration,
     handleStartChange,
@@ -1218,8 +1228,30 @@ const RouteSearch = () => {
   const handleReverseClick = useCallback(() => {
     vibrate(vibrateDuration);
     setState((prev) => {
-      if (!prev.locations.start && prev.locations.end?.isCurrentLocation) {
+      if (
+        (!prev.locations.start && !prev.locations.end) ||
+        (!prev.locations.start && prev.locations.end?.isCurrentLocation) ||
+        (prev.locations.start?.isCurrentLocation && !prev.locations.end)
+      ) {
         return prev;
+      }
+      if (prev.locations.start && !prev.locations.end) {
+        return {
+          ...prev,
+          locations: {
+            start: null,
+            end: prev.locations.start,
+          },
+          leaveTime:
+            prev.leaveTime.mode === "now"
+              ? getDefaultLeaveTime()
+              : prev.leaveTime,
+          status: "searching",
+          phase: "direct",
+          results: [],
+          selectedId: null,
+          view: "list",
+        };
       }
       const effectiveStart: Address = prev.locations.start ?? {
         label: t("你的位置"),
@@ -1262,6 +1294,7 @@ const RouteSearch = () => {
 
   const handleRefresh = useCallback(() => {
     vibrate(vibrateDuration);
+    setSearchNonce((n) => n + 1);
     setState((prev) => ({
       ...prev,
       leaveTime:
@@ -1276,6 +1309,8 @@ const RouteSearch = () => {
   const handleLeaveTimeChange = useCallback(
     (next: LeaveTime) => {
       vibrate(vibrateDuration);
+      setDetailSchedule(null);
+      setSearchNonce((n) => n + 1);
       setState((prev) => ({
         ...prev,
         leaveTime: next,

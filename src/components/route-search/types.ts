@@ -443,7 +443,8 @@ export const isRailCompany = (co: Company): boolean =>
 
 export const formatFare = (fare: number | null): string => {
   if (fare === null || !Number.isFinite(fare)) return "";
-  return `$${fare % 1 === 0 ? fare.toFixed(0) : fare.toFixed(1)}`;
+  const rounded = Math.round(fare * 10) / 10;
+  return `$${rounded % 1 === 0 ? rounded.toFixed(0) : rounded.toFixed(1)}`;
 };
 
 export interface ItineraryGroup {
@@ -491,7 +492,7 @@ const isStopMapLinked = (a: string, b: string, stopMap: StopMap): boolean => {
 };
 
 interface LegEndpointMeta {
-  mode: SearchModeFilter;
+  mode: SearchModeFilter | "ael";
   boardId: string;
   alightId: string;
   boardLoc: Location | null;
@@ -516,8 +517,9 @@ const getLegEndpoints = (
   const prevAlightLoc =
     stopList[stops[Math.max(leg.on, leg.off - 1)]]?.location ?? boardLoc;
 
+  const baseMode = getModeCategory(leg.co);
   return {
-    mode: getModeCategory(leg.co),
+    mode: leg.co === "mtr" && leg.route.toUpperCase() === "AEL" ? "ael" : baseMode,
     boardId,
     alightId,
     boardLoc,

@@ -178,7 +178,7 @@ const buildItinerary = (
       type: "transit",
       key: transitKey,
       routeId: spec.routeId,
-      route: route.route || spec.routeId.split("-")[0],
+      route: route.route || spec.routeId.split("+")[0],
       co,
       on: spec.on,
       off: spec.off,
@@ -270,11 +270,11 @@ const keepBestByKey = (items, keyFn, limit) => {
     .slice(0, limit);
 };
 
-// Base route key without serviceType noise? Keep exact routeId so fares/ETAs match
+// Keep exact routeId so different serviceType / branch variants are not collapsed
 const routeChainKey = (it) =>
   it.legs
     .filter((l) => l.type === "transit")
-    .map((l) => `${l.co}:${l.route}`)
+    .map((l) => l.routeId)
     .join(">");
 
 const getWeeklyTimestamp = (day, hhmm) =>
@@ -822,7 +822,7 @@ const runSearch = (db, params) => {
   for (let i = 0; i < startRouteIds.length; i++) {
     const r1Id = startRouteIds[i];
     if (directRouteSet.has(r1Id)) continue;
-    const { stops: s1 } = routeStopsCache[r1Id];
+    const { stops: s1, cumMin: cum1 } = routeStopsCache[r1Id];
     const s1Entry = startRouteMap[r1Id];
     const minStartIdx = s1Entry.options.reduce(
       (mn, o) => (o.idx < mn ? o.idx : mn),
@@ -852,26 +852,37 @@ const runSearch = (db, params) => {
             if (isSameLineSameDest(r1Id, r2Id)) continue;
             const pairKey = `${r1Id}>${r2Id}`;
             const endInfo = endRouteMap[r2Id];
-            // Pick best valid on1 strictly before off1
+            const cum2 = routeStopsCache[r2Id].cumMin;
+            // Pick best valid on1 strictly before off1 (walk + ride minutes)
             let bestOn1 = -1;
             let bestOn1Dist = Infinity;
+            let bestOn1Cost = Infinity;
             for (let k = 0; k < s1Entry.options.length; k++) {
               const o = s1Entry.options[k];
-              if (o.idx < off1 && o.dist < bestOn1Dist) {
-                bestOn1 = o.idx;
-                bestOn1Dist = o.dist;
+              if (o.idx < off1) {
+                const cost = o.dist / 75 + (cum1[off1] - cum1[o.idx]);
+                if (cost < bestOn1Cost) {
+                  bestOn1Cost = cost;
+                  bestOn1 = o.idx;
+                  bestOn1Dist = o.dist;
+                }
               }
             }
             if (bestOn1 === -1) continue;
 
-            // Pick best valid off2 strictly after on2
+            // Pick best valid off2 strictly after on2 (walk + ride minutes)
             let bestOff2 = -1;
             let bestOff2Dist = Infinity;
+            let bestOff2Cost = Infinity;
             for (let k = 0; k < endInfo.options.length; k++) {
               const o = endInfo.options[k];
-              if (o.idx > cand.idx && o.dist < bestOff2Dist) {
-                bestOff2 = o.idx;
-                bestOff2Dist = o.dist;
+              if (o.idx > cand.idx) {
+                const cost = o.dist / 75 + (cum2[o.idx] - cum2[cand.idx]);
+                if (cost < bestOff2Cost) {
+                  bestOff2Cost = cost;
+                  bestOff2 = o.idx;
+                  bestOff2Dist = o.dist;
+                }
               }
             }
             if (bestOff2 === -1) continue;
@@ -880,7 +891,8 @@ const runSearch = (db, params) => {
               bestOn1Dist +
               xferDist * 1.4 +
               bestOff2Dist +
-              (off1 - bestOn1 + bestOff2 - cand.idx) * 28;
+              (cum1[off1] - cum1[bestOn1] + cum2[bestOff2] - cum2[cand.idx]) *
+                250;
             const prev = bestXferPairs.get(pairKey);
             if (!prev || score < prev.score) {
               bestXferPairs.set(pairKey, {
@@ -1258,7 +1270,7 @@ const runSearch = (db, params) => {
                   normCost: pre.cost + xfer1Min - cum2i,
                 };
                 upsertPrefix(bestPrefixes, MAX_PREFIXES, cand);
-                if (pre.mode === "mtr" || pre.mode === "lightRail") {
+                if (pre.mode === "mtr" || pre.mode === "lr") {
                   upsertPrefix(bestRailPrefixes, MAX_RAIL_PREFIXES, cand);
                 }
               }
@@ -1566,12 +1578,7 @@ const runSearch = (db, params) => {
       const bestMixedRailChains = new Map();
       const recordChain = (fullLegs, endCost, isPure) => {
         if (hasRedundantRailLeg(fullLegs)) return;
-        const chainKey = fullLegs
-          .map(
-            (l) =>
-              `${routeStopsCache[l.routeId].co}:${routeList[l.routeId].route || l.routeId.split("+")[0]}`
-          )
-          .join(">");
+        const chainKey = fullLegs.map((l) => l.routeId).join(">");
         const targetMap = isPure ? bestPureRailChains : bestMixedRailChains;
         const prev = targetMap.get(chainKey);
         if (!prev || endCost < prev.cost) {

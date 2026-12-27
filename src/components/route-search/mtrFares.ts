@@ -232,7 +232,7 @@ export const getItineraryTotalFare = (
   }
 
   if (!flushMtrRun() || !flushLrRun()) return null;
-  return total;
+  return Math.round(total * 10) / 10;
 };
 
 /**

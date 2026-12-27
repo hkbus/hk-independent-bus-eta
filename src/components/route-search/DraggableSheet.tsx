@@ -166,6 +166,10 @@ const DraggableSheet = ({
     (e: React.PointerEvent<HTMLDivElement>) => {
       const st = dragState.current;
       if (!st || st.pointerId !== e.pointerId) return;
+      if (e.pointerType === "mouse" && (e.buttons & 1) === 0) {
+        dragState.current = null;
+        return;
+      }
       const dx = e.clientX - st.startX;
       const dy = e.clientY - st.startY;
       const prevMode = st.mode;

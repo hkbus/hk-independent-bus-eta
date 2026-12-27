@@ -252,7 +252,15 @@ const OriginDot = ({
 };
 
 const DestinationPin = ({ end }: { end: GeoLocation | null }) => {
-  if (!end) return null;
+  if (
+    !end ||
+    !Number.isFinite(end.lat) ||
+    !Number.isFinite(end.lng) ||
+    Math.abs(end.lat) > 90 ||
+    Math.abs(end.lng) > 180
+  ) {
+    return null;
+  }
   return (
     <>
       <Marker
@@ -322,18 +330,18 @@ const isBetterLeg = (cand: ScoredLegResult, best: ScoredLegResult): boolean => {
 };
 
 const alignLegOnPath = (
-  path: GeoLocation[],
+  alignedPath: GeoLocation[],
   validStops: Array<{ seq: number; loc: GeoLocation }>,
   onSeq: number,
   offSeq: number,
   maxStopOffsetMetres: number
 ): ScoredLegResult | null => {
-  if (path.length < 2 || validStops.length < 2) return null;
-  const alignedPath = rotateClosedLoopToStart(path, validStops[0].loc);
+  if (alignedPath.length < 2 || validStops.length < 2) return null;
   const alignment = buildRouteAlignment(alignedPath);
   const snapped = snapStopSequenceToAlignment(
     alignment,
-    validStops.map((s) => s.loc)
+    validStops.map((s) => s.loc),
+    { maxOffsetMetres: maxStopOffsetMetres }
   );
   if (snapped.length !== validStops.length) return null;
 
@@ -400,24 +408,33 @@ const snapLegToRoutePath = (
     if (loc) validStops.push({ seq, loc });
   }
   let best: ScoredLegResult | null = null;
+  const consider = (oriented: GeoLocation[]) => {
+    const raw = alignLegOnPath(
+      oriented,
+      validStops,
+      onSeq,
+      offSeq,
+      maxStopOffsetMetres
+    );
+    if (raw && (!best || isBetterLeg(raw, best))) best = raw;
+    if (validStops.length > 0) {
+      const rotated = rotateClosedLoopToStart(oriented, validStops[0].loc);
+      if (rotated !== oriented) {
+        const rot = alignLegOnPath(
+          rotated,
+          validStops,
+          onSeq,
+          offSeq,
+          maxStopOffsetMetres
+        );
+        if (rot && (!best || isBetterLeg(rot, best))) best = rot;
+      }
+    }
+  };
   for (const path of candidatePaths) {
     if (path.length < 2) continue;
-    const fwd = alignLegOnPath(
-      path,
-      validStops,
-      onSeq,
-      offSeq,
-      maxStopOffsetMetres
-    );
-    if (fwd && (!best || isBetterLeg(fwd, best))) best = fwd;
-    const rev = alignLegOnPath(
-      [...path].reverse(),
-      validStops,
-      onSeq,
-      offSeq,
-      maxStopOffsetMetres
-    );
-    if (rev && (!best || isBetterLeg(rev, best))) best = rev;
+    consider(path);
+    consider([...path].reverse());
   }
   return best;
 };
@@ -428,6 +445,7 @@ interface SnappedEndpoints {
 }
 
 interface TransitLegLayerProps {
+  itineraryId: string | null;
   leg: SearchTransitLeg;
   lv: number;
   isTransferAlight?: boolean;
@@ -441,6 +459,7 @@ interface TransitLegLayerProps {
 }
 
 const TransitLegLayer = ({
+  itineraryId,
   leg,
   lv,
   isTransferAlight = false,
@@ -482,7 +501,7 @@ const TransitLegLayer = ({
 
   useEffect(() => {
     onReadyChange(leg.key, routePath !== null && loadedRouteId === leg.routeId);
-  }, [leg.key, leg.routeId, routePath, loadedRouteId, onReadyChange]);
+  }, [itineraryId, leg.key, leg.routeId, routePath, loadedRouteId, onReadyChange]);
 
   const candidatePaths = useMemo(
     () => buildRouteCandidatePaths(routePath),
@@ -523,16 +542,17 @@ const TransitLegLayer = ({
       leg.key,
       snapped ? { on: snapped.onEndpoint, off: snapped.offEndpoint } : null
     );
-  }, [leg.key, snapped, onEndpointsChange]);
+  }, [itineraryId, leg.key, snapped, onEndpointsChange]);
 
   const lineFeature = useMemo<Feature<LineString>>(() => {
-    const coordinates =
+    const rawCoordinates =
       snapped?.coordinates ??
       allStops
         .slice(activeOnSeq, leg.off + 1)
         .map((sid) => stopList[sid]?.location)
         .filter((loc): loc is GeoLocation => Boolean(loc))
         .map((loc) => [loc.lng, loc.lat] as [number, number]);
+    const coordinates = rawCoordinates.length >= 2 ? rawCoordinates : [];
     return {
       type: "Feature",
       properties: {},
@@ -1136,11 +1156,18 @@ const SearchMap = ({
   const [routeRevealTimedOut, setRouteRevealTimedOut] = useState(false);
 
   const itineraryId = itinerary?.id ?? null;
-
-  useEffect(() => {
+  const [prevItineraryId, setPrevItineraryId] = useState<string | null>(
+    itineraryId
+  );
+  if (prevItineraryId !== itineraryId) {
+    setPrevItineraryId(itineraryId);
+    setSnappedEndpoints({});
     setTransitReadyByLeg({});
     setWalkReady(false);
     setRouteRevealTimedOut(false);
+  }
+
+  useEffect(() => {
     if (!itineraryId) return;
     const timer = window.setTimeout(
       () => setRouteRevealTimedOut(true),
@@ -1245,12 +1272,19 @@ const SearchMap = ({
 
   useEffect(() => {
     if (!isFollow || geoPermission !== "granted") return;
-    const g = checkPosition(geolocation.current);
-    setFlyState((prev) =>
-      prev && prev.loc.lat === g.lat && prev.loc.lng === g.lng
-        ? prev
-        : { loc: g, seq: (prev?.seq ?? 0) + 1 }
-    );
+    const syncPosition = () => {
+      const g = checkPosition(geolocation.current);
+      setFlyState((prev) =>
+        prev &&
+        Math.abs(prev.loc.lat - g.lat) < 0.00001 &&
+        Math.abs(prev.loc.lng - g.lng) < 0.00001
+          ? prev
+          : { loc: g, seq: (prev?.seq ?? 0) + 1 }
+      );
+    };
+    syncPosition();
+    const interval = window.setInterval(syncPosition, 2000);
+    return () => window.clearInterval(interval);
   }, [geolocation, geoPermission, isFollow]);
 
   return (
@@ -1288,6 +1322,7 @@ const SearchMap = ({
           onCenterChange={onCenterChange}
         />
         <WalkLines
+          key={itineraryId ?? "none"}
           itinerary={itinerary}
           start={safeStart}
           end={end}
@@ -1298,6 +1333,7 @@ const SearchMap = ({
         {activeTransitLegs.map((leg, idx, arr) => (
           <TransitLegLayer
             key={`slot-${idx}`}
+            itineraryId={itineraryId}
             lv={idx}
             leg={leg}
             isTransferBoard={idx > 0}

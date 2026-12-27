@@ -13,13 +13,18 @@ export interface GeoJsonType extends GeoJSON.GeoJsonObject {
 }
 
 export const useRoutePath = (routeId: string, stops: StopListEntry[]) => {
-  const [geoJson, setGeoJson] = useState<GeoJsonType | null>(null);
+  const [state, setState] = useState<{
+    routeId: string;
+    data: GeoJsonType | null;
+  }>({ routeId: "", data: null });
   const {
     db: { routeList },
   } = useContext(DbContext);
   const { gtfsId, bound, co, route, dest } = routeList[routeId];
 
   useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
     let waypointsFile = "";
     if (gtfsId) {
       waypointsFile = `${gtfsId}-${
@@ -32,41 +37,49 @@ export const useRoutePath = (routeId: string, stops: StopListEntry[]) => {
       waypointsFile = `${route}${dest.en.includes("Circular") ? "" : bound[co[0]] === "I" ? "_I" : "_O"}.json`;
     }
     const setFallbackGeoJson = () => {
-      setGeoJson({
-        features: [
-          {
-            type: "Feature",
-            geometry: {
-              type: "LineString",
-              coordinates: stops.reduce(
-                (acc, { location: { lat, lng } }) => {
-                  acc.push([lng, lat]);
-                  return acc;
-                },
-                [] as [number, number][]
-              ),
+      if (cancelled) return;
+      setState({
+        routeId,
+        data: {
+          features: [
+            {
+              type: "Feature",
+              geometry: {
+                type: "LineString",
+                coordinates: stops.reduce(
+                  (acc, { location: { lat, lng } }) => {
+                    acc.push([lng, lat]);
+                    return acc;
+                  },
+                  [] as [number, number][]
+                ),
+              },
             },
-          },
-        ],
-        type: "FeatureCollection",
+          ],
+          type: "FeatureCollection",
+        },
       });
     };
     if (waypointsFile === "") {
       setFallbackGeoJson();
     } else {
-      fetch(`https://hkbus.github.io/route-waypoints/${waypointsFile}`)
+      fetch(`https://hkbus.github.io/route-waypoints/${waypointsFile}`, {
+        signal: controller.signal,
+      })
         .then((r) => r.json())
         .then((json) => {
-          setGeoJson(json);
+          if (!cancelled) setState({ routeId, data: json });
         })
         .catch(() => {
-          setFallbackGeoJson();
+          if (!cancelled) setFallbackGeoJson();
         });
     }
     return () => {
-      setGeoJson(null);
+      cancelled = true;
+      controller.abort();
+      setState({ routeId: "", data: null });
     };
   }, [routeId, gtfsId, bound, co, stops, dest, route]);
 
-  return geoJson;
+  return state.routeId === routeId ? state.data : null;
 };

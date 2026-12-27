@@ -49,7 +49,9 @@ const isValidAddress = (item: unknown): item is Address => {
     typeof addr.location?.lat === "number" &&
     typeof addr.location?.lng === "number" &&
     Number.isFinite(addr.location.lat) &&
-    Number.isFinite(addr.location.lng)
+    Number.isFinite(addr.location.lng) &&
+    Math.abs(addr.location.lat) <= 90 &&
+    Math.abs(addr.location.lng) <= 180
   );
 };
 
@@ -63,13 +65,26 @@ const sanitizeAddress = (addr: Address): Address => ({
 const isValidLeaveTime = (item: unknown): item is LeaveTime => {
   if (!item || typeof item !== "object") return false;
   const lt = item as Partial<LeaveTime>;
+  if (
+    typeof lt.mode !== "string" ||
+    !VALID_LEAVE_MODES.has(lt.mode) ||
+    typeof lt.date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(lt.date) ||
+    typeof lt.time !== "string" ||
+    !/^\d{2}:\d{2}$/.test(lt.time)
+  ) {
+    return false;
+  }
+  const [y, m, d] = lt.date.split("-").map(Number);
+  const [hh, mm] = lt.time.split(":").map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31 || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(y, m - 1, d));
   return (
-    typeof lt.mode === "string" &&
-    VALID_LEAVE_MODES.has(lt.mode) &&
-    typeof lt.date === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(lt.date) &&
-    typeof lt.time === "string" &&
-    /^\d{2}:\d{2}$/.test(lt.time)
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
   );
 };
 
@@ -85,12 +100,19 @@ const loadSession = (): Partial<SearchContextState> => {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return {};
 
-    const start = isValidAddress(parsed.locations?.start)
+    let start = isValidAddress(parsed.locations?.start)
       ? sanitizeAddress(parsed.locations.start)
       : null;
     const end = isValidAddress(parsed.locations?.end)
       ? sanitizeAddress(parsed.locations.end)
       : null;
+
+    const isInvalidGpsPair = Boolean(
+      end?.isCurrentLocation && (!start || start.isCurrentLocation)
+    );
+    if (isInvalidGpsPair) {
+      start = null;
+    }
 
     const savedLeave: LeaveTime = isValidLeaveTime(parsed.leaveTime)
       ? parsed.leaveTime
@@ -102,11 +124,12 @@ const loadSession = (): Partial<SearchContextState> => {
         ? getDefaultLeaveTime()
         : savedLeave;
 
+    const canSearch = Boolean(end && !isInvalidGpsPair);
     return {
       locations: { start, end },
       leaveTime,
-      status: end ? "searching" : "idle",
-      phase: end ? "direct" : null,
+      status: canSearch ? "searching" : "idle",
+      phase: canSearch ? "direct" : null,
       results: [],
       selectedId: null,
       view: "list",
@@ -170,13 +193,9 @@ const savePreferences = (prefs: StoredSearchPreferences) => {
 export const getRecentAddressKey = (addr: Address): string =>
   addr.label.trim().toLowerCase();
 
-const isSameLocation = (a: Address, b: Address): boolean => {
-  if (getRecentAddressKey(a) === getRecentAddressKey(b)) return true;
-  return (
-    Math.abs(a.location.lat - b.location.lat) < 0.0001 &&
-    Math.abs(a.location.lng - b.location.lng) < 0.0001
-  );
-};
+const isSameLocation = (a: Address, b: Address): boolean =>
+  Math.abs(a.location.lat - b.location.lat) < 0.0001 &&
+  Math.abs(a.location.lng - b.location.lng) < 0.0001;
 
 const loadRecentLocations = (): Address[] => {
   try {

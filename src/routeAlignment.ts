@@ -276,11 +276,13 @@ export const buildRouteCandidatePaths = (
   }
   if (sequential) return [flattenRouteGeoJson(geoJson)];
 
-  // Branching MultiLineString: emit continuous individual parts plus junction splices
+  // Branching MultiLineString: emit individual parts plus transitive junction
+  // splices regardless of part order so branches attached to non-zero parts
+  // or whose trunk appears after a branch are still joined.
+  const MAX_SPLICES = 24;
   const candidates: GeoLocation[][] = [...parts];
-  const base = parts[0];
-  for (let i = 1; i < parts.length; i += 1) {
-    const branch = parts[i];
+  const spliceWith = (base: GeoLocation[], branch: GeoLocation[]) => {
+    if (candidates.length >= parts.length + MAX_SPLICES) return;
     const nearStart = nearestVertexIndex(base, branch[0]);
     const nearEnd = nearestVertexIndex(base, branch[branch.length - 1]);
     const startAttached = nearStart.distanceMetres <= maxJoinGapMetres;
@@ -304,9 +306,25 @@ export const buildRouteCandidatePaths = (
       candidates.push(
         dedupeAdjacent([...base.slice(0, joinIdx + 1), ...outward])
       );
-      candidates.push(
-        dedupeAdjacent([...[...outward].reverse(), ...base.slice(joinIdx)])
-      );
+      if (candidates.length < parts.length + MAX_SPLICES) {
+        candidates.push(
+          dedupeAdjacent([...[...outward].reverse(), ...base.slice(joinIdx)])
+        );
+      }
+    }
+  };
+
+  for (let i = 0; i < parts.length; i += 1) {
+    for (let j = 0; j < parts.length; j += 1) {
+      if (i === j) continue;
+      spliceWith(parts[i], parts[j]);
+    }
+  }
+  // One extra pass against already-spliced paths to bridge 3-part chains
+  const firstPassEnd = candidates.length;
+  for (let i = parts.length; i < firstPassEnd; i += 1) {
+    for (let j = 0; j < parts.length; j += 1) {
+      spliceWith(candidates[i], parts[j]);
     }
   }
 
@@ -654,34 +672,35 @@ export const snapStopSequenceToAlignment = (
   const cameFrom: number[][] = [];
 
   const fallbackLayers = new Set<number>();
+  const effectiveDist: number[][] = [];
   layers.forEach((layer, stopIndex) => {
     const costs = layer.map(({ offsetMetres }) => offsetMetres * offsetMetres);
+    const eff = layer.map(({ distanceMetres }) => distanceMetres);
     if (stopIndex === 0) {
       bestCost.push(costs);
       cameFrom.push(layer.map(() => -1));
+      effectiveDist.push(eff);
       return;
     }
 
     const previousCosts = bestCost[stopIndex - 1];
-    const previousLayer = layers[stopIndex - 1];
+    const previousDist = effectiveDist[stopIndex - 1];
     const predecessors = layer.map(() => -1);
-    let scanned = 0;
-    let runningBestCost = Infinity;
-    let runningBestIndex = -1;
 
     layer.forEach((approach, index) => {
-      while (
-        scanned < previousLayer.length &&
-        previousLayer[scanned].distanceMetres <= approach.distanceMetres
-      ) {
-        if (previousCosts[scanned] < runningBestCost) {
-          runningBestCost = previousCosts[scanned];
-          runningBestIndex = scanned;
+      let bestPrevCost = Infinity;
+      let bestPrevIdx = -1;
+      for (let prevIdx = 0; prevIdx < previousDist.length; prevIdx += 1) {
+        if (
+          previousDist[prevIdx] <= approach.distanceMetres &&
+          previousCosts[prevIdx] < bestPrevCost
+        ) {
+          bestPrevCost = previousCosts[prevIdx];
+          bestPrevIdx = prevIdx;
         }
-        scanned += 1;
       }
-      costs[index] += runningBestCost;
-      predecessors[index] = runningBestIndex;
+      costs[index] += bestPrevCost;
+      predecessors[index] = bestPrevIdx;
     });
 
     if (costs.every((cost) => !Number.isFinite(cost))) {
@@ -690,16 +709,19 @@ export const snapStopSequenceToAlignment = (
       previousCosts.forEach((cost, index) => {
         if (cost < previousCosts[fallback]) fallback = index;
       });
+      const floorDist = previousDist[fallback];
       layer.forEach((approach, index) => {
         costs[index] =
           previousCosts[fallback] +
           approach.offsetMetres * approach.offsetMetres;
+        eff[index] = Math.max(approach.distanceMetres, floorDist);
         predecessors[index] = fallback;
       });
     }
 
     bestCost.push(costs);
     cameFrom.push(predecessors);
+    effectiveDist.push(eff);
   });
 
   const snapped = new Array<AlignmentPosition>(stops.length);

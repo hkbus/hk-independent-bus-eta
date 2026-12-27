@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import debounce from "lodash.debounce";
 import Select, {
@@ -161,11 +161,7 @@ const AddressInput = ({
 
   const isStarredAddr = useCallback(
     (addr: Address) =>
-      starredPlaces.some(
-        (s) =>
-          getOptionKey(s) === getOptionKey(addr) ||
-          coordsClose(s.location, addr.location)
-      ),
+      starredPlaces.some((s) => coordsClose(s.location, addr.location)),
     [starredPlaces]
   );
 
@@ -241,6 +237,13 @@ const AddressInput = ({
         });
     }, 200)
   ).current;
+
+  useEffect(() => {
+    return () => {
+      fetchGeodata.cancel();
+      abortController.current?.abort();
+    };
+  }, [fetchGeodata]);
 
   const handleInputChange = useCallback(
     (next: string, meta: InputActionMeta) => {
@@ -398,34 +401,46 @@ const AddressInput = ({
     if (
       savedHome &&
       (t("住家").toLowerCase().includes(lower) ||
+        "home".includes(lower) ||
         savedHome.label.toLowerCase().includes(lower))
     ) {
+      const aliasHit =
+        t("住家").toLowerCase().includes(lower) || "home".includes(lower);
       candidates.push({
         ...savedHome,
         kind: "home",
         distanceMeters: distFromUser(savedHome.location),
-        score: scorePlaceMatch(
-          savedHome.label,
-          savedHome.subtitle ?? "",
-          trimmed,
-          35
+        score: Math.max(
+          aliasHit ? 180 : 0,
+          scorePlaceMatch(
+            savedHome.label,
+            savedHome.subtitle ?? "",
+            trimmed,
+            35
+          )
         ),
       });
     }
     if (
       savedWork &&
       (t("公司").toLowerCase().includes(lower) ||
+        "work".includes(lower) ||
         savedWork.label.toLowerCase().includes(lower))
     ) {
+      const aliasHit =
+        t("公司").toLowerCase().includes(lower) || "work".includes(lower);
       candidates.push({
         ...savedWork,
         kind: "work",
         distanceMeters: distFromUser(savedWork.location),
-        score: scorePlaceMatch(
-          savedWork.label,
-          savedWork.subtitle ?? "",
-          trimmed,
-          35
+        score: Math.max(
+          aliasHit ? 180 : 0,
+          scorePlaceMatch(
+            savedWork.label,
+            savedWork.subtitle ?? "",
+            trimmed,
+            35
+          )
         ),
       });
     }
