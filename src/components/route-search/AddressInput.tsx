@@ -22,10 +22,18 @@ import {
   StarBorder as StarBorderIcon,
   Work as WorkIcon,
 } from "@mui/icons-material";
-import { styled, useTheme } from "@mui/material/styles";
+import { alpha, styled, useTheme } from "@mui/material/styles";
 import type { Location, StopList } from "hk-bus-eta";
 import useLanguage from "../../hooks/useTranslation";
 import { formatDisplayName } from "./types";
+import {
+  getActiveChipBg,
+  getElevatedBg,
+  getHoverSurface,
+  getInputBorderColor,
+  getInputSurfaceBg,
+  getSubtleSurface,
+} from "./surfaceTheme";
 import {
   formatDistance,
   haversineDistanceMeters,
@@ -198,6 +206,8 @@ const AddressInput = ({
 
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
 
   const fetchGeodata = useRef(
     debounce((trimmed: string, lang: "zh" | "en") => {
@@ -585,8 +595,9 @@ const AddressInput = ({
       Option: (props: OptionProps<AddressOption, false>) => {
         const { data } = props;
         const dark = isDarkRef.current;
-        const mutedColor = dark ? "#a3a3a3" : "#5f6368";
-        const accentBlue = dark ? "#60a5fa" : "#1a73e8";
+        const activeTheme = themeRef.current;
+        const mutedColor = activeTheme.palette.text.secondary;
+        const accentColor = activeTheme.palette.primary.main;
         const query = inputQueryRef.current;
 
         const canRemoveRecent = Boolean(
@@ -613,12 +624,12 @@ const AddressInput = ({
                 <MyLocationIcon
                   sx={{
                     fontSize: 18,
-                    color: data.isDisabled ? mutedColor : accentBlue,
+                    color: data.isDisabled ? mutedColor : accentColor,
                   }}
                 />
               );
             case "pick-map":
-              return <MapPickIcon sx={{ fontSize: 19, color: accentBlue }} />;
+              return <MapPickIcon sx={{ fontSize: 19, color: accentColor }} />;
             case "home":
               return <HomeIcon sx={{ fontSize: 19, color: mutedColor }} />;
             case "work":
@@ -628,7 +639,7 @@ const AddressInput = ({
             case "recent":
               return <HistoryIcon sx={{ fontSize: 18, color: mutedColor }} />;
             case "mtr-stop":
-              return <SubwayIcon sx={{ fontSize: 18, color: "#1976d2" }} />;
+              return <SubwayIcon sx={{ fontSize: 18, color: accentColor }} />;
             case "bus-stop":
               return <BusIcon sx={{ fontSize: 18, color: mutedColor }} />;
             default:
@@ -664,12 +675,8 @@ const AddressInput = ({
                   flexShrink: 0,
                   backgroundColor:
                     data.kind === "current" || data.kind === "pick-map"
-                      ? dark
-                        ? "rgba(96,165,250,0.14)"
-                        : "rgba(26,115,232,0.1)"
-                      : dark
-                        ? "rgba(255,255,255,0.06)"
-                        : "rgba(0,0,0,0.05)",
+                      ? alpha(accentColor, dark ? 0.18 : 0.1)
+                      : getSubtleSurface(activeTheme),
                 }}
               >
                 {iconNode}
@@ -687,7 +694,7 @@ const AddressInput = ({
                     color:
                       (data.kind === "current" || data.kind === "pick-map") &&
                       !data.isDisabled
-                        ? accentBlue
+                        ? accentColor
                         : "inherit",
                   }}
                 >
@@ -847,29 +854,28 @@ const AddressInput = ({
 
   // Apply menu/option colors via react-select `styles` so they follow the theme
   // even when rendered inside the document.body portal (outside styled wrapper).
-  const selectStyles = useMemo<StylesConfig<AddressOption, false>>(
-    () => ({
+  const selectStyles = useMemo<StylesConfig<AddressOption, false>>(() => {
+    const inputBg = getInputSurfaceBg(theme);
+    const elevatedBg = getElevatedBg(theme);
+    const selectedBg = getActiveChipBg(theme);
+    const hoverBg = getHoverSurface(theme);
+    const textPrimary = isDark ? "#f5f5f5" : "#111111";
+    const textMuted = theme.palette.text.secondary;
+    const borderMuted = theme.palette.divider;
+    const primary = theme.palette.primary.main;
+
+    return {
       control: (base, state) => ({
         ...base,
         minHeight: "36px",
         borderRadius: "8px",
-        backgroundColor: isDark ? "#171717" : "#ffffff",
-        borderColor: state.isFocused
-          ? isDark
-            ? theme.palette.primary.main
-            : "#111111"
-          : isDark
-            ? "#2e2e2e"
-            : "rgba(0, 0, 0, 0.08)",
+        backgroundColor: inputBg,
+        borderColor: getInputBorderColor(theme, state.isFocused),
         boxShadow: "none",
         "&:hover": {
           borderColor: state.isFocused
-            ? isDark
-              ? theme.palette.primary.main
-              : "#111111"
-            : isDark
-              ? "#525252"
-              : "rgba(0, 0, 0, 0.24)",
+            ? primary
+            : alpha(primary, isDark ? 0.45 : 0.35),
         },
       }),
       valueContainer: (base) => ({
@@ -879,41 +885,39 @@ const AddressInput = ({
       }),
       input: (base) => ({
         ...base,
-        color: isDark ? "#f5f5f5" : "#111111",
+        color: textPrimary,
         fontWeight: 500,
       }),
       singleValue: (base) => ({
         ...base,
-        color: isDark ? "#f5f5f5" : "#111111",
+        color: textPrimary,
         fontWeight: 500,
       }),
       placeholder: (base) => ({
         ...base,
-        color: isDark ? "#a3a3a3" : "#5f6368",
+        color: isDark ? "#c4c4c4" : "#5f6368",
         fontSize: "0.875rem",
       }),
       clearIndicator: (base) => ({
         ...base,
         padding: "4px 6px",
-        color: isDark ? "#a3a3a3" : "#5f6368",
+        color: isDark ? "#c4c4c4" : "#5f6368",
         "&:hover": {
-          color: isDark ? "#ffffff" : "#111111",
+          color: textPrimary,
         },
       }),
       loadingIndicator: (base) => ({
         ...base,
-        color: isDark ? theme.palette.primary.main : "#5f6368",
+        color: primary,
       }),
       indicatorSeparator: () => ({ display: "none" }),
       dropdownIndicator: () => ({ display: "none" }),
       menuPortal: (base) => ({ ...base, zIndex: 1500 }),
       menu: (base) => ({
         ...base,
-        backgroundColor: isDark ? "#1a1a1a" : "#ffffff",
-        color: isDark ? "#f5f5f5" : "#111111",
-        border: isDark
-          ? "1px solid rgba(255,255,255,0.14)"
-          : "1px solid rgba(0,0,0,0.08)",
+        backgroundColor: elevatedBg,
+        color: theme.palette.text.primary,
+        border: `1px solid ${borderMuted}`,
         borderRadius: "10px",
         overflow: "hidden",
         boxShadow: isDark
@@ -924,59 +928,38 @@ const AddressInput = ({
         ...base,
         padding: 0,
         maxHeight: "340px",
-        backgroundColor: isDark ? "#1a1a1a" : "#ffffff",
+        backgroundColor: elevatedBg,
       }),
       option: (base, state) => ({
         ...base,
         fontSize: "0.875rem",
         padding: "9px 12px",
         cursor: state.isDisabled ? "not-allowed" : "pointer",
-        borderBottom: isDark ? "1px solid #262626" : "1px solid #eeeeee",
+        borderBottom: `1px solid ${borderMuted}`,
         backgroundColor: state.isDisabled
-          ? isDark
-            ? "#1a1a1a"
-            : "#fafafa"
+          ? elevatedBg
           : state.isSelected
-            ? isDark
-              ? "#2e2a00"
-              : "#e8f0fe"
+            ? selectedBg
             : state.isFocused
-              ? isDark
-                ? "#262626"
-                : "#f5f5f5"
-              : isDark
-                ? "#1a1a1a"
-                : "#ffffff",
-        color: state.isSelected
-          ? isDark
-            ? theme.palette.primary.main
-            : "#1967d2"
-          : isDark
-            ? "#f5f5f5"
-            : "#111111",
+              ? hoverBg
+              : elevatedBg,
+        color: state.isSelected ? primary : theme.palette.text.primary,
         ":active": {
-          backgroundColor: state.isDisabled
-            ? isDark
-              ? "#1a1a1a"
-              : "#fafafa"
-            : isDark
-              ? "#333333"
-              : "#e8f0fe",
+          backgroundColor: state.isDisabled ? elevatedBg : selectedBg,
         },
       }),
       noOptionsMessage: (base) => ({
         ...base,
-        color: isDark ? "#a3a3a3" : "#5f6368",
+        color: textMuted,
         fontSize: "0.875rem",
       }),
       loadingMessage: (base) => ({
         ...base,
-        color: isDark ? "#a3a3a3" : "#5f6368",
+        color: textMuted,
         fontSize: "0.875rem",
       }),
-    }),
-    [isDark, theme.palette.primary.main]
-  );
+    };
+  }, [isDark, theme]);
 
   const selectedOption = useMemo<AddressOption | null>(() => {
     if (!value) return null;

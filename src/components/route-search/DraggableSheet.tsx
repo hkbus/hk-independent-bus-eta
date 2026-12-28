@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Box, SxProps, Theme } from "@mui/material";
+import { getHandleColor, getSheetBg } from "./surfaceTheme";
 
 export type SheetSnap = "minimized" | "default" | "expanded";
 
@@ -405,7 +406,7 @@ const sheetSx: SxProps<Theme> = {
   borderTopLeftRadius: "16px",
   borderTopRightRadius: "16px",
   overflow: "hidden",
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#141414" : "#ffffff"),
+  backgroundColor: getSheetBg,
   boxShadow: "0 -3px 16px rgba(0,0,0,0.16)",
   maxHeight: "96%",
 };
@@ -430,7 +431,7 @@ const handleBarSx: SxProps<Theme> = {
   width: 44,
   height: 4,
   borderRadius: "999px",
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#666" : "#c7ccd1"),
+  backgroundColor: getHandleColor,
 };
 
 const contentSx: SxProps<Theme> = {

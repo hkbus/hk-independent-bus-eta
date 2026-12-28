@@ -16,7 +16,7 @@ import {
   Theme,
   Typography,
 } from "@mui/material";
-import { grey } from "@mui/material/colors";
+import { getSheetBg } from "./surfaceTheme";
 import {
   Accessible as AccessibleIcon,
   DirectionsWalk as WalkIcon,
@@ -1641,7 +1641,7 @@ const headerSx: SxProps<Theme> = {
   pb: 1.5,
   borderBottomWidth: "1px",
   borderBottomStyle: "solid",
-  borderBottomColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
+  borderBottomColor: (t) => t.palette.divider,
   display: "flex",
   flexDirection: "column",
   gap: 1,
@@ -1740,7 +1740,7 @@ const transitDotSx = (color: string): SxProps<Theme> => ({
   flexShrink: 0,
   position: "relative",
   zIndex: 1,
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#141414" : "#ffffff"),
+  backgroundColor: getSheetBg,
   border: `3px solid ${color}`,
 });
 
@@ -1839,7 +1839,7 @@ const compareFooterSx: SxProps<Theme> = {
   pt: 1.5,
   borderTopWidth: "1px",
   borderTopStyle: "solid",
-  borderTopColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
+  borderTopColor: (t) => t.palette.divider,
   display: "flex",
   alignItems: "center",
   justifyContent: "space-between",
