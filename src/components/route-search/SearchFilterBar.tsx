@@ -26,6 +26,14 @@ import {
 import useLanguage from "../../hooks/useTranslation";
 import LeaveTimePickerDialog from "./LeaveTimePickerDialog";
 import {
+  getActiveChipBg,
+  getActiveChipBorder,
+  getActiveChipHoverBg,
+  getChipBorder,
+  getElevatedBg,
+  getHoverSurface,
+} from "./surfaceTheme";
+import {
   LeaveTime,
   MODE_FILTER_ORDER,
   SearchModeFilter,
@@ -292,30 +300,14 @@ const pillSx = (active: boolean, hasLeadingIcon = false): SxProps<Theme> => ({
   whiteSpace: "nowrap",
   flexShrink: 0,
   fontVariantNumeric: "tabular-nums",
-  backgroundColor: (t) =>
-    active
-      ? t.palette.mode === "dark"
-        ? "#2e2a00"
-        : "#e8f0fe"
-      : t.palette.mode === "dark"
-        ? "#2a2a2a"
-        : "#f1f3f4",
-  color: (t) =>
-    active
-      ? t.palette.mode === "dark"
-        ? t.palette.primary.main
-        : "#1967d2"
-      : t.palette.text.primary,
-  transition: "background-color 120ms ease",
+  border: "1px solid",
+  borderColor: (t) => (active ? getActiveChipBorder(t) : getChipBorder(t)),
+  backgroundColor: (t) => (active ? getActiveChipBg(t) : "transparent"),
+  color: (t) => (active ? t.palette.primary.main : t.palette.text.primary),
+  transition: "background-color 120ms ease, border-color 120ms ease",
   "&:hover": {
     backgroundColor: (t) =>
-      active
-        ? t.palette.mode === "dark"
-          ? "#3b3500"
-          : "#dbeafe"
-        : t.palette.mode === "dark"
-          ? "#363636"
-          : "#e8eaed",
+      active ? getActiveChipHoverBg(t) : getHoverSurface(t),
   },
 });
 
@@ -333,19 +325,16 @@ const menuPaperSx: SxProps<Theme> = {
   minWidth: 196,
   borderRadius: "12px",
   mt: 0.5,
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#1f1f1f" : "#ffffff"),
+  backgroundColor: getElevatedBg,
+  backgroundImage: "none",
   color: "text.primary",
-  border: (t) =>
-    t.palette.mode === "dark"
-      ? "1px solid rgba(255,255,255,0.12)"
-      : "1px solid rgba(0,0,0,0.08)",
+  border: (t) => `1px solid ${t.palette.divider}`,
 };
 
 const controlSx: SxProps<Theme> = {
   p: 0,
   color: "text.secondary",
   "&.Mui-checked": {
-    color: (t) =>
-      t.palette.mode === "dark" ? t.palette.primary.main : "#1967d2",
+    color: (t) => t.palette.primary.main,
   },
 };

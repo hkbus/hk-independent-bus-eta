@@ -24,7 +24,13 @@ import {
   Theme,
   Typography,
 } from "@mui/material";
-import { grey } from "@mui/material/colors";
+import {
+  getElevatedBg,
+  getHoverSurface,
+  getPrimaryButtonColors,
+  getSheetBg,
+  getSubtleSurface,
+} from "../components/route-search/surfaceTheme";
 import {
   ArrowBack as ArrowBackIcon,
   Close as CloseIcon,
@@ -2014,12 +2020,9 @@ const RouteSearch = () => {
                   zIndex: 10,
                   borderRadius: "14px",
                   p: 1.75,
-                  backgroundColor: (theme) =>
-                    theme.palette.mode === "dark" ? "#1e1e1e" : "#ffffff",
-                  border: (theme) =>
-                    theme.palette.mode === "dark"
-                      ? "1px solid rgba(255,255,255,0.12)"
-                      : "1px solid rgba(0,0,0,0.08)",
+                  backgroundColor: getElevatedBg,
+                  backgroundImage: "none",
+                  border: (theme) => `1px solid ${theme.palette.divider}`,
                 }}
               >
                 <Typography
@@ -2101,10 +2104,7 @@ const RouteSearch = () => {
                       textTransform: "none",
                       borderRadius: "8px",
                       color: "text.primary",
-                      borderColor: (theme) =>
-                        theme.palette.mode === "dark"
-                          ? "rgba(255,255,255,0.2)"
-                          : "rgba(0,0,0,0.2)",
+                      borderColor: (theme) => theme.palette.divider,
                     }}
                   >
                     {t("取消")}
@@ -2114,13 +2114,16 @@ const RouteSearch = () => {
                     variant="contained"
                     disabled={!mapPickCenter}
                     onClick={handleConfirmMapPick}
-                    sx={{
-                      textTransform: "none",
-                      borderRadius: "8px",
-                      fontWeight: 700,
-                      backgroundColor: "#fedb00",
-                      color: "#111111",
-                      "&:hover": { backgroundColor: "#e5c600" },
+                    sx={(theme) => {
+                      const c = getPrimaryButtonColors(theme);
+                      return {
+                        textTransform: "none",
+                        borderRadius: "8px",
+                        fontWeight: 700,
+                        backgroundColor: c.bg,
+                        color: c.fg,
+                        "&:hover": { backgroundColor: c.hoverBg },
+                      };
                     }}
                   >
                     {t("確定")}
@@ -2152,8 +2155,7 @@ const RouteSearch = () => {
         PaperProps={{
           sx: {
             borderRadius: "14px",
-            backgroundColor: (theme) =>
-              theme.palette.mode === "dark" ? "#1e1e1e" : "#ffffff",
+            backgroundColor: getElevatedBg,
             backgroundImage: "none",
           },
         }}
@@ -2315,7 +2317,7 @@ const reverseBtnSx: SxProps<Theme> = {
 const filterWrapSx: SxProps<Theme> = {
   borderBottomWidth: "1px",
   borderBottomStyle: "solid",
-  borderBottomColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
+  borderBottomColor: (t) => t.palette.divider,
   flexShrink: 0,
 };
 
@@ -2325,8 +2327,11 @@ const relaxBtnSx: SxProps<Theme> = {
   borderRadius: "10px",
   fontSize: "0.8rem",
   fontWeight: 500,
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#2a2a2a" : "#f1f3f4"),
+  backgroundColor: getSubtleSurface,
   color: "text.primary",
+  "&:hover": {
+    backgroundColor: getHoverSurface,
+  },
 };
 
 const stageSx: SxProps<Theme> = {
@@ -2352,7 +2357,7 @@ const detailHeaderSx: SxProps<Theme> = {
   pb: 1.5,
   borderBottomWidth: "1px",
   borderBottomStyle: "solid",
-  borderBottomColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
+  borderBottomColor: (t) => t.palette.divider,
   display: "flex",
   flexDirection: "column",
   gap: 0.75,
@@ -2381,10 +2386,11 @@ const sheetCloseBtnSx: SxProps<Theme> = {
   width: 36,
   height: 36,
   flexShrink: 0,
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#2a2a2a" : "#f1f3f4"),
+  backgroundColor: getSubtleSurface,
   color: "text.primary",
+  border: (t) => `1px solid ${t.palette.divider}`,
   "&:hover": {
-    backgroundColor: (t) => (t.palette.mode === "dark" ? "#383838" : "#e8eaed"),
+    backgroundColor: getHoverSurface,
   },
 };
 
@@ -2394,7 +2400,7 @@ const energySheetSx: SxProps<Theme> = {
   display: "flex",
   flexDirection: "column",
   overflow: "hidden",
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#141414" : "#ffffff"),
+  backgroundColor: getSheetBg,
 };
 
 const scrollAreaSx: SxProps<Theme> = {
@@ -2411,7 +2417,7 @@ const progressHintSx: SxProps<Theme> = {
   color: "text.secondary",
   borderBottomWidth: "1px",
   borderBottomStyle: "solid",
-  borderBottomColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
+  borderBottomColor: (t) => t.palette.divider,
 };
 
 const offlineBannerSx: SxProps<Theme> = {

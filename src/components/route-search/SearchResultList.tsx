@@ -7,8 +7,13 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, ButtonBase, SxProps, Theme, Typography } from "@mui/material";
-import { grey } from "@mui/material/colors";
 import { WarningAmberRounded as WarningIcon } from "@mui/icons-material";
+import {
+  getHoverSurface,
+  getSelectedRowBg,
+  getSelectedRowStrip,
+  getSheetBg,
+} from "./surfaceTheme";
 import { useEtas } from "../../hooks/useEtas";
 import useLanguage from "../../hooks/useTranslation";
 import useOnline from "../../hooks/useOnline";
@@ -692,7 +697,10 @@ const SearchResultList = ({
                   );
                 });
               })()}
-              <Typography component="span" sx={mutedTextSx}>
+              <Typography
+                component="span"
+                sx={{ ...mutedTextSx, whiteSpace: "nowrap" }}
+              >
                 {" "}
                 · {transferLabel}
               </Typography>
@@ -703,7 +711,9 @@ const SearchResultList = ({
               sx={{
                 display: "inline-flex",
                 alignItems: "center",
-                gap: "3px",
+                flexWrap: "wrap",
+                columnGap: "3px",
+                rowGap: "1px",
                 verticalAlign: "middle",
               }}
             >
@@ -711,8 +721,10 @@ const SearchResultList = ({
               <Typography component="span" sx={noEtaWarnTextSx}>
                 {noEtaLabel}
               </Typography>
-              <Typography component="span" sx={mutedTextSx}>
-                {" "}
+              <Typography
+                component="span"
+                sx={{ ...mutedTextSx, whiteSpace: "nowrap", flexShrink: 0 }}
+              >
                 · {transferLabel}
               </Typography>
             </Box>
@@ -728,7 +740,9 @@ const SearchResultList = ({
                       )}`
                   )
                   .join(" · ")}{" "}
-                · {transferLabel}
+                <Box component="span" sx={{ whiteSpace: "nowrap" }}>
+                  · {transferLabel}
+                </Box>
               </Typography>
             </>
           ) : (
@@ -866,15 +880,11 @@ const rowSx = (selected: boolean, isActive: boolean): SxProps<Theme> => ({
   opacity: isActive ? 1 : 0.68,
   borderBottomWidth: "1px",
   borderBottomStyle: "solid",
-  borderBottomColor: (t) => (t.palette.mode === "dark" ? grey[900] : grey[200]),
-  backgroundColor: (t) => {
-    if (selected) {
-      return t.palette.mode === "dark" ? "#1b1b1b" : "#f8fafc";
-    }
-    return t.palette.mode === "dark" ? "#141414" : "#ffffff";
-  },
+  borderBottomColor: (t) => t.palette.divider,
+  backgroundColor: (t) => (selected ? getSelectedRowBg(t) : getSheetBg(t)),
+  boxShadow: (t) => (selected ? getSelectedRowStrip(t) : "none"),
   "&:hover": {
-    backgroundColor: (t) => (t.palette.mode === "dark" ? "#1f1f1f" : "#f5f5f5"),
+    backgroundColor: getHoverSurface,
   },
 });
 

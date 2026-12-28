@@ -24,6 +24,7 @@ import {
   getWalkCacheVersion,
   subscribeWalkCache,
 } from "./walkRouter";
+import { getSubtleSurface } from "./surfaceTheme";
 
 interface RouteBadgeChainProps {
   legs: SearchLeg[];
@@ -180,7 +181,7 @@ const moreBadgeSx: SxProps<Theme> = {
   fontWeight: 600,
   lineHeight: 1.2,
   color: "text.secondary",
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#2a2a2a" : "#f1f3f4"),
+  backgroundColor: getSubtleSurface,
   fontVariantNumeric: "tabular-nums",
 };
 
@@ -195,6 +196,6 @@ const walkBadgeSx: SxProps<Theme> = {
   fontWeight: 500,
   fontVariantNumeric: "tabular-nums",
   color: "text.secondary",
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#2a2a2a" : "#f1f3f4"),
+  backgroundColor: getSubtleSurface,
   lineHeight: 1.2,
 };

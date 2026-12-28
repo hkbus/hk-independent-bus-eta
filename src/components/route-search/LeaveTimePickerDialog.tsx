@@ -19,6 +19,7 @@ import {
   formatIsoDate,
   toHktDate,
 } from "./types";
+import { getEtaAccent, getSheetBg, getSubtleSurface } from "./surfaceTheme";
 
 interface LeaveTimePickerDialogProps {
   open: boolean;
@@ -764,7 +765,7 @@ const dialogPaperSx: SxProps<Theme> = {
   borderBottomLeftRadius: 0,
   borderBottomRightRadius: 0,
   overflow: "hidden",
-  backgroundColor: (t) => (t.palette.mode === "dark" ? "#141414" : "#ffffff"),
+  backgroundColor: getSheetBg,
   color: "text.primary",
   backgroundImage: "none",
 };
@@ -773,12 +774,10 @@ const tabsSx: SxProps<Theme> = {
   minHeight: 48,
   borderBottomWidth: "1px",
   borderBottomStyle: "solid",
-  borderBottomColor: (t) =>
-    t.palette.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)",
+  borderBottomColor: (t) => t.palette.divider,
   "& .MuiTabs-indicator": {
     height: 3,
-    backgroundColor: (t) =>
-      t.palette.mode === "dark" ? t.palette.primary.main : "#1b6bc5",
+    backgroundColor: getEtaAccent,
   },
 };
 
@@ -789,8 +788,7 @@ const tabSx: SxProps<Theme> = {
   fontWeight: 500,
   color: "text.secondary",
   "&.Mui-selected": {
-    color: (t) =>
-      t.palette.mode === "dark" ? t.palette.primary.main : "#1b6bc5",
+    color: getEtaAccent,
     fontWeight: 600,
   },
 };
@@ -813,8 +811,7 @@ const centerPillSx: SxProps<Theme> = {
   height: ITEM_HEIGHT + 4,
   transform: "translateY(-50%)",
   borderRadius: "999px",
-  backgroundColor: (t) =>
-    t.palette.mode === "dark" ? "rgba(255,255,255,0.09)" : "rgba(0,0,0,0.06)",
+  backgroundColor: getSubtleSurface,
   pointerEvents: "none",
 };
 
@@ -871,14 +868,12 @@ const footerSx: SxProps<Theme> = {
   height: 54,
   borderTopWidth: "1px",
   borderTopStyle: "solid",
-  borderTopColor: (t) =>
-    t.palette.mode === "dark" ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.1)",
+  borderTopColor: (t) => t.palette.divider,
 };
 
 const footerDividerSx: SxProps<Theme> = {
   height: "100%",
-  backgroundColor: (t) =>
-    t.palette.mode === "dark" ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.1)",
+  backgroundColor: (t) => t.palette.divider,
 };
 
 const cancelBtnSx: SxProps<Theme> = {
@@ -890,6 +885,5 @@ const cancelBtnSx: SxProps<Theme> = {
 const doneBtnSx: SxProps<Theme> = {
   fontSize: "0.95rem",
   fontWeight: 600,
-  color: (t) =>
-    t.palette.mode === "dark" ? t.palette.primary.main : "#1b6bc5",
+  color: getEtaAccent,
 };
