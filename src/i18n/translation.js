@@ -71,8 +71,6 @@ const resources = {
       經不同媒介分享給親友: "Share it!",
       "Telegram 交流區": "Telegram Group",
       歡迎意見及技術交流: "Comments & technology sharing are welcomed",
-      統計數據彙整: "Data Aggregation",
-      "整理從 Google 收集的數據": "Data collected from Google",
       車費: "Fare",
       假日車費: "Holiday fare",
       樂悠車費: "JoyYou fare",

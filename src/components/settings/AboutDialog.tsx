@@ -19,7 +19,6 @@ import {
   Gavel as GavelIcon,
   GitHub as GitHubIcon,
   Map as MapIcon,
-  SsidChart as SsidChartIcon,
 } from "@mui/icons-material";
 import { useTranslation } from "react-i18next";
 import AppContext from "../../context/AppContext";
@@ -64,24 +63,6 @@ const AboutDialog = ({ open, onClose }: AboutDialogProps) => {
           <ListItemText
             primary={t("Source code")}
             secondary={"GPL-3.0 License"}
-          />
-        </ListItemButton>
-        <ListItemButton
-          onClick={() => {
-            vibrate(vibrateDuration);
-            openUrl(
-              "https://datastudio.google.com/embed/reporting/de590428-525e-4865-9d37-a955204b807a/page/psfZC"
-            );
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar>
-              <SsidChartIcon />
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText
-            primary={t("統計數據彙整")}
-            secondary={t("整理從 Google 收集的數據")}
           />
         </ListItemButton>
         <ListItemButton
