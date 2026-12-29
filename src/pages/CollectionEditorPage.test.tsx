@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DbContext from "../context/DbContext";
 import { CollectionContextProvider } from "../CollectionContext";
@@ -100,6 +106,21 @@ describe("CollectionEditorPage", () => {
     expect(stored()).toHaveLength(0);
     await userEvent.click(screen.getByText("復原"));
     expect(stored()).toEqual([{ name: "A", list: ["1A-X/0"], schedules: [] }]);
+  });
+
+  it("drops the pending Undo when a later edit is made", async () => {
+    seed([
+      { name: "A", list: [], schedules: [] },
+      { name: "B", list: [], schedules: [] },
+    ]);
+    renderPage();
+    await userEvent.click(screen.getAllByLabelText("更多操作")[1]);
+    await userEvent.click(screen.getByText("刪除"));
+    await userEvent.click(within(screen.getByRole("dialog")).getByText("刪除"));
+    await userEvent.click(screen.getByLabelText("更多操作"));
+    await userEvent.click(screen.getByText("複製"));
+    expect(stored()).toHaveLength(2); // A and its copy
+    await waitFor(() => expect(screen.queryByText("復原")).toBeNull());
   });
 
   it("removes an item with Undo and moves it down with the menu alternative to drag", async () => {
