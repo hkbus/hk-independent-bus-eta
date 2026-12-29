@@ -1099,4 +1099,82 @@ describe("route-search time logic", () => {
     );
     assert.equal(groups.length, 2);
   });
+
+  it("drops non-nearest bus stops beyond 200m while keeping rail and valid fallback stops", () => {
+    const workerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "public/search-worker.js"),
+      "utf8"
+    );
+    const weightMatch = workerSrc.match(/const WALK_MIN_WEIGHT = [\d.]+;/);
+    const capMatch = workerSrc.match(
+      /const MAX_NON_NEAREST_BUS_STOP_DIST = \d+;/
+    );
+    const helperMatch = workerSrc.match(
+      /const filterValidBusStopOptions =[\s\S]*?\n\};\n/
+    );
+    assert.ok(weightMatch && capMatch && helperMatch, "worker helpers missing");
+
+    const ctx: Record<string, unknown> = {};
+    vm.createContext(ctx);
+    vm.runInContext(
+      `${weightMatch[0]}\n${capMatch[0]}\n${helperMatch[0]}\nthis.exports = { WALK_MIN_WEIGHT, MAX_NON_NEAREST_BUS_STOP_DIST, filterValidBusStopOptions };`,
+      ctx
+    );
+    const { WALK_MIN_WEIGHT, filterValidBusStopOptions } = ctx.exports as {
+      WALK_MIN_WEIGHT: number;
+      filterValidBusStopOptions: (
+        options: Array<{ idx: number; dist: number }>,
+        isRail: boolean,
+        isValid: (o: { idx: number; dist: number }) => boolean
+      ) => Array<{ idx: number; dist: number }>;
+    };
+
+    assert.ok(WALK_MIN_WEIGHT >= 1.5);
+
+    // 118-style loop: nearest stop at 130m, another at 180m (<=200m), far stop at 399m (>200m)
+    const busOpts = [
+      { idx: 5, dist: 130 },
+      { idx: 6, dist: 180 },
+      { idx: 9, dist: 399 },
+    ];
+    assert.deepEqual(
+      [...filterValidBusStopOptions(busOpts, false, (o) => o.idx < 25).map(
+        (o) => o.idx
+      )],
+      [5, 6]
+    );
+
+    // When even the nearest stop is >200m, keep only the nearest valid stop
+    const farBusOpts = [
+      { idx: 5, dist: 250 },
+      { idx: 9, dist: 380 },
+    ];
+    assert.deepEqual(
+      [...filterValidBusStopOptions(farBusOpts, false, (o) => o.idx < 25).map(
+        (o) => o.idx
+      )],
+      [5]
+    );
+
+    // If absolute nearest stop is invalid (idx >= off), pick nearest *valid* stop
+    const loopBusOpts = [
+      { idx: 26, dist: 40 },
+      { idx: 5, dist: 260 },
+      { idx: 9, dist: 410 },
+    ];
+    assert.deepEqual(
+      [...filterValidBusStopOptions(loopBusOpts, false, (o) => o.idx < 25).map(
+        (o) => o.idx
+      )],
+      [5]
+    );
+
+    // Rail routes keep all valid candidates regardless of 200m cap
+    assert.deepEqual(
+      [...filterValidBusStopOptions(busOpts, true, (o) => o.idx < 25).map(
+        (o) => o.idx
+      )],
+      [5, 6, 9]
+    );
+  });
 });

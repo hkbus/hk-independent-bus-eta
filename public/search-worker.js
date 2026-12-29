@@ -1,4 +1,32 @@
 const R = 6371e3; // metres
+// Straight-line walking penalty relative to 1 min of riding (accounts for ~1.3x
+// street detour plus riders preferring shorter walks over marginal ride savings).
+const WALK_MIN_WEIGHT = 1.75;
+// For non-rail routes (bus/minibus), ignore non-nearest boarding/alighting stops
+// beyond this distance so loops don't bypass the stop right outside the origin/dest.
+const MAX_NON_NEAREST_BUS_STOP_DIST = 200;
+
+const filterValidBusStopOptions = (options, isRail, isValid) => {
+  if (isRail || options.length <= 1) {
+    const out = [];
+    for (let i = 0; i < options.length; i++) {
+      if (isValid(options[i])) out.push(options[i]);
+    }
+    return out;
+  }
+  let minDist = Infinity;
+  const valid = [];
+  for (let i = 0; i < options.length; i++) {
+    const o = options[i];
+    if (!isValid(o)) continue;
+    valid.push(o);
+    if (o.dist < minDist) minDist = o.dist;
+  }
+  if (valid.length <= 1) return valid;
+  return valid.filter(
+    (o) => o.dist <= MAX_NON_NEAREST_BUS_STOP_DIST || o.dist === minDist
+  );
+};
 
 const getDistance = (a, b) => {
   const φ1 = (a.lat * Math.PI) / 180;
@@ -709,19 +737,44 @@ const runSearch = (db, params) => {
   for (const routeId of Object.keys(startRouteMap)) {
     const endInfo = endRouteMap[routeId];
     if (!endInfo) continue;
-    const { cumMin } = routeStopsCache[routeId];
+    const { co, cumMin } = routeStopsCache[routeId];
+    const isRail = isRailCo(co);
     const startOpts = startRouteMap[routeId].options;
     const endOpts = endInfo.options;
 
+    let maxEndIdx = -1;
+    for (let b = 0; b < endOpts.length; b++) {
+      if (endOpts[b].idx > maxEndIdx) maxEndIdx = endOpts[b].idx;
+    }
+    const validStartOpts = filterValidBusStopOptions(
+      startOpts,
+      isRail,
+      (s) => s.idx < maxEndIdx
+    );
+    if (validStartOpts.length === 0) continue;
+
+    let minStartIdx = Infinity;
+    for (let a = 0; a < validStartOpts.length; a++) {
+      if (validStartOpts[a].idx < minStartIdx) {
+        minStartIdx = validStartOpts[a].idx;
+      }
+    }
+    const validEndOpts = filterValidBusStopOptions(
+      endOpts,
+      isRail,
+      (t) => t.idx > minStartIdx
+    );
+
     let bestPair = null;
-    for (let a = 0; a < startOpts.length; a++) {
-      const s = startOpts[a];
-      for (let b = 0; b < endOpts.length; b++) {
-        const t = endOpts[b];
+    for (let a = 0; a < validStartOpts.length; a++) {
+      const s = validStartOpts[a];
+      for (let b = 0; b < validEndOpts.length; b++) {
+        const t = validEndOpts[b];
         if (s.idx >= t.idx) continue;
-        // Favor minimal walking + estimated ride minutes (matches Phases 2-4)
+        // Weight straight-line walking higher than ride minutes (matches Phases 2-4)
         const score =
-          s.dist / 75 + t.dist / 75 + (cumMin[t.idx] - cumMin[s.idx]);
+          ((s.dist + t.dist) / 75) * WALK_MIN_WEIGHT +
+          (cumMin[t.idx] - cumMin[s.idx]);
         if (!bestPair || score < bestPair.score) {
           bestPair = { on: s.idx, off: t.idx, score };
         }
@@ -855,36 +908,47 @@ const runSearch = (db, params) => {
             const pairKey = `${r1Id}>${r2Id}`;
             const endInfo = endRouteMap[r2Id];
             const cum2 = routeStopsCache[r2Id].cumMin;
-            // Pick best valid on1 strictly before off1 (walk + ride minutes)
+            const isRail1 = isRailCo(routeStopsCache[r1Id].co);
+            const validOn1 = filterValidBusStopOptions(
+              s1Entry.options,
+              isRail1,
+              (o) => o.idx < off1
+            );
+            // Pick best valid on1 strictly before off1 (weighted walk + ride minutes)
             let bestOn1 = -1;
             let bestOn1Dist = Infinity;
             let bestOn1Cost = Infinity;
-            for (let k = 0; k < s1Entry.options.length; k++) {
-              const o = s1Entry.options[k];
-              if (o.idx < off1) {
-                const cost = o.dist / 75 + (cum1[off1] - cum1[o.idx]);
-                if (cost < bestOn1Cost) {
-                  bestOn1Cost = cost;
-                  bestOn1 = o.idx;
-                  bestOn1Dist = o.dist;
-                }
+            for (let k = 0; k < validOn1.length; k++) {
+              const o = validOn1[k];
+              const cost =
+                (o.dist / 75) * WALK_MIN_WEIGHT + (cum1[off1] - cum1[o.idx]);
+              if (cost < bestOn1Cost) {
+                bestOn1Cost = cost;
+                bestOn1 = o.idx;
+                bestOn1Dist = o.dist;
               }
             }
             if (bestOn1 === -1) continue;
 
-            // Pick best valid off2 strictly after on2 (walk + ride minutes)
+            const isRail2 = isRailCo(routeStopsCache[r2Id].co);
+            const validOff2 = filterValidBusStopOptions(
+              endInfo.options,
+              isRail2,
+              (o) => o.idx > cand.idx
+            );
+            // Pick best valid off2 strictly after on2 (weighted walk + ride minutes)
             let bestOff2 = -1;
             let bestOff2Dist = Infinity;
             let bestOff2Cost = Infinity;
-            for (let k = 0; k < endInfo.options.length; k++) {
-              const o = endInfo.options[k];
-              if (o.idx > cand.idx) {
-                const cost = o.dist / 75 + (cum2[o.idx] - cum2[cand.idx]);
-                if (cost < bestOff2Cost) {
-                  bestOff2Cost = cost;
-                  bestOff2 = o.idx;
-                  bestOff2Dist = o.dist;
-                }
+            for (let k = 0; k < validOff2.length; k++) {
+              const o = validOff2[k];
+              const cost =
+                (o.dist / 75) * WALK_MIN_WEIGHT +
+                (cum2[o.idx] - cum2[cand.idx]);
+              if (cost < bestOff2Cost) {
+                bestOff2Cost = cost;
+                bestOff2 = o.idx;
+                bestOff2Dist = o.dist;
               }
             }
             if (bestOff2 === -1) continue;
@@ -900,9 +964,8 @@ const runSearch = (db, params) => {
                 ) * 75
               : xferDist * 1.4;
             const score =
-              bestOn1Dist +
+              (bestOn1Dist + bestOff2Dist) * WALK_MIN_WEIGHT +
               xferPenalty +
-              bestOff2Dist +
               (cum1[off1] - cum1[bestOn1] + cum2[bestOff2] - cum2[cand.idx]) *
                 75;
             const prev = bestXferPairs.get(pairKey);
@@ -1410,16 +1473,19 @@ const runSearch = (db, params) => {
         const sid = stops[off];
         const loc = stopList[sid]?.location;
         if (!loc) continue;
+        const validOpts = filterValidBusStopOptions(
+          opts,
+          false,
+          (o) => o.idx < off
+        );
         let bestOn = -1;
         let bestRideCost = Infinity;
-        for (let k = 0; k < opts.length; k++) {
-          const o = opts[k];
-          if (o.idx < off) {
-            const c = o.dist / 75 + (cumMin[off] - cumMin[o.idx]);
-            if (c < bestRideCost) {
-              bestOn = o.idx;
-              bestRideCost = c;
-            }
+        for (let k = 0; k < validOpts.length; k++) {
+          const o = validOpts[k];
+          const c = (o.dist / 75) * WALK_MIN_WEIGHT + (cumMin[off] - cumMin[o.idx]);
+          if (c < bestRideCost) {
+            bestOn = o.idx;
+            bestRideCost = c;
           }
         }
         if (bestOn === -1 || bestRideCost > maxAllowedRailMin) continue;
@@ -1460,16 +1526,19 @@ const runSearch = (db, params) => {
         const sid = stops[on];
         const loc = stopList[sid]?.location;
         if (!loc) continue;
+        const validOpts = filterValidBusStopOptions(
+          opts,
+          false,
+          (o) => o.idx > on
+        );
         let bestOff = -1;
         let bestRideCost = Infinity;
-        for (let k = 0; k < opts.length; k++) {
-          const o = opts[k];
-          if (o.idx > on) {
-            const c = o.dist / 75 + (cumMin[o.idx] - cumMin[on]);
-            if (c < bestRideCost) {
-              bestOff = o.idx;
-              bestRideCost = c;
-            }
+        for (let k = 0; k < validOpts.length; k++) {
+          const o = validOpts[k];
+          const c = (o.dist / 75) * WALK_MIN_WEIGHT + (cumMin[o.idx] - cumMin[on]);
+          if (c < bestRideCost) {
+            bestOff = o.idx;
+            bestRideCost = c;
           }
         }
         if (bestOff === -1 || bestRideCost > maxAllowedRailMin) continue;
@@ -1630,7 +1699,9 @@ const runSearch = (db, params) => {
             const o = opts[k];
             if (o.idx < off) {
               const c =
-                baseCost + o.dist / 75 + (cumMin[off] - cumMin[o.idx]);
+                baseCost +
+                (o.dist / 75) * WALK_MIN_WEIGHT +
+                (cumMin[off] - cumMin[o.idx]);
               if (c < bestCost) {
                 bestOn = o.idx;
                 bestCost = c;
