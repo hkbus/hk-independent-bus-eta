@@ -79,6 +79,51 @@ const WalkStep = ({
     </Box>
   );
 
+  if (isFirst && isLast) {
+    return (
+      <Box>
+        <Box sx={stepRowSx}>
+          <Typography component="span" sx={timeGutterSx}>
+            {times.isEstimated ? "~" : ""}
+            {times.start}
+          </Typography>
+          <Box sx={spineColSx}>
+            <Box sx={walkDotSx(true, isStartCurrentLocation)} />
+            <Box sx={{ ...dottedLineSx, minHeight: 36 }} />
+          </Box>
+          <Box sx={{ pb: 1.5, minWidth: 0 }}>
+            <Typography sx={stopTitleSx}>
+              {formatDisplayName(startLabel)}
+            </Typography>
+            {walkDetail}
+          </Box>
+        </Box>
+        <Box sx={stepRowSx}>
+          <Typography component="span" sx={timeGutterSx}>
+            {times.isEstimated ? "~" : ""}
+            {times.end}
+          </Typography>
+          <Box sx={spineColSx}>
+            <PlaceIcon
+              sx={{
+                fontSize: 18,
+                color: "#ea4335",
+                mt: "1px",
+                position: "relative",
+                zIndex: 1,
+              }}
+            />
+          </Box>
+          <Box sx={{ pb: 1, minWidth: 0 }}>
+            <Typography sx={stopTitleSx}>
+              {formatDisplayName(endLabel)}
+            </Typography>
+          </Box>
+        </Box>
+      </Box>
+    );
+  }
+
   if (isLast) {
     return (
       <Box>

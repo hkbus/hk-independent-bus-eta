@@ -696,6 +696,34 @@ const runSearch = (db, params) => {
   const startStops = getStopsWithinGrid(stopGrid, start, maxWalk);
   const endStops = getStopsWithinGrid(stopGrid, end, maxWalk);
 
+  const directWalkMeters = Math.round(getDistance(start, end));
+  if (directWalkMeters >= 20 && directWalkMeters <= 2500) {
+    const directWalkMin = estimateWalkMin(directWalkMeters);
+    emit({
+      type: "result",
+      phase: "direct",
+      value: [
+        {
+          id: "walk-direct",
+          estTotalMin: directWalkMin,
+          totalWalkMeters: directWalkMeters,
+          totalFare: 0,
+          transfers: 0,
+          legs: [
+            {
+              type: "walk",
+              from: start,
+              to: end,
+              distanceMeters: directWalkMeters,
+              estMin: directWalkMin,
+              labelKey: "origin",
+            },
+          ],
+        },
+      ],
+    });
+  }
+
   if (startStops.length === 0 || endStops.length === 0) {
     emit({ type: "done", count: 0 });
     return;

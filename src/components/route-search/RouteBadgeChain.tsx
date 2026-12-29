@@ -52,20 +52,28 @@ const RouteBadgeChain = ({ legs, legOptions }: RouteBadgeChainProps) => {
   // Re-read cached routed walking durations when walk routes resolve
   useSyncExternalStore(subscribeWalkCache, getWalkCacheVersion);
 
+  const isWalkOnly =
+    legs.length > 0 && legs.every((leg) => leg.type === "walk");
+
   useEffect(() => {
     legs.forEach((leg) => {
-      if (leg.type !== "walk" || leg.isMtrTransfer || leg.distanceMeters < 25) {
+      if (
+        leg.type !== "walk" ||
+        leg.isMtrTransfer ||
+        (!isWalkOnly && leg.distanceMeters < 25)
+      ) {
         return;
       }
       if (!getCachedWalkRoute(leg.from, leg.to)) {
         void fetchWalkRoute(leg.from, leg.to);
       }
     });
-  }, [legs]);
+  }, [legs, isWalkOnly]);
 
   // Show transit legs plus walk legs before first stop, at transfers, and after last stop
   const visible = legs.filter((leg) => {
     if (leg.type === "transit") return true;
+    if (isWalkOnly) return true;
     if (leg.isMtrTransfer) return leg.estMin >= 4;
     const routed = getCachedWalkRoute(leg.from, leg.to);
     return (routed ? routed.distanceMeters : leg.distanceMeters) >= 30;

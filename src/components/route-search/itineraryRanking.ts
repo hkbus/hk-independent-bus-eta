@@ -161,7 +161,9 @@ export const filterActiveItineraries = ({
       }
       cursorMs += (leg.estRideMin + 1) * 60000;
     }
-    return hasTransit;
+    return (
+      hasTransit || (it.legs.length > 0 && it.legs.every((l) => l.type === "walk"))
+    );
   };
 
   const matchesModes = (it: SearchItinerary): boolean =>

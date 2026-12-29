@@ -448,16 +448,33 @@ const SearchResultList = ({
     scheduleEtaResults,
   ]);
 
-  const stopArrivalMs =
+  const isWalkOnly = !firstLeg;
+  const walkOnlyMeters = useMemo(() => {
+    void walkCacheVersion;
+    if (!isWalkOnly) return 0;
+    const leg = itinerary.legs[0];
+    if (!leg || leg.type !== "walk") return itinerary.totalWalkMeters;
+    const routed = leg.isMtrTransfer
+      ? null
+      : getCachedWalkRoute(leg.from, leg.to);
+    return routed ? routed.distanceMeters : leg.distanceMeters;
+  }, [isWalkOnly, walkCacheVersion, itinerary.legs, itinerary.totalWalkMeters]);
+
+  const scheduledRefMs =
     (leaveTimeMode === "arrive" && isEffectiveNow
       ? Math.max(scheduleStartMs, nowMs)
       : scheduleStartMs) +
     initialWalkMin * 60000;
+  // In arrive-by mode, earlier buses >= now + walk are still catchable on time;
+  // never strike them out (or the row's own departure) against scheduleStartMs.
+  const stopArrivalMs =
+    (leaveTimeMode === "arrive" ? nowMs : scheduleStartMs) +
+    initialWalkMin * 60000;
 
-  // Reserve space for catchable ETAs (>= stopArrivalMs) so earlier uncatchable
-  // arrivals do not crowd out the earliest bus/train you can actually catch.
+  // Keep list rows focused on catchable ETAs (up to 2). Only fall back to at most
+  // 1 recently missed ETA (<= 10 min before arrival) when nothing is catchable.
   const topEtas = useMemo(() => {
-    if (!canFetchEta) return [];
+    if (!canFetchEta || isWalkOnly) return [];
     const merged: Array<{ etaMs: number; label: string; key: string }> = [];
     firstLegChecks.forEach((b) => {
       const res = etaResults[b.key];
@@ -467,19 +484,36 @@ const SearchResultList = ({
       });
     });
     merged.sort((a, b) => a.etaMs - b.etaMs);
-    const before = merged.filter((e) => isBeforeMinute(e.etaMs, stopArrivalMs));
     const catchable = merged.filter(
       (e) => !isBeforeMinute(e.etaMs, stopArrivalMs)
     );
-    if (catchable.length === 0) {
-      return before.slice(-2);
+    if (catchable.length > 0) {
+      if (leaveTimeMode === "arrive") {
+        // Prefer ETAs at or after the row's picked start time so the displayed
+        // departure is always visible and never crowded out by earlier buses.
+        const fromPicked = catchable.filter(
+          (e) => !isBeforeMinute(e.etaMs, scheduleStartMs)
+        );
+        if (fromPicked.length > 0) return fromPicked.slice(0, 2);
+      }
+      return catchable.slice(0, 2);
     }
-    const maxBefore = Math.max(0, 2 - Math.min(1, catchable.length));
-    return before
-      .slice(maxBefore === 0 ? before.length : -maxBefore)
-      .concat(catchable)
-      .slice(0, 2);
-  }, [canFetchEta, firstLegChecks, etaResults, stopArrivalMs]);
+    const RECENT_MISS_WINDOW_MS = 10 * 60 * 1000;
+    const recentMissed = merged.filter(
+      (e) =>
+        isBeforeMinute(e.etaMs, stopArrivalMs) &&
+        stopArrivalMs - e.etaMs <= RECENT_MISS_WINDOW_MS
+    );
+    return recentMissed.slice(-1);
+  }, [
+    canFetchEta,
+    isWalkOnly,
+    firstLegChecks,
+    etaResults,
+    stopArrivalMs,
+    leaveTimeMode,
+    scheduleStartMs,
+  ]);
 
   const topScheduled = useMemo(() => {
     if (!firstLeg || topEtas.length > 0) return [];
@@ -506,7 +540,7 @@ const SearchResultList = ({
         leaveTimeMode === "arrive"
           ? getScheduledDeparturesBefore(
               routeList[c.routeId]?.freq,
-              stopArrivalMs,
+              scheduledRefMs,
               holidays,
               serviceDayMap,
               2,
@@ -514,7 +548,7 @@ const SearchResultList = ({
             ).reverse()
           : getScheduledDepartures(
               routeList[c.routeId]?.freq,
-              stopArrivalMs,
+              scheduledRefMs,
               holidays,
               serviceDayMap,
               2,
@@ -531,30 +565,34 @@ const SearchResultList = ({
     routeList,
     stopList,
     leaveTimeMode,
-    stopArrivalMs,
+    scheduledRefMs,
     holidays,
     serviceDayMap,
   ]);
 
   const allEtasLoaded =
+    isWalkOnly ||
     !canFetchEta ||
     etaTimedOut ||
     (busChecks.length > 0 &&
       busChecks.every((b) => b.key in scheduleEtaResults));
   const isPastDeparture =
+    !isWalkOnly &&
     leaveTimeMode === "arrive" &&
     allEtasLoaded &&
     scheduleStartMs < nowMs - 60000;
 
   useEffect(() => {
-    const isMissed = Boolean(missedConnection) || isPastDeparture;
-    const isFirstLegMissed = missedConnection
-      ? missedConnection.legIdx === 0
-      : isPastDeparture;
+    const isMissed =
+      !isWalkOnly && (Boolean(missedConnection) || isPastDeparture);
+    const isFirstLegMissed =
+      !isWalkOnly &&
+      (missedConnection ? missedConnection.legIdx === 0 : isPastDeparture);
     onMissedConnectionChange?.(itinerary.id, isMissed, isFirstLegMissed);
   }, [
     onMissedConnectionChange,
     itinerary.id,
+    isWalkOnly,
     missedConnection,
     isPastDeparture,
   ]);
@@ -564,6 +602,11 @@ const SearchResultList = ({
   }, [onEffectiveDurationChange, itinerary.id, effectiveTotalMin]);
 
   const fromStopName = useMemo(() => {
+    if (isWalkOnly) {
+      return walkOnlyMeters >= 1000
+        ? `${(walkOnlyMeters / 1000).toFixed(1)} km`
+        : `${Math.round(walkOnlyMeters)}m`;
+    }
     if (!firstLeg) return "";
     const route = routeList[firstLeg.routeId];
     if (!route) return "";
@@ -572,7 +615,15 @@ const SearchResultList = ({
     return sid && stopList[sid]
       ? formatDisplayName(stopList[sid].name[language])
       : "";
-  }, [firstLeg, onSeq, routeList, stopList, language]);
+  }, [
+    isWalkOnly,
+    walkOnlyMeters,
+    firstLeg,
+    onSeq,
+    routeList,
+    stopList,
+    language,
+  ]);
 
   const timeSpan = useMemo(() => {
     if (!isActive) return t("非服務時間路線");
@@ -582,6 +633,7 @@ const SearchResultList = ({
   }, [isActive, isEstimatedSchedule, scheduleStartMs, scheduleEndMs, t]);
 
   const fareText = useMemo(() => {
+    if (isWalkOnly) return "";
     void mtrFaresVersion;
     const items = group && group.length > 0 ? group : [itinerary];
     const fares = items
@@ -593,10 +645,11 @@ const SearchResultList = ({
     return min === max
       ? formatFare(min)
       : `${formatFare(min)}–${formatFare(max)}`;
-  }, [group, itinerary, mtrFaresVersion]);
+  }, [isWalkOnly, group, itinerary, mtrFaresVersion]);
 
-  const transferLabel =
-    itinerary.transfers === 0
+  const transferLabel = isWalkOnly
+    ? t("步行")
+    : itinerary.transfers === 0
       ? t("直達")
       : language === "zh"
         ? `轉車${itinerary.transfers}次`
@@ -623,7 +676,7 @@ const SearchResultList = ({
             <Typography component="span" sx={mutedTextSx}>
               {t("未有班次資料")}
             </Typography>
-          ) : !isOnline ? (
+          ) : isWalkOnly || !isOnline ? (
             <Typography component="span" sx={mutedTextSx}>
               {transferLabel}
             </Typography>

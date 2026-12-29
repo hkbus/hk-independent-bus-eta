@@ -604,7 +604,19 @@ export const groupItineraries = (
     const transitLegs = it.legs.filter(
       (l): l is SearchTransitLeg => l.type === "transit"
     );
-    if (transitLegs.length === 0) continue;
+    if (transitLegs.length === 0) {
+      groups.push({
+        endpoints: [],
+        primaryLegs: [],
+        group: {
+          key: it.id,
+          primary: it,
+          items: [it],
+          legOptions: [],
+        },
+      });
+      continue;
+    }
     const endpoints = transitLegs.map((leg) =>
       getLegEndpoints(leg, routeList, stopList)
     );

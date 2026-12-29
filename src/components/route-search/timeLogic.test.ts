@@ -1277,4 +1277,35 @@ describe("route-search time logic", () => {
     );
     assert.ok(!phase2Slice.includes("if (directRouteSet.has("));
   });
+
+  it("preserves walk-only itineraries in groupItineraries and emits walk-direct in worker", () => {
+    const walkIt: SearchItinerary = {
+      id: "walk-direct",
+      transfers: 0,
+      totalWalkMeters: 420,
+      estTotalMin: 6,
+      totalFare: 0,
+      legs: [
+        {
+          type: "walk",
+          from: { lat: 22.32, lng: 114.16 },
+          to: { lat: 22.323, lng: 114.162 },
+          distanceMeters: 420,
+          estMin: 6,
+          labelKey: "origin",
+        },
+      ],
+    };
+    const groups = groupItineraries([walkIt], {}, {});
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].primary.id, "walk-direct");
+    assert.equal(groups[0].legOptions.length, 0);
+
+    const workerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "public/search-worker.js"),
+      "utf8"
+    );
+    assert.match(workerSrc, /id:\s*"walk-direct"/);
+    assert.match(workerSrc, /directWalkMeters >= 20 && directWalkMeters <= 2500/);
+  });
 });
