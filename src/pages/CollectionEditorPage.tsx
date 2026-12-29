@@ -627,6 +627,7 @@ const CollectionEditorPage = () => {
       />
 
       <Snackbar
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
         open={!!undo}
         autoHideDuration={6000}
         onClose={(_, reason) => reason !== "clickaway" && setUndo(null)}

@@ -132,7 +132,11 @@ const AddSearchDialog = ({
       maxWidth="sm"
       scroll="paper"
       PaperProps={{
-        sx: { m: { xs: 1, sm: 4 }, width: "100%", maxHeight: "90dvh" },
+        sx: {
+          m: { xs: 1, sm: 4 },
+          width: "100%",
+          height: "calc(100dvh - 100px)",
+        },
       }}
     >
       <DialogTitle sx={{ display: "flex", alignItems: "center", gap: 1 }}>
