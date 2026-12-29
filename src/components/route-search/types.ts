@@ -69,10 +69,16 @@ const getTransferPenalty = (
   return penalty;
 };
 
+const DIRECT_WALK_BONUS_CAP_MIN = 4;
+
 /**
  * Generalized cost (perceived minutes) modeled after Google Maps "Best"
  * transit ranking: balances total travel time against mode-aware transfer
  * hassle, extra walking effort, and fare differences. Lower is better.
+ *
+ * Direct walk-only itineraries get a capped reverse walk penalty (bonus) so
+ * short walks outrank taking transit just to save a minute or two, without
+ * letting long walks (e.g. 2.5 km) beat much faster transit routes.
  */
 export const getBestRouteScore = (
   totalMin: number,
@@ -81,8 +87,13 @@ export const getBestRouteScore = (
   fare: number | null,
   legs?: Array<{ type: string; co?: Company; distanceMeters?: number }>
 ): number => {
+  const isWalkOnly = Boolean(
+    legs && legs.length > 0 && legs.every((l) => l.type === "walk")
+  );
   const transferPenalty = getTransferPenalty(transfers, legs);
-  const walkPenalty = totalWalkMeters / 150;
+  const walkPenalty = isWalkOnly
+    ? -Math.min(DIRECT_WALK_BONUS_CAP_MIN, totalWalkMeters / 150)
+    : totalWalkMeters / 150;
   const farePenalty =
     fare !== null && Number.isFinite(fare) ? Math.min(fare, 80) * 0.15 : 0;
   return totalMin + transferPenalty + walkPenalty + farePenalty;

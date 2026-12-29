@@ -1398,4 +1398,35 @@ describe("route-search time logic", () => {
       [{ type: "done", count: 0, requestId: 2 }]
     );
   });
+
+  it("applies capped reverse walk penalty only to direct walk-only itineraries", () => {
+    const shortWalk = getBestRouteScore(8, 0, 600, 0, [
+      { type: "walk", distanceMeters: 600 },
+    ]);
+    assert.equal(shortWalk, 4); // 8 - min(4, 600/150)
+
+    const veryShortWalk = getBestRouteScore(4, 0, 300, 0, [
+      { type: "walk", distanceMeters: 300 },
+    ]);
+    assert.equal(veryShortWalk, 2); // 4 - min(4, 300/150)
+
+    const longWalk = getBestRouteScore(33, 0, 2500, 0, [
+      { type: "walk", distanceMeters: 2500 },
+    ]);
+    assert.equal(longWalk, 29); // capped at -4, not -2500/150
+
+    const shortBus = getBestRouteScore(8, 0, 150, 5, [
+      { type: "walk", distanceMeters: 150 },
+      { type: "transit", co: "kmb" },
+    ]);
+    // Transit keeps positive walk/150 penalty
+    assert.ok(Math.abs(shortBus - (8 + 1 + 0.75)) < 1e-9);
+    assert.ok(shortWalk < shortBus);
+
+    const fastBus = getBestRouteScore(20, 0, 300, 10, [
+      { type: "walk", distanceMeters: 300 },
+      { type: "transit", co: "kmb" },
+    ]);
+    assert.ok(fastBus < longWalk);
+  });
 });
