@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Box, SxProps, Theme } from "@mui/material";
+import SheetDragContext from "./SheetDragContext";
 import { getHandleColor, getSheetBg } from "./surfaceTheme";
 
 export type SheetSnap = "minimized" | "default" | "expanded";
@@ -11,15 +12,14 @@ interface DraggableSheetProps {
   defaultRatio?: number;
   /** Expanded fraction of container height (0..1). */
   expandedRatio?: number;
+  /** Height in px at the current snap. */
+  height: number;
   /** Controlled snap state. */
   snap: SheetSnap;
   onSnapChange: (snap: SheetSnap) => void;
   /** Optional label for the drag handle button. */
   handleAriaLabel?: string;
-  /** Fixed header rendered directly under the drag handle (stays visible when minimized). */
-  header?: React.ReactNode;
-  /** CSS touch-action for the header drag area. Use "pan-x" when the header itself scrolls horizontally. */
-  headerTouchAction?: "none" | "pan-x";
+  /** One or more SheetPage. */
   children: React.ReactNode;
 }
 
@@ -47,15 +47,13 @@ const DraggableSheet = ({
   minimizedPx,
   defaultRatio = 0.6,
   expandedRatio = 0.94,
+  height,
   snap,
   onSnapChange,
   handleAriaLabel = "Resize sheet",
-  header,
-  headerTouchAction = "none",
   children,
 }: DraggableSheetProps) => {
   const sheetRef = useRef<HTMLDivElement | null>(null);
-  const headerRef = useRef<HTMLDivElement | null>(null);
   const dragState = useRef<DragState | null>(null);
   const suppressClickRef = useRef(false);
   const [dragHeight, setDragHeight] = useState<number | null>(null);
@@ -266,40 +264,40 @@ const DraggableSheet = ({
 
   // Non-passive touchmove listener on the header lets a vertical drag immediately
   // call preventDefault() and override native horizontal scrolling on touch screens.
-  useEffect(() => {
-    const el = headerRef.current;
-    if (!el) return;
+  const bindHeaderTouch = useCallback(
+    (el: HTMLElement) => {
+      const onTouchMove = (e: TouchEvent) => {
+        if (e.touches.length !== 1) return;
+        const st = dragState.current;
+        if (!st || st.fromHandle) return;
+        const touch = e.touches[0];
+        const dx = touch.clientX - st.startX;
+        const dy = touch.clientY - st.startY;
+        const nextMode = classifyGesture(st, dx, dy);
+        if (nextMode === "vertical") {
+          if (e.cancelable) e.preventDefault();
+          applyVerticalHeight(st, dy);
+        }
+      };
 
-    const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      const st = dragState.current;
-      if (!st || st.fromHandle) return;
-      const touch = e.touches[0];
-      const dx = touch.clientX - st.startX;
-      const dy = touch.clientY - st.startY;
-      const nextMode = classifyGesture(st, dx, dy);
-      if (nextMode === "vertical") {
-        if (e.cancelable) e.preventDefault();
-        applyVerticalHeight(st, dy);
-      }
-    };
+      const onTouchEnd = (e: TouchEvent) => {
+        const st = dragState.current;
+        if (!st || st.fromHandle || st.mode !== "vertical") return;
+        const touch = e.changedTouches[0];
+        if (touch) finalizeGesture(touch.clientY, e.type === "touchcancel");
+      };
 
-    const onTouchEnd = (e: TouchEvent) => {
-      const st = dragState.current;
-      if (!st || st.fromHandle || st.mode !== "vertical") return;
-      const touch = e.changedTouches[0];
-      if (touch) finalizeGesture(touch.clientY, e.type === "touchcancel");
-    };
-
-    el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd);
-    el.addEventListener("touchcancel", onTouchEnd);
-    return () => {
-      el.removeEventListener("touchmove", onTouchMove);
-      el.removeEventListener("touchend", onTouchEnd);
-      el.removeEventListener("touchcancel", onTouchEnd);
-    };
-  }, [header, classifyGesture, applyVerticalHeight, finalizeGesture]);
+      el.addEventListener("touchmove", onTouchMove, { passive: false });
+      el.addEventListener("touchend", onTouchEnd);
+      el.addEventListener("touchcancel", onTouchEnd);
+      return () => {
+        el.removeEventListener("touchmove", onTouchMove);
+        el.removeEventListener("touchend", onTouchEnd);
+        el.removeEventListener("touchcancel", onTouchEnd);
+      };
+    },
+    [classifyGesture, applyVerticalHeight, finalizeGesture]
+  );
 
   const handleHeaderClickCapture = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
@@ -315,21 +313,36 @@ const DraggableSheet = ({
     []
   );
 
-  const computedHeight =
-    dragHeight !== null
-      ? `${dragHeight}px`
-      : snap === "minimized"
-        ? `${minimizedPx}px`
-        : snap === "expanded"
-          ? `${Math.round(expandedRatio * 100)}%`
-          : `${Math.round(defaultRatio * 100)}%`;
+  const drag = useMemo(
+    () => ({
+      bindHeaderTouch,
+      headerProps: {
+        onPointerDownCapture: (e: React.PointerEvent<HTMLDivElement>) =>
+          startDrag(e, false),
+        onPointerMove: handlePointerMove,
+        onPointerUp: finishDrag,
+        onPointerCancel: finishDrag,
+        onClickCapture: handleHeaderClickCapture,
+      },
+      isContentHidden: snap === "minimized" && dragHeight === null,
+    }),
+    [
+      bindHeaderTouch,
+      startDrag,
+      handlePointerMove,
+      finishDrag,
+      handleHeaderClickCapture,
+      snap,
+      dragHeight,
+    ]
+  );
 
   return (
     <Box
       ref={sheetRef}
       sx={{
         ...sheetSx,
-        height: computedHeight,
+        height: dragHeight ?? height,
         transition:
           dragHeight !== null
             ? "none"
@@ -356,39 +369,9 @@ const DraggableSheet = ({
         <Box sx={handleBarSx} />
       </Box>
 
-      {/* Entire pinned header supports pan-y drag, winning over horizontal scroll on conflict */}
-      {header && (
-        <Box
-          ref={headerRef}
-          onPointerDownCapture={(e) => startDrag(e, false)}
-          onPointerMove={handlePointerMove}
-          onPointerUp={finishDrag}
-          onPointerCancel={finishDrag}
-          onClickCapture={handleHeaderClickCapture}
-          sx={{
-            flexShrink: 0,
-            touchAction: headerTouchAction,
-            cursor: "grab",
-            userSelect: "none",
-            "&:active": {
-              cursor: "grabbing",
-            },
-          }}
-        >
-          {header}
-        </Box>
-      )}
-
-      {/* Keep content mounted but hidden when minimized so scroll/ETAs preserve */}
-      <Box
-        sx={{
-          ...contentSx,
-          visibility:
-            snap === "minimized" && dragHeight === null ? "hidden" : "visible",
-        }}
-      >
+      <SheetDragContext.Provider value={drag}>
         {children}
-      </Box>
+      </SheetDragContext.Provider>
     </Box>
   );
 };
@@ -429,15 +412,7 @@ const handleZoneSx: SxProps<Theme> = {
 
 const handleBarSx: SxProps<Theme> = {
   width: 44,
-  height: 4,
+  height: 2,
   borderRadius: "999px",
   backgroundColor: getHandleColor,
-};
-
-const contentSx: SxProps<Theme> = {
-  flex: 1,
-  minHeight: 0,
-  display: "flex",
-  flexDirection: "column",
-  overflow: "hidden",
 };

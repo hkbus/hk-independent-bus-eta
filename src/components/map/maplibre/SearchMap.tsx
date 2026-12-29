@@ -1093,6 +1093,10 @@ interface SearchMapProps {
   end: GeoLocation | null;
   /** Height in px covered by the bottom sheet so camera centers in the visible area. */
   bottomInset?: number;
+  /** Re-fits the map and stops following the user whenever it changes. */
+  view: "list" | "detail";
+  /** Index in itinerary.legs to fit instead of the whole route. */
+  focusedLegIdx: number | null;
   pickMode?: boolean;
   onCenterChange?: (loc: GeoLocation) => void;
 }
@@ -1131,6 +1135,8 @@ const SearchMap = ({
   start,
   end,
   bottomInset = 0,
+  view,
+  focusedLegIdx,
   pickMode = false,
   onCenterChange,
 }: SearchMapProps) => {
@@ -1182,6 +1188,13 @@ const SearchMap = ({
     setTransitReadyByLeg({});
     setWalkReady(false);
     setRouteRevealTimedOut(false);
+  }
+
+  const viewKey = `${view}|${focusedLegIdx ?? "all"}`;
+  const [prevViewKey, setPrevViewKey] = useState(viewKey);
+  if (prevViewKey !== viewKey) {
+    setPrevViewKey(viewKey);
+    setIsFollow(false);
   }
 
   useEffect(() => {
@@ -1262,8 +1275,15 @@ const SearchMap = ({
 
   const boundsPoints = useMemo<GeoLocation[]>(() => {
     if (!end) return [];
-    const pts: GeoLocation[] = [safeStart, end];
-    transitLegs.forEach((leg) => {
+    const focusedLeg =
+      focusedLegIdx !== null ? itinerary?.legs[focusedLegIdx] : undefined;
+    if (focusedLeg?.type === "walk") {
+      const { from, to } = focusedLeg;
+      const path = getCachedWalkRoute(from, to)?.coordinates ?? [];
+      return [from, to, ...path.map(([lng, lat]) => ({ lat, lng }))];
+    }
+    const pts: GeoLocation[] = focusedLeg ? [] : [safeStart, end];
+    (focusedLeg ? [focusedLeg] : transitLegs).forEach((leg) => {
       const route = routeList[leg.routeId];
       if (!route) return;
       const stops = getRouteStopsForCompany(route.stops, leg.co);
@@ -1273,11 +1293,19 @@ const SearchMap = ({
       }
     });
     return pts;
-  }, [safeStart, end, transitLegs, routeList, stopList]);
+  }, [
+    safeStart,
+    end,
+    itinerary,
+    focusedLegIdx,
+    transitLegs,
+    routeList,
+    stopList,
+  ]);
 
   const fitKey = `${safeStart.lat.toFixed(4)},${safeStart.lng.toFixed(4)}|${
     end ? `${end.lat.toFixed(4)},${end.lng.toFixed(4)}` : "none"
-  }|${itinerary?.id ?? "none"}`;
+  }|${itinerary?.id ?? "none"}|${viewKey}`;
 
   const onDragEnd = useCallback(() => {
     setIsFollow(false);
