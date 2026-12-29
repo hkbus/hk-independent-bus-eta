@@ -15,7 +15,7 @@
     "docker:build": "docker build . --pull --build-arg $(sed 's:#.*$::g' docker/.env | sed '/^\\s*$/d' | sed ':a;N;$!ba;s/\\n/ --build-arg /g')",
     "docker:build-noenv": "docker build . --pull --build-arg $(sed 's:#.*$::g' .env | sed '/^\\s*$/d' | sed ':a;N;$!ba;s/\\n/ --build-arg /g')",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --report-unused-disable-directives --max-warnings 0",
-    "test": "node -e \"const os=require('os'),path=require('path'),fs=require('fs'),cp=require('child_process');const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hkbus-test-'));const tests=fs.readdirSync('src',{recursive:true}).filter(f=>f.endsWith('.test.ts')).map(f=>path.join('src',f));require('esbuild').buildSync({entryPoints:tests,bundle:true,platform:'node',format:'cjs',outdir:dir,entryNames:'[name]',outExtension:{'.js':'.cjs'}});const outs=tests.map(f=>path.join(dir,path.basename(f,'.ts')+'.cjs'));try{cp.execFileSync(process.execPath,['--test',...outs],{stdio:'inherit'})}finally{fs.rmSync(dir,{recursive:true,force:true})}\"",
+    "test": "node -e \"const os=require('os'),path=require('path'),fs=require('fs'),cp=require('child_process');const dir=fs.mkdtempSync(path.join(os.tmpdir(),'hkbus-test-'));const tests=fs.readdirSync('src',{recursive:true}).filter(f=>f.endsWith('.test.ts')).map(f=>path.join('src',f));require('esbuild').buildSync({entryPoints:tests,bundle:true,platform:'node',format:'cjs',outdir:dir,entryNames:'[name]',outExtension:{'.js':'.cjs'}});const outs=tests.map(f=>path.join(dir,path.basename(f,'.ts')+'.cjs'));try{cp.execFileSync(process.execPath,['--test',...outs],{stdio:'inherit'})}finally{fs.rmSync(dir,{recursive:true,force:true})}\" && vitest run --environment jsdom .test.tsx",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -59,8 +59,9 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.2",
+    "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^5.17.0",
-    "@testing-library/react": "13.3.0",
+    "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.8",
     "@types/dom-to-image": "^2.6.7",
     "@types/i18next": "^13.0.0",
@@ -100,7 +101,8 @@
     "typescript": "^5.9.3",
     "vite": "^5.4.21",
     "vite-plugin-eslint": "^1.8.1",
-    "vite-plugin-pwa": "^0.19.8"
+    "vite-plugin-pwa": "^0.19.8",
+    "vitest": "^2.1.9"
   },
   "eslintConfig": {
     "extends": [
