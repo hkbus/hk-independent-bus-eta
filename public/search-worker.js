@@ -7,6 +7,10 @@ const WALK_MIN_WEIGHT = 1.75;
 // street walk), so loops don't bypass the stop right outside while equidistant
 // stops (>200 m from origin/dest) can still be compared fairly.
 const MAX_NON_NEAREST_BUS_STOP_DIST_DIFF = 100;
+// Minimum perceived minutes a 1-transfer route reusing a direct route must save
+// over that direct route (to allow genuine shortcuts like 259D -> 59M at BBI
+// without flooding results with redundant transfers).
+const DIRECT_BYPASS_MIN_SAVING = 3;
 
 const filterValidBusStopOptions = (options, isRail, isValid) => {
   if (isRail || options.length <= 1) {
@@ -735,6 +739,7 @@ const runSearch = (db, params) => {
   // 2) Phase 1: Direct routes (0 transfers)
   const directCandidates = [];
   const directRouteSet = new Set();
+  const directScoreByRoute = new Map();
 
   for (const routeId of Object.keys(startRouteMap)) {
     const endInfo = endRouteMap[routeId];
@@ -784,6 +789,7 @@ const runSearch = (db, params) => {
     }
     if (!bestPair) continue;
     directRouteSet.add(routeId);
+    directScoreByRoute.set(routeId, bestPair.score);
     directCandidates.push(
       buildItinerary(
         routeList,
@@ -814,7 +820,6 @@ const runSearch = (db, params) => {
   const endRouteIds = Object.keys(endRouteMap);
   for (let i = 0; i < endRouteIds.length; i++) {
     const r2Id = endRouteIds[i];
-    if (directRouteSet.has(r2Id)) continue;
     const { stops } = routeStopsCache[r2Id];
     const maxEndIdx = endRouteMap[r2Id].options.reduce(
       (mx, o) => (o.idx > mx ? o.idx : mx),
@@ -878,9 +883,9 @@ const runSearch = (db, params) => {
   const startRouteIds = Object.keys(startRouteMap);
   for (let i = 0; i < startRouteIds.length; i++) {
     const r1Id = startRouteIds[i];
-    if (directRouteSet.has(r1Id)) continue;
     const { stops: s1, cumMin: cum1 } = routeStopsCache[r1Id];
     const s1Entry = startRouteMap[r1Id];
+    const directScore1 = directScoreByRoute.get(r1Id);
     const minStartIdx = s1Entry.options.reduce(
       (mn, o) => (o.idx < mn ? o.idx : mn),
       Infinity
@@ -970,6 +975,17 @@ const runSearch = (db, params) => {
               xferPenalty +
               (cum1[off1] - cum1[bestOn1] + cum2[bestOff2] - cum2[cand.idx]) *
                 75;
+            const directScore2 = directScoreByRoute.get(r2Id);
+            const minDirectRef = Math.min(
+              directScore1 !== undefined ? directScore1 : Infinity,
+              directScore2 !== undefined ? directScore2 : Infinity
+            );
+            if (
+              minDirectRef !== Infinity &&
+              score / 75 + DIRECT_BYPASS_MIN_SAVING >= minDirectRef
+            ) {
+              continue;
+            }
             const prev = bestXferPairs.get(pairKey);
             if (!prev || score < prev.score) {
               bestXferPairs.set(pairKey, {

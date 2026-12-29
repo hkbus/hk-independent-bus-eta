@@ -8,6 +8,7 @@ import { computeItinerarySchedule, sortLegAlternativesByEta } from "./schedule";
 import {
   formatFare,
   fromHktParts,
+  getBestRouteScore,
   groupItineraries,
   isMtrOffHours,
   isSameNightWindow,
@@ -1191,5 +1192,83 @@ describe("route-search time logic", () => {
       ],
       [5, 6, 9]
     );
+  });
+
+  it("uses two-tier bus transfer penalty and walk/150 in getBestRouteScore", () => {
+    const direct = getBestRouteScore(82, 0, 1400, 18.8, [
+      { type: "transit", co: "kmb" },
+    ]);
+    // Same-stop / BBI interchange (<=50m walk between legs): +4
+    const bbiSameStop = getBestRouteScore(80, 1, 750, 18.8, [
+      { type: "transit", co: "kmb" },
+      { type: "walk", distanceMeters: 0 },
+      { type: "transit", co: "kmb" },
+    ]);
+    // No walk leg between bus legs also qualifies as same-stop: +4
+    const bbiNoWalkLeg = getBestRouteScore(80, 1, 750, 18.8, [
+      { type: "transit", co: "kmb" },
+      { type: "transit", co: "kmb" },
+    ]);
+    // Walked transfer (>50m): +6
+    const walkedXfer = getBestRouteScore(80, 1, 750, 18.8, [
+      { type: "transit", co: "kmb" },
+      { type: "walk", distanceMeters: 120 },
+      { type: "transit", co: "kmb" },
+    ]);
+    assert.equal(bbiSameStop, bbiNoWalkLeg);
+    assert.ok(Math.abs(walkedXfer - bbiSameStop - 2) < 1e-9);
+    // 258D/259D -> 59M at BBI beats 259D direct with 11-min walk
+    assert.ok(bbiSameStop < direct);
+
+    // Rail penalties unchanged
+    const base = getBestRouteScore(40, 0, 0, 0, [
+      { type: "transit", co: "mtr" },
+    ]);
+    assert.ok(
+      Math.abs(
+        getBestRouteScore(40, 1, 0, 0, [
+          { type: "transit", co: "mtr" },
+          { type: "transit", co: "mtr" },
+        ]) -
+          base -
+          2.5
+      ) < 1e-9
+    );
+    assert.ok(
+      Math.abs(
+        getBestRouteScore(40, 1, 0, 0, [
+          { type: "transit", co: "lightRail" },
+          { type: "transit", co: "lightRail" },
+        ]) -
+          base -
+          5
+      ) < 1e-9
+    );
+    assert.ok(
+      Math.abs(
+        getBestRouteScore(40, 1, 0, 0, [
+          { type: "transit", co: "mtr" },
+          { type: "transit", co: "lightRail" },
+        ]) -
+          base -
+          6
+      ) < 1e-9
+    );
+  });
+
+  it("allows Phase 2 transfers reusing direct routes when saving >= DIRECT_BYPASS_MIN_SAVING", () => {
+    const workerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "public/search-worker.js"),
+      "utf8"
+    );
+    assert.match(workerSrc, /const DIRECT_BYPASS_MIN_SAVING = 3;/);
+    assert.match(workerSrc, /directScoreByRoute\.set\(routeId, bestPair\.score\)/);
+    assert.match(workerSrc, /score \/ 75 \+ DIRECT_BYPASS_MIN_SAVING >= minDirectRef/);
+    // Phase 2 endGrid/startRouteIds no longer blanket-skip directRouteSet
+    const phase2Slice = workerSrc.slice(
+      workerSrc.indexOf("// 3) Phase 2:"),
+      workerSrc.indexOf("const transferCandidates = [];")
+    );
+    assert.ok(!phase2Slice.includes("if (directRouteSet.has("));
   });
 });

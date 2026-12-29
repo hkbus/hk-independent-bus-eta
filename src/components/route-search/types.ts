@@ -14,23 +14,36 @@ export interface LeaveTime {
 
 export const LONG_WAIT_WARN_MIN = 30;
 
+const SAME_STOP_TRANSFER_MAX_METERS = 50;
+
 /**
  * Mode-aware transfer penalty (perceived minutes). Paid-area MTR→MTR
  * interchanges are fast, frequent, climate-controlled, and single-fare,
  * so a 3-leg MTR route ranks well above a 3-leg bus route and can outrank
  * a slower or less convenient 2-leg bus route.
+ *
+ * Non-rail transfers use two tiers:
+ * - Same-stop / cross-platform interchange (<= 50 m walk, e.g. BBI): +4
+ * - Walked transfer (> 50 m): +6
  */
 const getTransferPenalty = (
   transfers: number,
-  legs?: Array<{ type: string; co?: Company }>
+  legs?: Array<{ type: string; co?: Company; distanceMeters?: number }>
 ): number => {
-  if (!legs || legs.length === 0) return transfers * 10;
-  const transit = legs.filter((l) => l.type === "transit" && l.co);
-  if (transit.length <= 1) return 0;
+  if (!legs || legs.length === 0) return transfers * 6;
+  const transitIndices: number[] = [];
+  for (let i = 0; i < legs.length; i++) {
+    if (legs[i].type === "transit" && legs[i].co) {
+      transitIndices.push(i);
+    }
+  }
+  if (transitIndices.length <= 1) return 0;
   let penalty = 0;
-  for (let i = 0; i < transit.length - 1; i++) {
-    const a = transit[i].co;
-    const b = transit[i + 1].co;
+  for (let i = 0; i < transitIndices.length - 1; i++) {
+    const idxA = transitIndices[i];
+    const idxB = transitIndices[i + 1];
+    const a = legs[idxA].co;
+    const b = legs[idxB].co;
     if (a === "mtr" && b === "mtr") {
       penalty += 2.5;
     } else if (
@@ -41,7 +54,16 @@ const getTransferPenalty = (
     } else if (a === "lightRail" && b === "lightRail") {
       penalty += 5;
     } else {
-      penalty += 10;
+      let xferWalkMeters = 0;
+      for (let k = idxA + 1; k < idxB; k++) {
+        if (
+          legs[k].type === "walk" &&
+          typeof legs[k].distanceMeters === "number"
+        ) {
+          xferWalkMeters += legs[k].distanceMeters!;
+        }
+      }
+      penalty += xferWalkMeters <= SAME_STOP_TRANSFER_MAX_METERS ? 4 : 6;
     }
   }
   return penalty;
@@ -57,10 +79,10 @@ export const getBestRouteScore = (
   transfers: number,
   totalWalkMeters: number,
   fare: number | null,
-  legs?: Array<{ type: string; co?: Company }>
+  legs?: Array<{ type: string; co?: Company; distanceMeters?: number }>
 ): number => {
   const transferPenalty = getTransferPenalty(transfers, legs);
-  const walkPenalty = totalWalkMeters / 200;
+  const walkPenalty = totalWalkMeters / 150;
   const farePenalty =
     fare !== null && Number.isFinite(fare) ? Math.min(fare, 80) * 0.15 : 0;
   return totalMin + transferPenalty + walkPenalty + farePenalty;
