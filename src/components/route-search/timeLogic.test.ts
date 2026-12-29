@@ -1262,8 +1262,14 @@ describe("route-search time logic", () => {
       "utf8"
     );
     assert.match(workerSrc, /const DIRECT_BYPASS_MIN_SAVING = 3;/);
-    assert.match(workerSrc, /directScoreByRoute\.set\(routeId, bestPair\.score\)/);
-    assert.match(workerSrc, /score \/ 75 \+ DIRECT_BYPASS_MIN_SAVING >= minDirectRef/);
+    assert.match(
+      workerSrc,
+      /directScoreByRoute\.set\(routeId, bestPair\.score\)/
+    );
+    assert.match(
+      workerSrc,
+      /score \/ 75 \+ DIRECT_BYPASS_MIN_SAVING >= minDirectRef/
+    );
     // Phase 2 endGrid/startRouteIds no longer blanket-skip directRouteSet
     const phase2Slice = workerSrc.slice(
       workerSrc.indexOf("// 3) Phase 2:"),
