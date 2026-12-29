@@ -142,7 +142,8 @@ const SearchFilterBar = ({
           aria-expanded={modesOpen}
         >
           <span>
-            {modesFiltered ? `${t("交通工具")} (${enabledCount})` : t("all")}
+            {t("交通工具")}
+            {modesFiltered ? ` (${enabledCount})` : ""}
           </span>
           <ArrowDropDownIcon sx={caretSx} />
         </ButtonBase>
