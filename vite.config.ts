@@ -10,14 +10,17 @@ const mobile = !!/android|ios/.exec(process.env.TAURI_ENV_PLATFORM);
 
 export default defineConfig(({mode}: ConfigEnv) => {
   const env = loadEnv(mode, process.cwd(), "");
+  // e.g. "/hkbus/" to serve the app from a sub-folder
+  const base = env.VITE_BASE_PATH || "/";
   return {
+    base,
     plugins: [
       react(), 
       eslint({
         
       }), 
       basicSsl(), 
-      VitePWA(getPwaOptions(env))
+      VitePWA(getPwaOptions(env, base))
     ],
     server: {
       https: !mobile,
@@ -32,11 +35,15 @@ export default defineConfig(({mode}: ConfigEnv) => {
   }
 });
 
-const getPwaOptions = (env: Record<string, string>): Partial<VitePWAOptions> => {
+const getPwaOptions = (env: Record<string, string>, base: string): Partial<VitePWAOptions> => {
   const mapUrlPatternFunc = `(({url}) => url.origin.includes("${env.VITE_OSM_PROVIDER_HOST}"))`;
+  // the function is copied into the service worker as text, so `base` must be inlined
+  const sameOriginPattern = (...paths: string[]) => new Function(
+    `return (({url}) => url.origin === self.location.origin && ${JSON.stringify(paths.map((path) => base + path))}.some((path) => url.pathname.startsWith(path)))`
+  )();
   return {
     mode: "production",
-    base: "/",
+    base,
     manifest: {
       short_name: "巴士預報",
       name: "巴士到站預報 App",
@@ -78,9 +85,7 @@ const getPwaOptions = (env: Record<string, string>): Partial<VitePWAOptions> => 
         // for lazy caching anything
         // reference to https://vite-pwa-org.netlify.app/workbox/generate-sw.html#cache-external-resources 
         {
-          urlPattern: ({url}) => (
-            url.origin === self.location.origin && url.pathname.startsWith("/assets")
-          ),
+          urlPattern: sameOriginPattern("assets"),
           handler: "CacheFirst",
           options: {
             cacheName: "app-runtime",
@@ -90,10 +95,7 @@ const getPwaOptions = (env: Record<string, string>): Partial<VitePWAOptions> => 
           }
         },
         {
-          urlPattern: ({ url }) =>
-            url.origin === self.location.origin &&
-            (url.pathname.startsWith("/zh/route/") ||
-              url.pathname.startsWith("/en/route/")),
+          urlPattern: sameOriginPattern("zh/route/", "en/route/"),
           handler: "StaleWhileRevalidate",
           options: {
             cacheName: "app-runtime-public",
@@ -107,9 +109,7 @@ const getPwaOptions = (env: Record<string, string>): Partial<VitePWAOptions> => 
           }
         },
         {
-          urlPattern: ({ url }) =>
-            url.origin === self.location.origin &&
-            (url.pathname.startsWith("/fonts/") || url.pathname.startsWith("/img/")),
+          urlPattern: sameOriginPattern("fonts/", "img/"),
           handler: "CacheFirst",
           options: {
             cacheName: "font-and-asset",

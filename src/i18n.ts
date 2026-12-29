@@ -12,7 +12,11 @@ const getSavedLang = (): "zh" | "en" | undefined => {
 
 const DEFAULT_LANG =
   getSavedLang() ??
-  (window.location.pathname.slice(1, 3) === "en" ? "en" : "zh");
+  (window.location.pathname
+    .slice(import.meta.env.BASE_URL.length)
+    .startsWith("en")
+    ? "en"
+    : "zh");
 
 i18n.use(initReactI18next).init({
   resources,
