@@ -2,9 +2,11 @@ const R = 6371e3; // metres
 // Straight-line walking penalty relative to 1 min of riding (accounts for ~1.3x
 // street detour plus riders preferring shorter walks over marginal ride savings).
 const WALK_MIN_WEIGHT = 1.75;
-// For non-rail routes (bus/minibus), ignore non-nearest boarding/alighting stops
-// beyond this distance so loops don't bypass the stop right outside the origin/dest.
-const MAX_NON_NEAREST_BUS_STOP_DIST = 200;
+// For non-rail routes (bus/minibus), ignore valid boarding/alighting stops more
+// than this straight-line distance farther than the nearest valid stop (~120–140 m
+// street walk), so loops don't bypass the stop right outside while equidistant
+// stops (>200 m from origin/dest) can still be compared fairly.
+const MAX_NON_NEAREST_BUS_STOP_DIST_DIFF = 100;
 
 const filterValidBusStopOptions = (options, isRail, isValid) => {
   if (isRail || options.length <= 1) {
@@ -24,7 +26,7 @@ const filterValidBusStopOptions = (options, isRail, isValid) => {
   }
   if (valid.length <= 1) return valid;
   return valid.filter(
-    (o) => o.dist <= MAX_NON_NEAREST_BUS_STOP_DIST || o.dist === minDist
+    (o) => o.dist - minDist <= MAX_NON_NEAREST_BUS_STOP_DIST_DIFF
   );
 };
 

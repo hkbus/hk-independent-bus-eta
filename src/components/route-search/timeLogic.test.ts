@@ -1100,14 +1100,14 @@ describe("route-search time logic", () => {
     assert.equal(groups.length, 2);
   });
 
-  it("drops non-nearest bus stops beyond 200m while keeping rail and valid fallback stops", () => {
+  it("drops bus stops more than 100m farther than the nearest valid stop", () => {
     const workerSrc = fs.readFileSync(
       path.resolve(process.cwd(), "public/search-worker.js"),
       "utf8"
     );
     const weightMatch = workerSrc.match(/const WALK_MIN_WEIGHT = [\d.]+;/);
     const capMatch = workerSrc.match(
-      /const MAX_NON_NEAREST_BUS_STOP_DIST = \d+;/
+      /const MAX_NON_NEAREST_BUS_STOP_DIST_DIFF = \d+;/
     );
     const helperMatch = workerSrc.match(
       /const filterValidBusStopOptions =[\s\S]*?\n\};\n/
@@ -1117,11 +1117,16 @@ describe("route-search time logic", () => {
     const ctx: Record<string, unknown> = {};
     vm.createContext(ctx);
     vm.runInContext(
-      `${weightMatch[0]}\n${capMatch[0]}\n${helperMatch[0]}\nthis.exports = { WALK_MIN_WEIGHT, MAX_NON_NEAREST_BUS_STOP_DIST, filterValidBusStopOptions };`,
+      `${weightMatch[0]}\n${capMatch[0]}\n${helperMatch[0]}\nthis.exports = { WALK_MIN_WEIGHT, MAX_NON_NEAREST_BUS_STOP_DIST_DIFF, filterValidBusStopOptions };`,
       ctx
     );
-    const { WALK_MIN_WEIGHT, filterValidBusStopOptions } = ctx.exports as {
+    const {
+      WALK_MIN_WEIGHT,
+      MAX_NON_NEAREST_BUS_STOP_DIST_DIFF,
+      filterValidBusStopOptions,
+    } = ctx.exports as {
       WALK_MIN_WEIGHT: number;
+      MAX_NON_NEAREST_BUS_STOP_DIST_DIFF: number;
       filterValidBusStopOptions: (
         options: Array<{ idx: number; dist: number }>,
         isRail: boolean,
@@ -1130,50 +1135,60 @@ describe("route-search time logic", () => {
     };
 
     assert.ok(WALK_MIN_WEIGHT >= 1.5);
+    assert.equal(MAX_NON_NEAREST_BUS_STOP_DIST_DIFF, 100);
 
-    // 118-style loop: nearest stop at 130m, another at 180m (<=200m), far stop at 399m (>200m)
+    // 118-style loop: nearest 130m, next 228m (+98m kept), far 399m (+269m dropped)
     const busOpts = [
       { idx: 5, dist: 130 },
-      { idx: 6, dist: 180 },
+      { idx: 6, dist: 228 },
       { idx: 9, dist: 399 },
     ];
     assert.deepEqual(
-      [...filterValidBusStopOptions(busOpts, false, (o) => o.idx < 25).map(
-        (o) => o.idx
-      )],
+      [
+        ...filterValidBusStopOptions(busOpts, false, (o) => o.idx < 25).map(
+          (o) => o.idx
+        ),
+      ],
       [5, 6]
     );
 
-    // When even the nearest stop is >200m, keep only the nearest valid stop
-    const farBusOpts = [
-      { idx: 5, dist: 250 },
-      { idx: 9, dist: 380 },
+    // Even when all stops are >200m away, keep near-equidistant stops within +100m
+    const midBusOpts = [
+      { idx: 6, dist: 225 },
+      { idx: 9, dist: 250 },
+      { idx: 7, dist: 379 },
     ];
     assert.deepEqual(
-      [...filterValidBusStopOptions(farBusOpts, false, (o) => o.idx < 25).map(
-        (o) => o.idx
-      )],
-      [5]
+      [
+        ...filterValidBusStopOptions(midBusOpts, false, (o) => o.idx < 25).map(
+          (o) => o.idx
+        ),
+      ],
+      [6, 9]
     );
 
-    // If absolute nearest stop is invalid (idx >= off), pick nearest *valid* stop
+    // If absolute nearest stop is invalid (idx >= off), measure diff from nearest *valid* stop
     const loopBusOpts = [
       { idx: 26, dist: 40 },
       { idx: 5, dist: 260 },
       { idx: 9, dist: 410 },
     ];
     assert.deepEqual(
-      [...filterValidBusStopOptions(loopBusOpts, false, (o) => o.idx < 25).map(
-        (o) => o.idx
-      )],
+      [
+        ...filterValidBusStopOptions(loopBusOpts, false, (o) => o.idx < 25).map(
+          (o) => o.idx
+        ),
+      ],
       [5]
     );
 
-    // Rail routes keep all valid candidates regardless of 200m cap
+    // Rail routes keep all valid candidates regardless of 100m diff cap
     assert.deepEqual(
-      [...filterValidBusStopOptions(busOpts, true, (o) => o.idx < 25).map(
-        (o) => o.idx
-      )],
+      [
+        ...filterValidBusStopOptions(busOpts, true, (o) => o.idx < 25).map(
+          (o) => o.idx
+        ),
+      ],
       [5, 6, 9]
     );
   });
