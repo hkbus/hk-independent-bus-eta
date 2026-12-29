@@ -5,9 +5,10 @@ import {
   ButtonBase,
   Checkbox,
   IconButton,
-  ListItemButton,
   ListItemIcon,
   ListItemText,
+  Menu,
+  MenuItem,
   Radio,
   SxProps,
   Theme,
@@ -23,13 +24,13 @@ import {
   DirectionsBoat as FerryIcon,
 } from "@mui/icons-material";
 import useLanguage from "../../hooks/useTranslation";
-import FilterDialog from "./FilterDialog";
 import LeaveTimePickerDialog from "./LeaveTimePickerDialog";
 import {
   getActiveChipBg,
   getActiveChipBorder,
   getActiveChipHoverBg,
   getChipBorder,
+  getElevatedBg,
   getHoverSurface,
 } from "./surfaceTheme";
 import {
@@ -62,13 +63,6 @@ const MODE_LABELS: Record<SearchModeFilter, string> = {
   ferry: "ferry",
 };
 
-const SORT_LABELS: Record<SearchSortBy, string> = {
-  best: "最佳",
-  fastest: "最快",
-  transfers: "最少轉車",
-  walk: "少步行",
-};
-
 const formatPillDate = (date: Date, language: string): string => {
   const hkt = toHktDate(date);
   const nowHkt = toHktDate(new Date());
@@ -98,8 +92,8 @@ const SearchFilterBar = ({
   const { t } = useTranslation();
   const language = useLanguage();
   const [timePickerOpen, setTimePickerOpen] = useState(false);
-  const [modesOpen, setModesOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
+  const [modesAnchor, setModesAnchor] = useState<HTMLElement | null>(null);
+  const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
 
   const isCustomTime = leaveTime.mode !== "now";
   const effectiveDate = displayDate ?? getLeaveDate(leaveTime);
@@ -135,27 +129,26 @@ const SearchFilterBar = ({
 
         {/* Dropdown 2: Modes */}
         <ButtonBase
-          onClick={() => setModesOpen(true)}
+          onClick={(e) => setModesAnchor(e.currentTarget)}
           sx={pillSx(modesFiltered)}
-          aria-label={`${t("交通工具")}: ${modesFiltered ? enabledCount : t("all")}`}
-          aria-haspopup="dialog"
-          aria-expanded={modesOpen}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(modesAnchor)}
         >
           <span>
-            {modesFiltered ? `${t("交通工具")} (${enabledCount})` : t("all")}
+            {t("交通工具")}
+            {modesFiltered ? ` (${enabledCount})` : ""}
           </span>
           <ArrowDropDownIcon sx={caretSx} />
         </ButtonBase>
 
         {/* Dropdown 3: Filter by */}
         <ButtonBase
-          onClick={() => setSortOpen(true)}
+          onClick={(e) => setFilterAnchor(e.currentTarget)}
           sx={pillSx(sortFiltered)}
-          aria-label={`${t("篩選條件")}: ${t(SORT_LABELS[sortBy])}`}
-          aria-haspopup="dialog"
-          aria-expanded={sortOpen}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(filterAnchor)}
         >
-          <span>{t(SORT_LABELS[sortBy])}</span>
+          <span>{t("篩選條件")}</span>
           <ArrowDropDownIcon sx={caretSx} />
         </ButtonBase>
       </Box>
@@ -177,31 +170,24 @@ const SearchFilterBar = ({
         onConfirm={onLeaveTimeChange}
       />
 
-      {/* Modes dialog */}
-      <FilterDialog
-        open={modesOpen}
-        title={t("交通工具")}
-        onClose={() => setModesOpen(false)}
+      {/* Modes menu */}
+      <Menu
+        anchorEl={modesAnchor}
+        open={Boolean(modesAnchor)}
+        onClose={() => setModesAnchor(null)}
+        PaperProps={{ sx: menuPaperSx }}
       >
         {MODE_FILTER_ORDER.map((mode) => {
           const checked = enabledModes[mode];
           const isOnly = checked && enabledCount === 1;
           return (
-            <ListItemButton
+            <MenuItem
               key={mode}
-              role="checkbox"
-              aria-checked={checked}
               disabled={isOnly}
               onClick={() => onToggleMode(mode)}
             >
               <ListItemIcon sx={{ minWidth: 32 }}>
-                <Checkbox
-                  size="small"
-                  tabIndex={-1}
-                  inputProps={{ "aria-hidden": true }}
-                  checked={checked}
-                  sx={controlSx}
-                />
+                <Checkbox size="small" checked={checked} sx={controlSx} />
               </ListItemIcon>
               <ListItemText
                 primaryTypographyProps={{
@@ -237,43 +223,43 @@ const SearchFilterBar = ({
                   </>
                 }
               />
-            </ListItemButton>
+            </MenuItem>
           );
         })}
-      </FilterDialog>
+      </Menu>
 
-      {/* Filter by dialog */}
-      <FilterDialog
-        open={sortOpen}
-        title={t("篩選條件")}
-        onClose={() => setSortOpen(false)}
+      {/* Filter by menu */}
+      <Menu
+        anchorEl={filterAnchor}
+        open={Boolean(filterAnchor)}
+        onClose={() => setFilterAnchor(null)}
+        PaperProps={{ sx: menuPaperSx }}
       >
-        {(Object.keys(SORT_LABELS) as SearchSortBy[]).map((key) => (
-          <ListItemButton
+        {(
+          [
+            ["best", t("最佳")],
+            ["fastest", t("最快")],
+            ["transfers", t("最少轉車")],
+            ["walk", t("少步行")],
+          ] as Array<[SearchSortBy, string]>
+        ).map(([key, label]) => (
+          <MenuItem
             key={key}
-            role="radio"
-            aria-checked={sortBy === key}
             onClick={() => {
               onSortChange(key);
-              setSortOpen(false);
+              setFilterAnchor(null);
             }}
           >
             <ListItemIcon sx={{ minWidth: 32 }}>
-              <Radio
-                size="small"
-                tabIndex={-1}
-                inputProps={{ "aria-hidden": true }}
-                checked={sortBy === key}
-                sx={controlSx}
-              />
+              <Radio size="small" checked={sortBy === key} sx={controlSx} />
             </ListItemIcon>
             <ListItemText
               primaryTypographyProps={{ fontSize: "0.875rem" }}
-              primary={t(SORT_LABELS[key])}
+              primary={label}
             />
-          </ListItemButton>
+          </MenuItem>
         ))}
-      </FilterDialog>
+      </Menu>
     </Box>
   );
 };
@@ -342,6 +328,16 @@ const checkIconSx: SxProps<Theme> = {
 const caretSx: SxProps<Theme> = {
   fontSize: 20,
   opacity: 0.85,
+};
+
+const menuPaperSx: SxProps<Theme> = {
+  minWidth: 196,
+  borderRadius: "12px",
+  mt: 0.5,
+  backgroundColor: getElevatedBg,
+  backgroundImage: "none",
+  color: "text.primary",
+  border: (t) => `1px solid ${t.palette.divider}`,
 };
 
 const controlSx: SxProps<Theme> = {
