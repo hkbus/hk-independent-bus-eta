@@ -1,5 +1,6 @@
-import { useContext, useState, useMemo } from "react";
+import { FormEvent, useContext, useEffect, useMemo, useState } from "react";
 import {
+  Alert,
   Box,
   SxProps,
   Theme,
@@ -8,12 +9,26 @@ import {
   Button,
   TextField,
 } from "@mui/material";
+import {
+  ContentCopy as ContentCopyIcon,
+  Lock as LockIcon,
+  QrCode2 as QrCodeIcon,
+  Save as SaveIcon,
+  Share as ShareIcon,
+} from "@mui/icons-material";
 import { useTranslation } from "react-i18next";
+import dayjs from "dayjs";
+import QRCode from "qrcode";
 import AppContext from "../context/AppContext";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import { compress as compressJson } from "lzutf8-light";
 import useLanguage from "../hooks/useTranslation";
 import CollectionContext from "../CollectionContext";
+import PasswordField from "../components/settings/PasswordField";
+import {
+  MAX_QR_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  encryptExport,
+  saveFile,
+} from "../dataTransfer";
 
 const DataExport = () => {
   const { t } = useTranslation();
@@ -34,35 +49,24 @@ const DataExport = () => {
     isRecentSearchShown,
   } = useContext(AppContext);
 
-  const exportUrl = useMemo<string>(
-    () =>
-      `https://${window.location.hostname}/${language}/import/` +
-      encodeURIComponent(
-        compressJson(
-          JSON.stringify(
-            {
-              savedStops,
-              savedEtas,
-              collections,
-              _colorMode,
-              energyMode,
-              platformMode,
-              refreshInterval,
-              annotateScheduled,
-              vibrateDuration,
-              etaFormat,
-              numPadOrder,
-              isRouteFilter,
-              busSortOrder,
-              analytics,
-              isRecentSearchShown,
-            },
-            null,
-            0
-          ),
-          { outputEncoding: "Base64" }
-        ).replace(/\//g, "-")
-      ),
+  const exportData = useMemo(
+    () => ({
+      savedStops,
+      savedEtas,
+      collections,
+      _colorMode,
+      energyMode,
+      platformMode,
+      refreshInterval,
+      annotateScheduled,
+      vibrateDuration,
+      etaFormat,
+      numPadOrder,
+      isRouteFilter,
+      busSortOrder,
+      analytics,
+      isRecentSearchShown,
+    }),
     [
       collections,
       savedEtas,
@@ -77,51 +81,201 @@ const DataExport = () => {
       numPadOrder,
       isRouteFilter,
       busSortOrder,
-      language,
       analytics,
       isRecentSearchShown,
     ]
   );
+
+  const [password, setPassword] = useState<string>("");
+  const [confirmPassword, setConfirmPassword] = useState<string>("");
+  const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [isFailed, setIsFailed] = useState<boolean>(false);
+  const [result, setResult] = useState<{
+    data: typeof exportData;
+    password: string;
+    payload: string;
+  } | null>(null);
+  const [qrCode, setQrCode] = useState<{ url: string; image: string } | null>(
+    null
+  );
   const [isCopied, setIsCopied] = useState<boolean>(false);
+
+  const isTooShort = password.length < MIN_PASSWORD_LENGTH;
+  const isMatched = password === confirmPassword;
+
+  // an outdated result is never shown
+  const payload =
+    result !== null &&
+    result.data === exportData &&
+    result.password === password &&
+    isMatched
+      ? result.payload
+      : null;
+  const exportUrl =
+    payload &&
+    `https://${window.location.hostname}${import.meta.env.BASE_URL}${language}/import/${payload}`;
+  const isQrAvailable = !!exportUrl && exportUrl.length <= MAX_QR_LENGTH;
+  const qrImage = qrCode?.url === exportUrl ? qrCode?.image : undefined;
+
+  useEffect(() => {
+    if (!exportUrl || !isQrAvailable) return;
+    let isActive = true;
+    QRCode.toDataURL(exportUrl, {
+      errorCorrectionLevel: "L",
+      margin: 4,
+      scale: 8,
+    })
+      .then((image) => {
+        if (isActive) setQrCode({ url: exportUrl, image });
+      })
+      .catch((e) => {
+        console.error(e);
+        if (isActive) setIsFailed(true);
+      });
+    return () => {
+      isActive = false;
+    };
+  }, [exportUrl, isQrAvailable]);
+
+  const generate = async (e: FormEvent) => {
+    e.preventDefault();
+    if (isTooShort || !isMatched || isGenerating) return;
+    setIsGenerating(true);
+    setIsFailed(false);
+    try {
+      setResult({
+        data: exportData,
+        password,
+        payload: await encryptExport(exportData, password),
+      });
+    } catch (e) {
+      console.error(e);
+      setIsFailed(true);
+    }
+    setIsGenerating(false);
+  };
+
+  const fileName = `hkbus-backup-${dayjs().format("YYYY-MM-DD")}`;
+
+  const saveBackup = () => {
+    if (!payload) return;
+    saveFile(new File([payload], `${fileName}.txt`, { type: "text/plain" }));
+  };
+
+  const saveQrCode = async () => {
+    if (!qrImage) return;
+    const blob = await (await fetch(qrImage)).blob();
+    saveFile(new File([blob], `${fileName}.png`, { type: "image/png" }));
+  };
 
   return (
     <Box sx={rootSx}>
       <Typography variant="h6" sx={{ textAlign: "center" }}>
         {t("資料匯出")}
       </Typography>
-      <Box
-        sx={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          m: 1,
-        }}
-      >
-        <TextField
-          variant="outlined"
-          value={exportUrl}
-          fullWidth
-          spellCheck={false}
+      <Alert severity="warning">{t("匯出資料私隱提示")}</Alert>
+      <Box component="form" onSubmit={generate} sx={formSx}>
+        <PasswordField
+          label={t("密碼")}
+          value={password}
+          onChange={({ target: { value } }) => setPassword(value)}
+          autoComplete="new-password"
+          error={password !== "" && isTooShort}
+          helperText={t("密碼最少 6 個字元")}
         />
-        <Box sx={{ m: 1 }}>
+        <PasswordField
+          label={t("確認密碼")}
+          value={confirmPassword}
+          onChange={({ target: { value } }) => setConfirmPassword(value)}
+          autoComplete="new-password"
+          error={confirmPassword !== "" && !isMatched}
+          helperText={
+            confirmPassword !== "" && !isMatched ? t("密碼不相符") : undefined
+          }
+        />
+        <Button
+          type="submit"
+          startIcon={<LockIcon />}
+          variant="outlined"
+          disabled={isTooShort || !isMatched || isGenerating}
+          sx={buttonSx}
+        >
+          {t(isGenerating ? "加密中⋯⋯" : "產生加密匯出資料")}
+        </Button>
+      </Box>
+      {isFailed && <Alert severity="error">{t("無法產生匯出資料")}</Alert>}
+      {exportUrl && (
+        <>
+          {isQrAvailable ? (
+            qrImage && (
+              <Box
+                component="img"
+                src={qrImage}
+                alt={t("匯出二維碼")}
+                sx={qrSx}
+              />
+            )
+          ) : (
+            <Alert severity="info">{t("資料過多提示")}</Alert>
+          )}
+          <Button
+            startIcon={<SaveIcon />}
+            onClick={saveBackup}
+            variant="outlined"
+            sx={buttonSx}
+          >
+            {t("儲存備份檔案")}
+          </Button>
+          {qrImage && (
+            <Button
+              startIcon={<QrCodeIcon />}
+              onClick={saveQrCode}
+              variant="outlined"
+              sx={buttonSx}
+            >
+              {t("儲存二維碼圖片")}
+            </Button>
+          )}
+          <TextField
+            variant="outlined"
+            label={t("匯出網址")}
+            value={exportUrl}
+            fullWidth
+            spellCheck={false}
+            inputProps={{ readOnly: true }}
+            onFocus={({ target }) => target.select()}
+            sx={{ mt: 1 }}
+          />
           <Button
             startIcon={<ContentCopyIcon />}
             onClick={() => {
-              if (navigator.share) {
-                navigator.share({ title: "Export hkbus.app", url: exportUrl });
-              } else {
-                navigator.clipboard?.writeText(exportUrl).then(() => {
-                  setIsCopied(true);
-                });
-              }
+              navigator.clipboard
+                ?.writeText(exportUrl)
+                .then(() => setIsCopied(true))
+                .catch(console.error);
             }}
-            size="large"
             variant="outlined"
+            sx={buttonSx}
           >
             {t("複制匯出網址")}
           </Button>
-        </Box>
-      </Box>
+          {!!navigator.share && (
+            <Button
+              startIcon={<ShareIcon />}
+              onClick={() => {
+                navigator
+                  .share({ title: "Export hkbus.app", url: exportUrl })
+                  // cancelled by user
+                  .catch(console.log);
+              }}
+              variant="outlined"
+              sx={buttonSx}
+            >
+              {t("分享匯出網址")}
+            </Button>
+          )}
+        </>
+      )}
       <Snackbar
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
         open={isCopied}
@@ -138,6 +292,36 @@ const DataExport = () => {
 export default DataExport;
 
 const rootSx: SxProps<Theme> = {
-  justifyContent: "center",
+  display: "flex",
+  flexDirection: "column",
   flex: 1,
+  gap: 1,
+  p: 1,
+  overflowY: "auto",
+  // keep the height of the children, scroll instead
+  "& > *": { flexShrink: 0 },
+};
+
+const formSx: SxProps<Theme> = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 1,
+  mt: 1,
+};
+
+const qrSx: SxProps<Theme> = {
+  width: "100%",
+  imageRendering: "pixelated",
+  backgroundColor: "#fff",
+};
+
+const buttonSx: SxProps<Theme> = {
+  color: (t) =>
+    t.palette.mode === "light"
+      ? t.palette.text.primary
+      : t.palette.primary.main,
+  borderColor: (t) =>
+    t.palette.mode === "light"
+      ? t.palette.text.primary
+      : t.palette.primary.main,
 };
