@@ -19,7 +19,7 @@ import {
   formatIsoDate,
   toHktDate,
 } from "./types";
-import { getEtaAccent, getSheetBg, getSubtleSurface } from "./surfaceTheme";
+import { getEtaAccent, getSubtleSurface } from "./surfaceTheme";
 
 interface LeaveTimePickerDialogProps {
   open: boolean;
@@ -672,13 +672,7 @@ const LeaveTimePickerDialog = ({
   };
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullWidth
-      maxWidth="xs"
-      PaperProps={{ sx: dialogPaperSx }}
-    >
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
       {/* Top tab bar: Now | Leave | Arrive */}
       <Tabs
         value={tab}
@@ -703,7 +697,7 @@ const LeaveTimePickerDialog = ({
                 selectedValue={dateStr}
                 onSelect={setDateStr}
                 align="right"
-                width="46%"
+                width="60%"
               />
               {showTimeWheels && (
                 <>
@@ -712,7 +706,7 @@ const LeaveTimePickerDialog = ({
                     selectedValue={hourStr}
                     onSelect={setHourStr}
                     align="center"
-                    width="22%"
+                    width="18%"
                     loop
                   />
                   <WheelColumn
@@ -720,7 +714,7 @@ const LeaveTimePickerDialog = ({
                     selectedValue={minStr}
                     onSelect={setMinStr}
                     align="center"
-                    width="22%"
+                    width="18%"
                     loop
                   />
                 </>
@@ -752,43 +746,26 @@ const LeaveTimePickerDialog = ({
 
 export default LeaveTimePickerDialog;
 
-const dialogPaperSx: SxProps<Theme> = {
-  m: 0,
-  position: "fixed",
-  bottom: 0,
-  left: "50%",
-  transform: "translateX(-50%)",
-  width: "100%",
-  maxWidth: 444,
-  borderTopLeftRadius: "16px",
-  borderTopRightRadius: "16px",
-  borderBottomLeftRadius: 0,
-  borderBottomRightRadius: 0,
-  overflow: "hidden",
-  backgroundColor: getSheetBg,
-  color: "text.primary",
-  backgroundImage: "none",
-};
-
 const tabsSx: SxProps<Theme> = {
   minHeight: 48,
-  borderBottomWidth: "1px",
-  borderBottomStyle: "solid",
-  borderBottomColor: (t) => t.palette.divider,
+  backgroundColor: (t) => t.palette.background.default,
   "& .MuiTabs-indicator": {
     height: 3,
-    backgroundColor: getEtaAccent,
+    backgroundColor: (t) => t.palette.primary.main,
   },
 };
 
 const tabSx: SxProps<Theme> = {
+  minWidth: 0,
   minHeight: 48,
   textTransform: "none",
   fontSize: "0.9rem",
   fontWeight: 500,
-  color: "text.secondary",
+  color: (t) => t.palette.primary.main,
+  opacity: 0.7,
   "&.Mui-selected": {
-    color: getEtaAccent,
+    color: (t) => t.palette.primary.main,
+    opacity: 1,
     fontWeight: 600,
   },
 };

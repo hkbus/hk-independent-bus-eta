@@ -1542,7 +1542,7 @@ const runSearch = (db, params) => {
           heap[0] = last;
           let idx = 0;
           const len = heap.length;
-          while (true) {
+          for (;;) {
             const left = idx * 2 + 1;
             const right = left + 1;
             let smallest = idx;
