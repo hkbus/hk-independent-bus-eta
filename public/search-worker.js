@@ -646,6 +646,12 @@ const runSearch = (db, params) => {
     return;
   }
 
+  const directWalkMeters = Math.round(getDistance(start, end));
+  if (directWalkMeters < 20) {
+    emit({ type: "done", count: 0 });
+    return;
+  }
+
   const { routeList, stopList, stopGrid, staticRoutes } = db;
   const maxWalk = Math.max(200, Math.min(1200, walkCapMeters));
   const maxXferWalk =
@@ -696,7 +702,6 @@ const runSearch = (db, params) => {
   const startStops = getStopsWithinGrid(stopGrid, start, maxWalk);
   const endStops = getStopsWithinGrid(stopGrid, end, maxWalk);
 
-  const directWalkMeters = Math.round(getDistance(start, end));
   if (directWalkMeters >= 20 && directWalkMeters <= 2500) {
     const directWalkMin = estimateWalkMin(directWalkMeters);
     emit({

@@ -1308,4 +1308,94 @@ describe("route-search time logic", () => {
     assert.match(workerSrc, /id:\s*"walk-direct"/);
     assert.match(workerSrc, /directWalkMeters >= 20 && directWalkMeters <= 2500/);
   });
+
+  it("returns no options when origin and destination are the same stop (<20m)", () => {
+    const workerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "public/search-worker.js"),
+      "utf8"
+    );
+    const messages: Array<Record<string, unknown>> = [];
+    const ctx = {
+      postMessage: (msg: Record<string, unknown>) => {
+        messages.push(msg);
+      },
+      self: {} as Record<string, unknown>,
+      onmessage: null as ((e: { data: Record<string, unknown> }) => void) | null,
+      Math,
+      Date,
+      Map,
+      Set,
+      Object,
+      Array,
+      Number,
+      String,
+      Boolean,
+      JSON,
+      Infinity,
+      NaN,
+      isFinite,
+      isNaN,
+      parseInt,
+      parseFloat,
+    };
+    vm.createContext(ctx);
+    vm.runInContext(workerSrc, ctx);
+
+    assert.equal(typeof ctx.onmessage, "function");
+    const stopA = { lat: 22.3193, lng: 114.1694 };
+    const stopB = { lat: 22.323, lng: 114.1694 };
+    ctx.onmessage!({
+      data: {
+        type: "init",
+        routeList: {
+          "1+1+A+B": {
+            route: "1",
+            co: ["kmb"],
+            stops: { kmb: ["A", "B"] },
+            orig: { zh: "A", en: "A" },
+            dest: { zh: "B", en: "B" },
+            freq: {},
+            fares: ["5.0"],
+            serviceType: "1",
+          },
+        },
+        stopList: {
+          A: { name: { zh: "A", en: "A" }, location: stopA },
+          B: { name: { zh: "B", en: "B" }, location: stopB },
+        },
+      },
+    });
+    messages.length = 0;
+
+    // Exact same stop (0 m)
+    ctx.onmessage!({
+      data: {
+        type: "search",
+        requestId: 1,
+        start: stopA,
+        end: { ...stopA },
+        walkCapMeters: 800,
+      },
+    });
+    assert.deepEqual(
+      messages.map((m) => ({ ...m })),
+      [{ type: "done", count: 0, requestId: 1 }]
+    );
+
+    // Almost identical location (~11 m)
+    messages.length = 0;
+    ctx.onmessage!({
+      data: {
+        type: "search",
+        requestId: 2,
+        start: stopA,
+        end: { lat: stopA.lat + 0.0001, lng: stopA.lng },
+        walkCapMeters: 800,
+      },
+    });
+    assert.deepEqual(
+      messages.map((m) => ({ ...m })),
+      [{ type: "done", count: 0, requestId: 2 }]
+    );
+  });
 });
