@@ -7,11 +7,14 @@ import {
   Typography,
   Snackbar,
   Button,
+  FormControlLabel,
+  Switch,
   TextField,
 } from "@mui/material";
 import {
   ContentCopy as ContentCopyIcon,
   Lock as LockIcon,
+  LockOpen as LockOpenIcon,
   QrCode2 as QrCodeIcon,
   Save as SaveIcon,
   Share as ShareIcon,
@@ -26,6 +29,7 @@ import PasswordField from "../components/settings/PasswordField";
 import {
   MAX_QR_LENGTH,
   MIN_PASSWORD_LENGTH,
+  encodeLegacy,
   encryptExport,
   saveFile,
 } from "../dataTransfer";
@@ -86,13 +90,15 @@ const DataExport = () => {
     ]
   );
 
+  const [isProtected, setIsProtected] = useState<boolean>(true);
   const [password, setPassword] = useState<string>("");
   const [confirmPassword, setConfirmPassword] = useState<string>("");
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [isFailed, setIsFailed] = useState<boolean>(false);
   const [result, setResult] = useState<{
     data: typeof exportData;
-    password: string;
+    // null if it is not encrypted
+    password: string | null;
     payload: string;
   } | null>(null);
   const [qrCode, setQrCode] = useState<{ url: string; image: string } | null>(
@@ -102,13 +108,14 @@ const DataExport = () => {
 
   const isTooShort = password.length < MIN_PASSWORD_LENGTH;
   const isMatched = password === confirmPassword;
+  const isReady = !isProtected || (!isTooShort && isMatched);
 
   // an outdated result is never shown
   const payload =
     result !== null &&
     result.data === exportData &&
-    result.password === password &&
-    isMatched
+    result.password === (isProtected ? password : null) &&
+    isReady
       ? result.payload
       : null;
   const exportUrl =
@@ -139,14 +146,16 @@ const DataExport = () => {
 
   const generate = async (e: FormEvent) => {
     e.preventDefault();
-    if (isTooShort || !isMatched || isGenerating) return;
+    if (!isReady || isGenerating) return;
     setIsGenerating(true);
     setIsFailed(false);
     try {
       setResult({
         data: exportData,
-        password,
-        payload: await encryptExport(exportData, password),
+        password: isProtected ? password : null,
+        payload: isProtected
+          ? await encryptExport(exportData, password)
+          : encodeLegacy(exportData),
       });
     } catch (e) {
       console.error(e);
@@ -175,32 +184,56 @@ const DataExport = () => {
       </Typography>
       <Alert severity="warning">{t("匯出資料私隱提示")}</Alert>
       <Box component="form" onSubmit={generate} sx={formSx}>
-        <PasswordField
-          label={t("密碼")}
-          value={password}
-          onChange={({ target: { value } }) => setPassword(value)}
-          autoComplete="new-password"
-          error={password !== "" && isTooShort}
-          helperText={t("密碼最少 6 個字元")}
-        />
-        <PasswordField
-          label={t("確認密碼")}
-          value={confirmPassword}
-          onChange={({ target: { value } }) => setConfirmPassword(value)}
-          autoComplete="new-password"
-          error={confirmPassword !== "" && !isMatched}
-          helperText={
-            confirmPassword !== "" && !isMatched ? t("密碼不相符") : undefined
+        <FormControlLabel
+          control={
+            <Switch
+              checked={isProtected}
+              onChange={({ target: { checked } }) => setIsProtected(checked)}
+            />
           }
+          label={t("以密碼加密")}
+          sx={{ ml: 0 }}
         />
+        {isProtected ? (
+          <>
+            <PasswordField
+              label={t("密碼")}
+              value={password}
+              onChange={({ target: { value } }) => setPassword(value)}
+              autoComplete="new-password"
+              error={password !== "" && isTooShort}
+              helperText={t("密碼最少 6 個字元")}
+            />
+            <PasswordField
+              label={t("確認密碼")}
+              value={confirmPassword}
+              onChange={({ target: { value } }) => setConfirmPassword(value)}
+              autoComplete="new-password"
+              error={confirmPassword !== "" && !isMatched}
+              helperText={
+                confirmPassword !== "" && !isMatched
+                  ? t("密碼不相符")
+                  : undefined
+              }
+            />
+          </>
+        ) : (
+          <Alert severity="error">{t("未加密匯出提示")}</Alert>
+        )}
         <Button
           type="submit"
-          startIcon={<LockIcon />}
+          startIcon={isProtected ? <LockIcon /> : <LockOpenIcon />}
           variant="outlined"
-          disabled={isTooShort || !isMatched || isGenerating}
+          disabled={!isReady || isGenerating}
           sx={buttonSx}
         >
-          {t(isGenerating ? "加密中⋯⋯" : "產生加密匯出資料")}
+          {t(
+            isGenerating
+              ? "加密中⋯⋯"
+              : isProtected
+                ? "產生加密匯出資料"
+                : "產生未加密匯出資料"
+          )}
         </Button>
       </Box>
       {isFailed && <Alert severity="error">{t("無法產生匯出資料")}</Alert>}

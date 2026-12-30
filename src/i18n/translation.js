@@ -185,6 +185,10 @@ const resources = {
       顯示密碼: "Show password",
       隱藏密碼: "Hide password",
       產生加密匯出資料: "Generate encrypted export",
+      以密碼加密: "Encrypt with a password",
+      產生未加密匯出資料: "Generate unencrypted export",
+      未加密匯出提示:
+        "Not encrypted: anyone who gets the link, QR code or backup file can read your data. This uses the original (v1) format, which older versions of the app can also import.",
       "加密中⋯⋯": "Encrypting...",
       無法產生匯出資料: "Unable to generate the export",
       匯出二維碼: "Export QR code",
@@ -362,6 +366,8 @@ const resources = {
         "匯出資料包含你的收藏車站、路線及個人設定，可能透露你的住址、工作地點及出行習慣。請勿將連結、二維碼、備份檔案或密碼分享給不信任的人。建議使用較長的密碼，並與匯出資料分開傳送。忘記密碼將無法還原匯出資料。",
       資料過多提示:
         "資料過多，無法以二維碼顯示，請使用備份檔案。通訊軟件可能會截斷過長的連結；如無法開啟連結，請將連結貼到「資料匯入」頁面。",
+      未加密匯出提示:
+        "未加密：任何取得連結、二維碼或備份檔案的人都能讀取你的資料。此選項使用原有（v1）格式，舊版本應用程式亦可匯入。",
     },
   },
 };

@@ -1,5 +1,5 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
-import { decompress } from "lzutf8-light";
+import { compress, decompress } from "lzutf8-light";
 import type { AppState } from "./context/AppContext";
 import type { CollectionState } from "./CollectionContext";
 import { isStrings } from "./utils";
@@ -116,7 +116,16 @@ export const isEncryptedPayload = (payload: string): boolean =>
     ENCRYPTED_PREFIX.length +
       Math.ceil(((SALT_LENGTH + IV_LENGTH + TAG_LENGTH) * 4) / 3);
 
-/** Unencrypted links exported by older versions. Throws if it is invalid */
+/** Original (v1) format without password, readable by every app version */
+export const encodeLegacy = (data: unknown): string =>
+  encodeURIComponent(
+    compress(JSON.stringify(data), { outputEncoding: "Base64" }).replace(
+      /\//g,
+      "-"
+    )
+  );
+
+/** Throws if the payload is invalid */
 export const decodeLegacy = (payload: string): ImportData =>
   validateImport(
     JSON.parse(
