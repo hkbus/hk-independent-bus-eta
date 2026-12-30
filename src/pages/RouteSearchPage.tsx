@@ -81,9 +81,9 @@ const RouteSearch = () => {
 
   const isEndCurrentLocation = Boolean(locations.end?.isCurrentLocation);
   const isStartCurrentLocation = useMemo(() => {
+    if (geoPermission !== "granted") return false;
     if (locations.start?.isCurrentLocation) return true;
     if (!locations.start) return !isEndCurrentLocation;
-    if (geoPermission !== "granted") return false;
     const g = geolocation.current;
     return (
       Math.abs(locations.start.location.lat - g.lat) < 0.0001 &&

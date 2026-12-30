@@ -287,7 +287,7 @@ const AddressInput = ({
     const trimmed = inputValue.trim();
 
     const quickActions: AddressOption[] = [];
-    if (userLocation && !hideCurrentLocation) {
+    if (userLocation && hasGeoFix && !hideCurrentLocation) {
       quickActions.push({
         label: t("你的位置"),
         subtitle: isOtherCurrentLocation
@@ -401,6 +401,7 @@ const AddressInput = ({
     // Include matching quick actions if user types relevant words
     const showCurrentForQuery =
       !hideCurrentLocation &&
+      hasGeoFix &&
       userLocation &&
       (t("你的位置").toLowerCase().includes(lower) ||
         "your location".includes(lower) ||
@@ -572,6 +573,7 @@ const AddressInput = ({
   }, [
     inputValue,
     userLocation,
+    hasGeoFix,
     isOtherCurrentLocation,
     otherRole,
     hideCurrentLocation,

@@ -55,7 +55,11 @@ const SearchEndpointsBar = ({
       <Box sx={inputsColSx}>
         <AddressInput
           value={locations.start}
-          placeholder={isEndCurrentLocation ? t("輸入起點") : t("你的位置")}
+          placeholder={
+            isEndCurrentLocation || geoPermission !== "granted"
+              ? t("輸入起點")
+              : t("你的位置")
+          }
           onChange={onStartChange}
           stopList={stopList}
           recentLocations={recentLocations}

@@ -44,7 +44,8 @@ const useSearchActions = ({
   bumpSearchNonce: () => void;
 }) => {
   const { t } = useTranslation();
-  const { geolocation, vibrateDuration } = useContext(AppContext);
+  const { geolocation, geoPermission, vibrateDuration } =
+    useContext(AppContext);
   const { addRecentLocation, setState } = useContext(SearchContext);
 
   const handleStartChange = useCallback(
@@ -95,7 +96,16 @@ const useSearchActions = ({
       ) {
         return prev;
       }
-      if (!end) return withLocations(prev, { start: null, end: start }, true);
+      if (!end) {
+        return withLocations(
+          prev,
+          { start: null, end: start },
+          geoPermission === "granted"
+        );
+      }
+      if (!start && geoPermission !== "granted") {
+        return withLocations(prev, { start: end, end: null }, false);
+      }
       const effectiveStart: Address = start ?? {
         label: t("你的位置"),
         location: geolocation.current,
@@ -103,7 +113,7 @@ const useSearchActions = ({
       };
       return withLocations(prev, { start: end, end: effectiveStart }, true);
     });
-  }, [vibrateDuration, setState, t, geolocation]);
+  }, [vibrateDuration, setState, t, geolocation, geoPermission]);
 
   const handleSelectItinerary = useCallback(
     (id: string) => {

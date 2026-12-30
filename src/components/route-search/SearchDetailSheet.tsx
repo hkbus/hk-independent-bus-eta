@@ -76,12 +76,11 @@ const SearchDetailSheet = ({
   focusedLegIdx = null,
   onLegClick,
 }: SearchDetailSheetProps) => {
-  const { openUrl, geoPermission, manualGeolocation } = useContext(AppContext);
+  const { openUrl, geoPermission } = useContext(AppContext);
   const {
     db: { routeList, stopList },
   } = useContext(DbContext);
-  const hasLiveLocation =
-    geoPermission === "granted" || Boolean(manualGeolocation);
+  const hasLiveLocation = geoPermission === "granted";
   const userLocation = useGeolocation(hasLiveLocation);
   const { t } = useTranslation();
   const mtrFaresVersion = useSyncExternalStore(
