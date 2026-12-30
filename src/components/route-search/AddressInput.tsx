@@ -64,7 +64,7 @@ interface AddressOption extends Address {
   distanceMeters: number | null;
   score: number;
   isDisabled?: boolean;
-  action?: "pick-map" | "set-home" | "set-work";
+  action?: "pick-map" | "set-home" | "set-work" | "request-location";
   isStarred?: boolean;
 }
 
@@ -82,6 +82,8 @@ interface AddressInputProps {
   onClearSaved?: (slot: "home" | "work") => void;
   onToggleStarred?: (addr: Address) => void;
   onPickOnMap?: () => void;
+  onRequestCurrentLocation?: () => void;
+  isGeoDenied?: boolean;
   userLocation?: Location | null;
   hasGeoFix?: boolean;
   isOtherCurrentLocation?: boolean;
@@ -143,6 +145,8 @@ const AddressInput = ({
   onClearSaved,
   onToggleStarred,
   onPickOnMap,
+  onRequestCurrentLocation,
+  isGeoDenied = false,
   userLocation = null,
   hasGeoFix = false,
   isOtherCurrentLocation = false,
@@ -287,21 +291,27 @@ const AddressInput = ({
     const trimmed = inputValue.trim();
 
     const quickActions: AddressOption[] = [];
-    if (userLocation && hasGeoFix && !hideCurrentLocation) {
-      quickActions.push({
+    let currentLocOption: AddressOption | null = null;
+    if (!hideCurrentLocation && ((hasGeoFix && userLocation) || onRequestCurrentLocation)) {
+      currentLocOption = {
         label: t("你的位置"),
-        subtitle: isOtherCurrentLocation
-          ? otherRole === "start"
-            ? t("已設為起點")
-            : t("已設為終點")
-          : t("使用目前位置"),
-        location: userLocation,
-        isCurrentLocation: true,
+        subtitle:
+          hasGeoFix && isOtherCurrentLocation
+            ? otherRole === "start"
+              ? t("已設為起點")
+              : t("已設為終點")
+            : !hasGeoFix && isGeoDenied
+              ? t("無法獲得地理位置定位功能權限")
+              : t("使用目前位置"),
+        location: userLocation ?? { lat: 22.3027, lng: 114.1772 },
+        isCurrentLocation: hasGeoFix,
         kind: "current",
+        action: hasGeoFix ? undefined : "request-location",
         distanceMeters: null,
         score: 1000,
-        isDisabled: isOtherCurrentLocation,
-      });
+        isDisabled: hasGeoFix && isOtherCurrentLocation,
+      };
+      quickActions.push(currentLocOption);
     }
     if (onPickOnMap) {
       quickActions.push({
@@ -400,14 +410,12 @@ const AddressInput = ({
 
     // Include matching quick actions if user types relevant words
     const showCurrentForQuery =
-      !hideCurrentLocation &&
-      hasGeoFix &&
-      userLocation &&
+      Boolean(currentLocOption) &&
       (t("你的位置").toLowerCase().includes(lower) ||
         "your location".includes(lower) ||
         "my location".includes(lower));
-    if (showCurrentForQuery) {
-      candidates.push({ ...quickActions[0], score: 500 });
+    if (showCurrentForQuery && currentLocOption) {
+      candidates.push({ ...currentLocOption, score: 500 });
     }
 
     // Matching saved places (starred + home/work labels)
@@ -574,6 +582,8 @@ const AddressInput = ({
     inputValue,
     userLocation,
     hasGeoFix,
+    onRequestCurrentLocation,
+    isGeoDenied,
     isOtherCurrentLocation,
     otherRole,
     hideCurrentLocation,
@@ -1000,6 +1010,10 @@ const AddressInput = ({
         }
         if (newVal.action === "pick-map") {
           onPickOnMap?.();
+          return;
+        }
+        if (newVal.action === "request-location") {
+          onRequestCurrentLocation?.();
           return;
         }
         if (newVal.action === "set-home") {

@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useCallback, useContext, useEffect, useRef } from "react";
 import { Box, IconButton, SxProps, Theme } from "@mui/material";
 import {
   Place as PlaceIcon,
@@ -35,7 +35,8 @@ const SearchEndpointsBar = ({
   const {
     db: { stopList },
   } = useContext(DbContext);
-  const { geolocation, geoPermission, energyMode } = useContext(AppContext);
+  const { geolocation, geoPermission, updateGeoPermission, energyMode } =
+    useContext(AppContext);
   const {
     locations,
     recentLocations,
@@ -44,6 +45,36 @@ const SearchEndpointsBar = ({
     setSavedPlace,
     toggleStarredPlace,
   } = useContext(SearchContext);
+
+  const pendingGeoTargetRef = useRef<"start" | "end" | null>(null);
+
+  const handleRequestCurrentLocation = useCallback(
+    (target: "start" | "end") => {
+      pendingGeoTargetRef.current = target;
+      updateGeoPermission("opening");
+    },
+    [updateGeoPermission]
+  );
+
+  useEffect(() => {
+    const target = pendingGeoTargetRef.current;
+    if (!target) return;
+    if (geoPermission === "granted") {
+      pendingGeoTargetRef.current = null;
+      const addr: Address = {
+        label: t("你的位置"),
+        location: geolocation.current,
+        isCurrentLocation: true,
+      };
+      if (target === "start") {
+        onStartChange(addr);
+      } else {
+        onEndChange(addr);
+      }
+    } else if (geoPermission === "denied") {
+      pendingGeoTargetRef.current = null;
+    }
+  }, [geoPermission, geolocation, onStartChange, onEndChange, t]);
 
   return (
     <Box sx={topInputChromeSx}>
@@ -71,6 +102,8 @@ const SearchEndpointsBar = ({
           onClearSaved={(slot) => setSavedPlace(slot, null)}
           onToggleStarred={toggleStarredPlace}
           onPickOnMap={energyMode ? undefined : () => onPickOnMap("start")}
+          onRequestCurrentLocation={() => handleRequestCurrentLocation("start")}
+          isGeoDenied={geoPermission === "denied"}
           userLocation={geolocation.current}
           hasGeoFix={geoPermission === "granted"}
           isOtherCurrentLocation={isEndCurrentLocation}
@@ -91,6 +124,8 @@ const SearchEndpointsBar = ({
           onClearSaved={(slot) => setSavedPlace(slot, null)}
           onToggleStarred={toggleStarredPlace}
           onPickOnMap={energyMode ? undefined : () => onPickOnMap("end")}
+          onRequestCurrentLocation={() => handleRequestCurrentLocation("end")}
+          isGeoDenied={geoPermission === "denied"}
           userLocation={geolocation.current}
           hasGeoFix={geoPermission === "granted"}
           isOtherCurrentLocation={isStartCurrentLocation}
