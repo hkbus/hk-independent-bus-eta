@@ -13,6 +13,8 @@ import {
 import type { Location } from "hk-bus-eta";
 import { useTranslation } from "react-i18next";
 import AppContext from "../../context/AppContext";
+import DbContext from "../../context/DbContext";
+import useGeolocation from "../../hooks/useGeolocation";
 import RouteBadgeChain from "./RouteBadgeChain";
 import TransitStep from "./TransitStep";
 import WalkStep from "./WalkStep";
@@ -30,6 +32,7 @@ import {
   formatFare,
 } from "./types";
 import useItineraryTimeline from "./useItineraryTimeline";
+import { findUserOnItinerary } from "./userLocationOnRoute";
 
 export interface ScheduleSummary {
   itineraryId: string;
@@ -73,7 +76,13 @@ const SearchDetailSheet = ({
   focusedLegIdx = null,
   onLegClick,
 }: SearchDetailSheetProps) => {
-  const { openUrl } = useContext(AppContext);
+  const { openUrl, geoPermission, manualGeolocation } = useContext(AppContext);
+  const {
+    db: { routeList, stopList },
+  } = useContext(DbContext);
+  const hasLiveLocation =
+    geoPermission === "granted" || Boolean(manualGeolocation);
+  const userLocation = useGeolocation(hasLiveLocation);
   const { t } = useTranslation();
   const mtrFaresVersion = useSyncExternalStore(
     subscribeMtrFares,
@@ -89,6 +98,17 @@ const SearchDetailSheet = ({
       targetArriveMs,
       leaveTimeMode,
     });
+
+  const userRouteMatch = useMemo(() => {
+    if (!hasLiveLocation) return null;
+    let transitIdx = 0;
+    const displayLegs = itinerary.legs.map((leg) => {
+      if (leg.type !== "transit") return leg;
+      const alt = legOptions?.[transitIdx++]?.[0];
+      return alt ?? leg;
+    });
+    return findUserOnItinerary(userLocation, displayLegs, routeList, stopList);
+  }, [hasLiveLocation, userLocation, itinerary.legs, legOptions, routeList, stopList]);
 
   const fareText = useMemo(() => {
     void mtrFaresVersion;
@@ -215,6 +235,11 @@ const SearchDetailSheet = ({
                 isTransfer={transitIdx > 0}
                 leaveTimeMode={leaveTimeMode}
                 itineraryDepartMs={baseTimestamp}
+                userPosition={
+                  userRouteMatch?.legIdx === idx
+                    ? userRouteMatch.position
+                    : null
+                }
                 onEtaList={handleLegEtas}
               />
             </Box>
