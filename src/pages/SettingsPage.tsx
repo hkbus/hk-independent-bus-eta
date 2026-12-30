@@ -296,7 +296,7 @@ const Settings = () => {
           onClick={() => {
             vibrate(vibrateDuration);
             triggerShare(
-              `https://${window.location.hostname}`,
+              `https://${window.location.hostname}${import.meta.env.BASE_URL.replace(/\/$/, "")}`,
               t("巴士到站預報 App")
             ).then(() => {
               if (navigator.clipboard) setIsCopied(true);
@@ -448,7 +448,7 @@ const Settings = () => {
         <ListItemButton
           onClick={() => {
             vibrate(vibrateDuration);
-            openUrl("/faq");
+            openUrl(`${import.meta.env.BASE_URL}faq`);
           }}
         >
           <ListItemAvatar>
@@ -468,7 +468,11 @@ const Settings = () => {
           }}
         >
           <ListItemAvatar>
-            <Avatar sx={iconSx} src="/img/logo128.png" alt="App Logo"></Avatar>
+            <Avatar
+              sx={iconSx}
+              src={`${import.meta.env.BASE_URL}img/logo128.png`}
+              alt="App Logo"
+            ></Avatar>
           </ListItemAvatar>
           <ListItemText primary={t("圖標來源")} secondary={"陳瓜 Chan Gua"} />
         </ListItemButton>
@@ -490,7 +494,7 @@ const Settings = () => {
         </ListItemButton>
         <ListItemButton
           component={"a"}
-          href={`/${language}/privacy`}
+          href={`${import.meta.env.BASE_URL}${language}/privacy`}
           onClick={() => {
             vibrate(vibrateDuration);
           }}
@@ -504,7 +508,7 @@ const Settings = () => {
         </ListItemButton>
         <ListItemButton
           component={"a"}
-          href={`/${language}/terms`}
+          href={`${import.meta.env.BASE_URL}${language}/terms`}
           onClick={() => {
             vibrate(vibrateDuration);
           }}

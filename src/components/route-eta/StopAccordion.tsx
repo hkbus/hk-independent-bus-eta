@@ -82,7 +82,7 @@ const StopAccordion = React.forwardRef<HTMLDivElement, StopAccordionProps>(
 
     const handleShareClick = useCallback(() => {
       triggerShare(
-        `https://${window.location.hostname}/${language}/route/${routeUri}/${stopId}%2C${idx}`,
+        `https://${window.location.hostname}${import.meta.env.BASE_URL}${language}/route/${routeUri}/${stopId}%2C${idx}`,
         `${idx + 1}. ${toProperCase(stop.name[language])} - ${route} ${t(
           "往"
         )} ${toProperCase(dest[language])} - ${t(AppTitle)}`

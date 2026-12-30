@@ -174,6 +174,41 @@ const resources = {
       個到站預報_one: " ETA",
       個到站預報_other: " ETAs",
       匯出網址: "Export URL",
+      匯出資料私隱提示:
+        "Exported data contains your saved stops, routes and settings, which may reveal where you live, where you work and how you travel. Do not share the link, QR code, backup file or password with anyone you do not trust. Use a longer password if you can, and send it separately from the export. A forgotten password cannot be recovered.",
+      資料過多提示:
+        "There is too much data for a QR code. Please use the backup file. Chat apps may cut off long links; if a link cannot be opened, paste it into the Data Import page instead.",
+      密碼: "Password",
+      確認密碼: "Confirm password",
+      "密碼最少 6 個字元": "At least 6 characters",
+      密碼不相符: "Passwords do not match",
+      顯示密碼: "Show password",
+      隱藏密碼: "Hide password",
+      產生加密匯出資料: "Generate encrypted export",
+      以密碼加密: "Encrypt with a password",
+      產生未加密匯出資料: "Generate unencrypted export",
+      未加密匯出提示:
+        "Not encrypted: anyone who gets the link, QR code or backup file can read your data. This uses the original (v1) format, which older versions of the app can also import.",
+      "加密中⋯⋯": "Encrypting...",
+      無法產生匯出資料: "Unable to generate the export",
+      匯出二維碼: "Export QR code",
+      儲存備份檔案: "Save backup file",
+      儲存二維碼圖片: "Save QR image",
+      分享匯出網址: "Share URL",
+      匯出網址或文字: "Export URL or text",
+      掃描二維碼: "Scan QR code",
+      停止掃描: "Stop scanning",
+      選擇二維碼圖片: "Choose QR image",
+      選擇備份檔案: "Choose backup file",
+      "無法使用相機，請檢查相機權限，或改用「選擇二維碼圖片」。":
+        'Unable to use the camera. Check the camera permission, or use "Choose QR image" instead.',
+      圖片中找不到二維碼: "No QR code found in the image",
+      無效的匯出資料: "Invalid export data",
+      "此匯出資料已加密，請輸入密碼。":
+        "This export is encrypted. Please enter its password.",
+      解鎖: "Unlock",
+      "解鎖中⋯⋯": "Unlocking...",
+      密碼錯誤或資料已損壞: "Wrong password or damaged data",
       協助: "Support",
       顯示時間: "Hours",
       "public-holiday": "HOL",
@@ -327,6 +362,12 @@ const resources = {
       "The place most profound you is ": "令你感受最深的環境是",
       "And, what makes you most grateful is ": "最令你感恩的是",
       Review: "回顧",
+      匯出資料私隱提示:
+        "匯出資料包含你的收藏車站、路線及個人設定，可能透露你的住址、工作地點及出行習慣。請勿將連結、二維碼、備份檔案或密碼分享給不信任的人。建議使用較長的密碼，並與匯出資料分開傳送。忘記密碼將無法還原匯出資料。",
+      資料過多提示:
+        "資料過多，無法以二維碼顯示，請使用備份檔案。通訊軟件可能會截斷過長的連結；如無法開啟連結，請將連結貼到「資料匯入」頁面。",
+      未加密匯出提示:
+        "未加密：任何取得連結、二維碼或備份檔案的人都能讀取你的資料。此選項使用原有（v1）格式，舊版本應用程式亦可匯入。",
     },
   },
 };
