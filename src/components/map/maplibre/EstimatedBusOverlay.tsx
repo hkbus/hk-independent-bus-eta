@@ -352,13 +352,15 @@ const EstimatedBusOverlay = ({
             onClose={() => setSelectedKey(null)}
             closeOnClick={false}
           >
-            <div>
-              {t("estimated-position")} · ~
-              {selectedBus.etaMinutes.toFixed(1)} min to{" "}
-              {stops[selectedBus.nextStopSeq]?.name?.[language] ?? ""}
-            </div>
-            <div style={{ fontSize: 10, opacity: 0.7 }}>
-              {t("estimated-not-gps")}
+            <div style={{ color: "#000" }}>
+              <div>
+                {t("estimated-position")} · ~
+                {selectedBus.etaMinutes.toFixed(1)} min to{" "}
+                {stops[selectedBus.nextStopSeq]?.name?.[language] ?? ""}
+              </div>
+              <div style={{ fontSize: 10, opacity: 0.7 }}>
+                {t("estimated-not-gps")}
+              </div>
             </div>
           </Popup>
         );
