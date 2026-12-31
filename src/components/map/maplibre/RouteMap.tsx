@@ -71,14 +71,19 @@ const RouteMap = ({
   companies,
   onMarkerClick,
 }: RouteMapProps) => {
-  const { geolocation, geoPermission, updateGeoPermission } =
-    useContext(AppContext);
+  const {
+    geolocation,
+    geoPermission,
+    updateGeoPermission,
+    showEstimatedBusPositions,
+    toggleShowEstimatedBusPositions,
+  } = useContext(AppContext);
   const {
     db: { stopList },
   } = useContext(DbContext);
   const language = useLanguage();
   const { t } = useTranslation();
-  const [showEstimated, setShowEstimated] = useState(false);
+  const showEstimated = showEstimatedBusPositions;
   const stops = useMemo(
     () => stopIds.map((sid) => stopList[sid]),
     [stopList, stopIds]
@@ -237,8 +242,8 @@ const RouteMap = ({
         <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <input
             type="checkbox"
-            checked={showEstimated}
-            onChange={(e) => setShowEstimated(e.target.checked)}
+            checked={showEstimatedBusPositions}
+            onChange={() => toggleShowEstimatedBusPositions()}
           />
           {t("show-estimated-bus-positions")}
         </label>
@@ -342,13 +347,13 @@ const RouteMap = ({
           );
         })}
 
-        {/* Estimated bus positions (beta). */}
+        {/* Estimated vehicle positions (beta). */}
         <EstimatedBusOverlay
           key={routeId}
           stops={stops}
           waypoints={waypoints}
           estimatedEtas={estimatedEtas}
-          showEstimated={showEstimated}
+          showEstimated={showEstimatedBusPositions}
         />
 
         <SelfCircle />

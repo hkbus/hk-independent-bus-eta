@@ -94,6 +94,10 @@ export interface AppState {
    */
   isRecentSearchShown: boolean;
   /**
+   * Show estimated vehicle positions (beta)
+   */
+  showEstimatedBusPositions: boolean;
+  /**
    * Font size
    */
   fontSize: number;
@@ -137,6 +141,7 @@ interface AppContextValue extends AppState {
   updateRefreshInterval: (interval: number) => void;
   toggleAnnotateScheduled: () => void;
   toggleIsRecentSearchShown: () => void;
+  toggleShowEstimatedBusPositions: () => void;
   changeLanguage: (lang: Language) => void;
   setFontSize: (fontSize: number) => void;
   importAppState: (appState: AppState) => void;
@@ -252,6 +257,9 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       ),
       isRecentSearchShown: !!JSON.parse(
         localStorage.getItem("isRecentSearchShown") ?? "true"
+      ),
+      showEstimatedBusPositions: !!JSON.parse(
+        localStorage.getItem("showEstimatedBusPositions") ?? "false"
       ),
       isVisible: true,
       analytics:
@@ -635,6 +643,14 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
     );
   }, []);
 
+  const toggleShowEstimatedBusPositions = useCallback(() => {
+    setStateRaw(
+      produce((state: State) => {
+        state.showEstimatedBusPositions = !state.showEstimatedBusPositions;
+      })
+    );
+  }, []);
+
   const changeLanguage = useCallback(
     (lang: Language) => {
       i18n.changeLanguage(lang);
@@ -791,6 +807,13 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
   }, [state.isRecentSearchShown]);
 
   useEffect(() => {
+    localStorage.setItem(
+      "showEstimatedBusPositions",
+      JSON.stringify(state.showEstimatedBusPositions)
+    );
+  }, [state.showEstimatedBusPositions]);
+
+  useEffect(() => {
     localStorage.setItem("analytics", JSON.stringify(state.analytics));
   }, [state.analytics]);
 
@@ -861,6 +884,7 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       updateRefreshInterval,
       toggleAnnotateScheduled,
       toggleIsRecentSearchShown,
+      toggleShowEstimatedBusPositions,
       changeLanguage,
       setFontSize,
       importAppState,
@@ -894,6 +918,7 @@ export const AppContextProvider = ({ children }: AppContextProviderProps) => {
       updateRefreshInterval,
       toggleAnnotateScheduled,
       toggleIsRecentSearchShown,
+      toggleShowEstimatedBusPositions,
       changeLanguage,
       setFontSize,
       importAppState,
