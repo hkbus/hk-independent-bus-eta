@@ -32,6 +32,7 @@ const DataExport = () => {
     busSortOrder,
     analytics,
     isRecentSearchShown,
+    showEstimatedBusPositions,
   } = useContext(AppContext);
 
   const exportUrl = useMemo<string>(
@@ -56,6 +57,7 @@ const DataExport = () => {
               busSortOrder,
               analytics,
               isRecentSearchShown,
+              showEstimatedBusPositions,
             },
             null,
             0
@@ -80,6 +82,7 @@ const DataExport = () => {
       language,
       analytics,
       isRecentSearchShown,
+      showEstimatedBusPositions,
     ]
   );
   const [isCopied, setIsCopied] = useState<boolean>(false);

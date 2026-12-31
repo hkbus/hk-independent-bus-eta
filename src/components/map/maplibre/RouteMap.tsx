@@ -14,7 +14,10 @@ import type { Location as GeoLocation } from "hk-bus-eta";
 import AppContext from "../../../context/AppContext";
 import DbContext from "../../../context/DbContext";
 import useLanguage from "../../../hooks/useTranslation";
+import { useTranslation } from "react-i18next";
 import { useRoutePath } from "../../../hooks/useRoutePath";
+import { useEstimatedBusLocations } from "../../../hooks/useEstimatedBusLocations";
+import EstimatedBusOverlay from "./EstimatedBusOverlay";
 import { checkPosition, getLineColor, locationEqual } from "../../../utils";
 import BaseMap from "./BaseMap";
 import SelfCircle from "./SelfCircle";
@@ -68,17 +71,54 @@ const RouteMap = ({
   companies,
   onMarkerClick,
 }: RouteMapProps) => {
-  const { geolocation, geoPermission, updateGeoPermission } =
-    useContext(AppContext);
+  const {
+    geolocation,
+    geoPermission,
+    updateGeoPermission,
+    showEstimatedBusPositions,
+    toggleShowEstimatedBusPositions,
+  } = useContext(AppContext);
   const {
     db: { stopList },
   } = useContext(DbContext);
   const language = useLanguage();
+  const { t } = useTranslation();
+  const showEstimated = showEstimatedBusPositions;
   const stops = useMemo(
     () => stopIds.map((sid) => stopList[sid]),
     [stopList, stopIds]
   );
   const routePath = useRoutePath(routeId, stops);
+  const estimatedEtas = useEstimatedBusLocations(routeId, stops, showEstimated);
+
+  const waypoints = useMemo(() => {
+    const coordsList: [number, number][] = [];
+    const features = routePath?.features ?? [];
+    for (const f of features) {
+      const coords = (f as any)?.geometry?.coordinates;
+      if (!Array.isArray(coords)) continue;
+      if (coords.length && typeof coords[0] === "number") {
+        coordsList.push(coords as [number, number]);
+      } else {
+        for (const c of coords) {
+          if (Array.isArray(c) && c.length >= 2 && typeof c[0] === "number") {
+            coordsList.push([c[0], c[1]]);
+          } else if (Array.isArray(c)) {
+            for (const sub of c) {
+              if (
+                Array.isArray(sub) &&
+                sub.length >= 2 &&
+                typeof sub[0] === "number"
+              ) {
+                coordsList.push([sub[0], sub[1]]);
+              }
+            }
+          }
+        }
+      }
+    }
+    return coordsList.length >= 2 ? coordsList : null;
+  }, [routePath]);
 
   const mapRef = useRef<RouteMapRef>({
     initialCenter: stops[stopIdx] ? stops[stopIdx].location : checkPosition(),
@@ -185,7 +225,29 @@ const RouteMap = ({
   }, [isJointly]);
 
   return (
-    <Box id="route-map" sx={rootSx}>
+    <Box id="route-map" sx={{ ...rootSx, position: "relative" }}>
+      <Box
+        sx={{
+          position: "absolute",
+          top: 8,
+          right: 8,
+          zIndex: 10,
+          background: "rgba(255,255,255,0.85)",
+          borderRadius: 1,
+          px: 1,
+          py: 0.5,
+          fontSize: 12,
+        }}
+      >
+        <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <input
+            type="checkbox"
+            checked={showEstimatedBusPositions}
+            onChange={() => toggleShowEstimatedBusPositions()}
+          />
+          {t("show-estimated-bus-positions")}
+        </label>
+      </Box>
       <SunStrip
         routePath={routePath}
         side="left"
@@ -284,6 +346,15 @@ const RouteMap = ({
             </Marker>
           );
         })}
+
+        {/* Estimated vehicle positions (beta). */}
+        <EstimatedBusOverlay
+          key={routeId}
+          stops={stops}
+          waypoints={waypoints}
+          estimatedEtas={estimatedEtas}
+          showEstimated={showEstimatedBusPositions}
+        />
 
         <SelfCircle />
         <CenterControl onClick={onClickJumpToMyLocation} />

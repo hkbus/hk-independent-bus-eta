@@ -133,6 +133,7 @@ const DataImport = () => {
       refreshInterval: obj.refreshInterval ?? 30,
       annotateScheduled: obj.annotateScheduled ?? true,
       isRecentSearchShown: obj.isRecentSearchShown ?? true,
+      showEstimatedBusPositions: obj.showEstimatedBusPositions ?? false,
       fontSize: obj.fontSize ?? 16,
       searchRange: obj.searchRange ?? DEFAULT_SEARCH_RANGE,
       isSearching: obj.isSearching ?? false,
