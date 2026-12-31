@@ -217,6 +217,9 @@ const resources = {
       "支援 WearOS 及 WatchOS 平台": "Support WearOS & WatchOS",
       地圖資源: "Map Resources",
       同感心: "Empathy",
+      "show-estimated-bus-positions": "Show estimated bus positions (Beta)",
+      "estimated-position": "Estimated position",
+      "estimated-not-gps": "ETA-based estimate, not live GPS",
     },
   },
   zh: {
@@ -327,6 +330,9 @@ const resources = {
       "The place most profound you is ": "令你感受最深的環境是",
       "And, what makes you most grateful is ": "最令你感恩的是",
       Review: "回顧",
+      "show-estimated-bus-positions": "顯示估算巴士位置（測試版）",
+      "estimated-position": "估算位置",
+      "estimated-not-gps": "基於到站預報估算，非實時 GPS",
     },
   },
 };
