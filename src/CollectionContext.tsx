@@ -1,9 +1,16 @@
 import { sanitizeCollections } from "./utils/collectionOps";
-import React, { useState, useCallback, useEffect, useMemo } from "react";
+import React, {
+  useState,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+} from "react";
 import { DaySchedule, RouteCollection } from "./@types/types";
-import { isStrings } from "./utils";
+import { followRenamedRoutes, isStrings } from "./utils";
 import { DEFAULT_DAY_SCHEDULE, DEFAULT_ROUTE_COLLECTION } from "./constants";
 import { produce } from "immer";
+import DbContext from "./context/DbContext";
 
 export interface CollectionState {
   savedStops: string[];
@@ -310,6 +317,24 @@ export const CollectionContextProvider = ({
     },
     []
   );
+
+  const {
+    db: { routeList },
+  } = useContext(DbContext);
+
+  useEffect(() => {
+    setStateRaw((prev) => {
+      const savedEtas = followRenamedRoutes(prev.savedEtas, routeList);
+      const collections = prev.collections.map((collection) => {
+        const list = followRenamedRoutes(collection.list, routeList);
+        return list === collection.list ? collection : { ...collection, list };
+      });
+      return savedEtas === prev.savedEtas &&
+        collections.every((v, idx) => v === prev.collections[idx])
+        ? prev
+        : { ...prev, savedEtas, collections };
+    });
+  }, [routeList, state.savedEtas, state.collections]);
 
   useEffect(() => {
     persist("savedEtas", state.savedEtas);
