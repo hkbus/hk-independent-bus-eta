@@ -1306,7 +1306,10 @@ describe("route-search time logic", () => {
       "utf8"
     );
     assert.match(workerSrc, /id:\s*"walk-direct"/);
-    assert.match(workerSrc, /directWalkMeters >= 20 && directWalkMeters <= 2500/);
+    assert.match(
+      workerSrc,
+      /directWalkMeters >= 20 && directWalkMeters <= 2500/
+    );
   });
 
   it("returns no options when origin and destination are the same stop (<20m)", () => {
@@ -1320,7 +1323,8 @@ describe("route-search time logic", () => {
         messages.push(msg);
       },
       self: {} as Record<string, unknown>,
-      onmessage: null as ((e: { data: Record<string, unknown> }) => void) | null,
+      onmessage: null as
+        ((e: { data: Record<string, unknown> }) => void) | null,
       Math,
       Date,
       Map,

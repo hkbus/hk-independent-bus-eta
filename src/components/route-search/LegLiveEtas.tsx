@@ -144,7 +144,8 @@ const LegLiveEtas = ({
     if (catchable.length === 0) {
       return recentBefore.slice(-1);
     }
-    const maxBefore = catchable.length >= 3 ? 0 : Math.min(1, recentBefore.length);
+    const maxBefore =
+      catchable.length >= 3 ? 0 : Math.min(1, recentBefore.length);
     return recentBefore
       .slice(maxBefore === 0 ? recentBefore.length : -maxBefore)
       .concat(catchable)

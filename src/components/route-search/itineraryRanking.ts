@@ -162,7 +162,8 @@ export const filterActiveItineraries = ({
       cursorMs += (leg.estRideMin + 1) * 60000;
     }
     return (
-      hasTransit || (it.legs.length > 0 && it.legs.every((l) => l.type === "walk"))
+      hasTransit ||
+      (it.legs.length > 0 && it.legs.every((l) => l.type === "walk"))
     );
   };
 
