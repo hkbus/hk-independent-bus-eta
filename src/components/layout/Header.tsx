@@ -16,6 +16,7 @@ import {
   Settings as SettingsIcon,
   SettingsBrightness as SettingsBrightnessIcon,
   WbSunny as WbSunnyIcon,
+  WbTwilight as WbTwilightIcon,
   DarkMode as DarkModeIcon,
   WifiOff as WifiOffIcon,
   Search as SearchIcon,
@@ -263,6 +264,7 @@ const Header = () => {
           )}
           {_colorMode === "light" && <WbSunnyIcon fontSize="small" />}
           {_colorMode === "dark" && <DarkModeIcon fontSize="small" />}
+          {_colorMode === "sun" && <WbTwilightIcon fontSize="small" />}
         </IconButton>
         <IconButton
           component={Link}
@@ -290,8 +292,8 @@ const rootSx: SxProps<Theme> = {
 const appTitleSx: SxProps<Theme> = {
   backgroundImage: (t) =>
     t.palette.mode === "light"
-      ? "url(/img/logo128.png)"
-      : "url(/img/dark-32.jpg)",
+      ? `url(${import.meta.env.BASE_URL}img/logo128.png)`
+      : `url(${import.meta.env.BASE_URL}img/dark-32.jpg)`,
   backgroundSize: "contain",
   width: 32,
   height: 32,

@@ -1,4 +1,4 @@
-import { Paper, Link } from "@mui/material";
+import { Paper } from "@mui/material";
 
 const PrivacyPolicy = () => {
   return (
@@ -29,47 +29,21 @@ const PrivacyPolicy = () => {
         <strong>Information Collection and Use</strong>
       </p>{" "}
       <p>
-        For a better experience, while using our Service, we may require you to
-        provide us with certain personally identifiable information, including
-        but not limited to device ID. The information that we request will be
-        retained by us and used as described in this privacy policy.
+        We do not use third-party analytics, and we do not assign you or your
+        device an ID.
       </p>{" "}
-      <div>
-        <p>
-          The app does use third-party services that may collect information
-          used to identify you. You can disable the collection of information at
-          anytime in the settings.
-          <br />
-          This does not affect users using the hkbus.app ios app, in which the
-          analytics are disabled.
-        </p>{" "}
-        <p>
-          Link to the privacy policy of third-party service providers used by
-          the app
-        </p>{" "}
-        <ul>
-          <li>
-            <Link
-              href="https://marketingplatform.google.com/about/analytics/terms/us/"
-              target="_blank"
-              rel="noopener noreferrer"
-              color="secondary"
-            >
-              Google Analytics
-            </Link>
-          </li>
-          <li>
-            <Link
-              href="https://firebase.google.com/policies/analytics"
-              target="_blank"
-              rel="noopener noreferrer"
-              color="secondary"
-            >
-              Google Analytics for Firebase
-            </Link>
-          </li>
-        </ul>
-      </div>{" "}
+      <p>
+        To count active users, the app sends one check-in request the first time
+        it is opened each day, and one the first time it is opened each month.
+        These requests carry no ID, no cookie and no information about what you
+        viewed. The date of the last check-in is stored only on your device. We
+        publish only the total counts.
+      </p>{" "}
+      <p>
+        hkbus.app is delivered through Cloudflare and GitHub Pages. As with any
+        website, they receive your IP address and browser type with each
+        request. We do not use these to identify you.
+      </p>{" "}
       <p>
         <strong>Log Data</strong>
       </p>{" "}
@@ -177,7 +151,7 @@ const PrivacyPolicy = () => {
         advised to review this page periodically for any changes. We will notify
         you of any changes by posting the new Privacy Policy on this page.
       </p>{" "}
-      <p>This policy is effective as of 2022-10-28</p>{" "}
+      <p>This policy is effective as of 2027-01-02</p>{" "}
       <p>
         <strong>Contact Us</strong>
       </p>{" "}

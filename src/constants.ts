@@ -16,7 +16,18 @@ export const ETA_FORMAT_STR = {
 };
 
 export const TRANSPORT_SEARCH_OPTIONS: Record<BoardTabType, Company[]> = {
-  recent: ["kmb", "ctb", "lrtfeeder", "nlb", "gmb", "lightRail", "mtr"],
+  recent: [
+    "kmb",
+    "ctb",
+    "lrtfeeder",
+    "nlb",
+    "gmb",
+    "lightRail",
+    "mtr",
+    "sunferry",
+    "fortuneferry",
+    "hkkf",
+  ],
   all: [
     "kmb",
     "ctb",

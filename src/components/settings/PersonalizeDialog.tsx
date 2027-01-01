@@ -14,14 +14,14 @@ import {
 } from "@mui/icons-material";
 import { useTranslation } from "react-i18next";
 import OptionsList from "./OptionsList";
-import UserContentManagement from "./UserContentManagement";
+import AppearanceSettings from "./AppearanceSettings";
 
 interface PersonalizeModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-type TabType = "options" | "manage";
+type TabType = "options" | "appearance";
 
 const PersonalizeDialog = ({ open, onClose }: PersonalizeModalProps) => {
   const [tab, setTab] = useState<TabType>("options");
@@ -50,15 +50,17 @@ const PersonalizeDialog = ({ open, onClose }: PersonalizeModalProps) => {
             </IconButton>
           )}
           {t(tab === "options" ? "個性化設定" : "")}
-          {t(tab === "manage" ? "管理收藏" : "")}
+          {t(tab === "appearance" ? "外觀" : "")}
         </Box>
         <IconButton onClick={handleClose}>
           <CloseIcon />
         </IconButton>
       </DialogTitle>
       <Divider />
-      {tab === "options" && <OptionsList goToManage={() => setTab("manage")} />}
-      {tab === "manage" && <UserContentManagement />}
+      {tab === "options" && (
+        <OptionsList goToAppearance={() => setTab("appearance")} />
+      )}
+      {tab === "appearance" && <AppearanceSettings />}
     </Dialog>
   );
 };

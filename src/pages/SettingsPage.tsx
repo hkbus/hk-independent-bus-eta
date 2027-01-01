@@ -2,12 +2,11 @@ import { useContext, useEffect, useState, useMemo, useCallback } from "react";
 import AppContext from "../context/AppContext";
 import {
   Avatar,
-  Divider,
   List,
-  ListItem,
   ListItemButton,
   ListItemAvatar,
   ListItemText,
+  ListSubheader,
   Paper,
   Snackbar,
   Typography,
@@ -20,16 +19,11 @@ import {
   LocationOn as LocationOnIcon,
   LocationOff as LocationOffIcon,
   MonetizationOn as MonetizationOnIcon,
-  DataUsage as DataUsageIcon,
-  GitHub as GitHubIcon,
   Share as ShareIcon,
   Telegram as TelegramIcon,
-  Fingerprint as FingerprintIcon,
-  Gavel as GavelIcon,
   InsertEmoticon as InsertEmoticonIcon,
-  SsidChart as SsidChartIcon,
-  BarChart as BarChartIcon,
   Info as InfoIcon,
+  NewReleases as NewReleasesIcon,
   SendToMobile as SendToMobileIcon,
   HelpOutline as HelpIcon,
   QuestionAnswerOutlined as FaqIcon,
@@ -37,7 +31,7 @@ import {
   SyncDisabled as SyncDisabledIcon,
   SecurityUpdate as SecurityUpdateIcon,
   Watch as WatchIcon,
-  Map as MapIcon,
+  Bookmarks as BookmarksIcon,
 } from "@mui/icons-material";
 import { visuallyHidden } from "@mui/utils";
 import { useTranslation } from "react-i18next";
@@ -50,6 +44,7 @@ import {
 } from "../utils";
 import InstallDialog from "../components/settings/InstallDialog";
 import Donations from "../Donations";
+import AboutDialog from "../components/settings/AboutDialog";
 import PersonalizeDialog from "../components/settings/PersonalizeDialog";
 import { useNavigate } from "react-router-dom";
 import ReactNativeContext from "../context/ReactNativeContext";
@@ -64,21 +59,15 @@ const Settings = () => {
     autoRenew,
     toggleAutoDbRenew,
   } = useContext(DbContext);
-  const {
-    geoPermission,
-    updateGeoPermission,
-    vibrateDuration,
-    toggleAnalytics,
-    analytics,
-    openUrl,
-  } = useContext(AppContext);
-  const { debug, toggleDebug } = useContext(ReactNativeContext);
+  const { geoPermission, updateGeoPermission, vibrateDuration, openUrl } =
+    useContext(AppContext);
   const { os } = useContext(ReactNativeContext);
   const [updating, setUpdating] = useState(false);
   const [showGeoPermissionDenied, setShowGeoPermissionDenied] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [isOpenInstallDialog, setIsOpenInstallDialog] = useState(false);
   const [isPersonalizeDialog, setIsPersonalizeDialog] = useState(false);
+  const [isAboutDialog, setIsAboutDialog] = useState(false);
 
   const { t } = useTranslation();
   const language = useLanguage();
@@ -151,11 +140,116 @@ const Settings = () => {
             />
           </ListItemButton>
         )}
+        <ListSubheader disableSticky sx={subheaderSx}>
+          {t("一般")}
+        </ListSubheader>
+        <ListItemButton
+          onClick={() => {
+            vibrate(vibrateDuration);
+            setIsPersonalizeDialog(true);
+          }}
+        >
+          <ListItemAvatar>
+            <Avatar>
+              <InsertEmoticonIcon />
+            </Avatar>
+          </ListItemAvatar>
+          <ListItemText
+            primary={t("個性化設定")}
+            secondary={t("日夜模式、時間格式、路線次序等")}
+          />
+        </ListItemButton>
+        <ListItemButton
+          onClick={() => {
+            vibrate(vibrateDuration);
+            if (geoPermission === "granted") {
+              updateGeoPermission("closed");
+            } else if (
+              geoPermission === "force-opening" ||
+              geoPermission === "opening"
+            ) {
+              updateGeoPermission("closed");
+            } else {
+              updateGeoPermission("force-opening", () => {
+                setShowGeoPermissionDenied(true);
+              });
+            }
+          }}
+        >
+          <ListItemAvatar>
+            <Avatar>
+              {geoPermission === "granted" ? (
+                <LocationOnIcon />
+              ) : (
+                <LocationOffIcon />
+              )}
+            </Avatar>
+          </ListItemAvatar>
+          <ListItemText
+            primary={t("地理位置定位功能")}
+            secondary={t(
+              geoPermission === "granted"
+                ? "開啟"
+                : geoPermission === "opening" ||
+                    geoPermission === "force-opening"
+                  ? "開啟中..."
+                  : "關閉"
+            )}
+          />
+        </ListItemButton>
+        <ListSubheader disableSticky sx={subheaderSx}>
+          {t("收藏及備份")}
+        </ListSubheader>
+        <ListItemButton
+          onClick={() => {
+            vibrate(vibrateDuration);
+            navigate(`/${language}/collections-edit`);
+          }}
+        >
+          <ListItemAvatar>
+            <Avatar>
+              <BookmarksIcon />
+            </Avatar>
+          </ListItemAvatar>
+          <ListItemText
+            primary={t("管理收藏")}
+            secondary={t("新增、排序及整理路線與車站")}
+          />
+        </ListItemButton>
+        <ListItemButton
+          onClick={() => {
+            vibrate(vibrateDuration);
+            navigate(`/${language}/export`);
+          }}
+        >
+          <ListItemAvatar>
+            <Avatar>
+              <SendToMobileIcon />
+            </Avatar>
+          </ListItemAvatar>
+          <ListItemText primary={t("資料匯出")} />
+        </ListItemButton>
+        <ListItemButton
+          onClick={() => {
+            vibrate(vibrateDuration);
+            navigate(`/${language}/import`);
+          }}
+        >
+          <ListItemAvatar>
+            <Avatar>
+              <SecurityUpdateIcon />
+            </Avatar>
+          </ListItemAvatar>
+          <ListItemText primary={t("資料匯入")} />
+        </ListItemButton>
+        <ListSubheader disableSticky sx={subheaderSx}>
+          {t("更新")}
+        </ListSubheader>
         {(import.meta.env.VITE_COMMIT_HASH || import.meta.env.VITE_VERSION) && (
           <ListItemButton onClick={updateApp}>
             <ListItemAvatar>
               <Avatar>
-                <InfoIcon />
+                <NewReleasesIcon />
               </Avatar>
             </ListItemAvatar>
             <ListItemText
@@ -196,45 +290,6 @@ const Settings = () => {
             }
           />
         </ListItemButton>
-        <Divider />
-        <ListItemButton
-          onClick={() => {
-            vibrate(vibrateDuration);
-            if (geoPermission === "granted") {
-              updateGeoPermission("closed");
-            } else if (
-              geoPermission === "force-opening" ||
-              geoPermission === "opening"
-            ) {
-              updateGeoPermission("closed");
-            } else {
-              updateGeoPermission("force-opening", () => {
-                setShowGeoPermissionDenied(true);
-              });
-            }
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar>
-              {geoPermission === "granted" ? (
-                <LocationOnIcon />
-              ) : (
-                <LocationOffIcon />
-              )}
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText
-            primary={t("地理位置定位功能")}
-            secondary={t(
-              geoPermission === "granted"
-                ? "開啟"
-                : geoPermission === "opening" ||
-                    geoPermission === "force-opening"
-                  ? "開啟中..."
-                  : "關閉"
-            )}
-          />
-        </ListItemButton>
         <ListItemButton
           onClick={() => {
             vibrate(vibrateDuration);
@@ -249,49 +304,60 @@ const Settings = () => {
             secondary={t(autoRenew ? "開啟" : "關閉")}
           />
         </ListItemButton>
+        <ListSubheader disableSticky sx={subheaderSx}>
+          {t("支援及分享")}
+        </ListSubheader>
         <ListItemButton
           onClick={() => {
             vibrate(vibrateDuration);
-            setIsPersonalizeDialog(true);
+            openUrl("/faq");
           }}
         >
           <ListItemAvatar>
             <Avatar>
-              <InsertEmoticonIcon />
+              <FaqIcon />
             </Avatar>
           </ListItemAvatar>
           <ListItemText
-            primary={t("個性化設定")}
-            secondary={t("日夜模式、時間格式、路線次序等")}
+            primary={t("FAQ")}
+            secondary="Eng Version is currently not available"
           />
         </ListItemButton>
-        <ListItemButton
-          onClick={() => {
-            vibrate(vibrateDuration);
-            navigate(`/${language}/export`);
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar>
-              <SendToMobileIcon />
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText primary={t("資料匯出")} />
-        </ListItemButton>
-        <ListItemButton
-          onClick={() => {
-            vibrate(vibrateDuration);
-            navigate(`/${language}/import`);
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar>
-              <SecurityUpdateIcon />
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText primary={t("資料匯入")} />
-        </ListItemButton>
-        <Divider />
+        {!iOSRNWebView() ? (
+          <ListItemButton
+            onClick={() => {
+              vibrate(vibrateDuration);
+              openUrl("https://t.me/hkbusapp");
+            }}
+          >
+            <ListItemAvatar>
+              <Avatar>
+                <TelegramIcon />
+              </Avatar>
+            </ListItemAvatar>
+            <ListItemText
+              primary={t("Telegram 交流區")}
+              secondary={t("歡迎意見及技術交流")}
+            />
+          </ListItemButton>
+        ) : (
+          <ListItemButton
+            onClick={() => {
+              vibrate(vibrateDuration);
+              navigate(`/${language}/support`);
+            }}
+          >
+            <ListItemAvatar>
+              <Avatar>
+                <HelpIcon />
+              </Avatar>
+            </ListItemAvatar>
+            <ListItemText
+              primary={t("協助")}
+              secondary={t("歡迎意見及技術交流")}
+            />
+          </ListItemButton>
+        )}
         <ListItemButton
           onClick={() => {
             vibrate(vibrateDuration);
@@ -338,72 +404,6 @@ const Settings = () => {
             </ListItemButton>
           )
         }
-        {!iOSRNWebView() ? (
-          <ListItemButton
-            onClick={() => {
-              vibrate(vibrateDuration);
-              openUrl("https://t.me/hkbusapp");
-            }}
-          >
-            <ListItemAvatar>
-              <Avatar>
-                <TelegramIcon />
-              </Avatar>
-            </ListItemAvatar>
-            <ListItemText
-              primary={t("Telegram 交流區")}
-              secondary={t("歡迎意見及技術交流")}
-            />
-          </ListItemButton>
-        ) : (
-          <ListItemButton
-            onClick={() => {
-              vibrate(vibrateDuration);
-              navigate(`/${language}/support`);
-            }}
-          >
-            <ListItemAvatar>
-              <Avatar>
-                <HelpIcon />
-              </Avatar>
-            </ListItemAvatar>
-            <ListItemText
-              primary={t("協助")}
-              secondary={t("歡迎意見及技術交流")}
-            />
-          </ListItemButton>
-        )}
-        {!iOSRNWebView() && (
-          <ListItemButton onClick={toggleAnalytics}>
-            <ListItemAvatar>
-              <Avatar>
-                <BarChartIcon />
-              </Avatar>
-            </ListItemAvatar>
-            <ListItemText
-              primary={"Google Analytics"}
-              secondary={t(analytics ? "開啟" : "關閉")}
-            />
-          </ListItemButton>
-        )}
-        <ListItemButton
-          onClick={() => {
-            vibrate(vibrateDuration);
-            openUrl(
-              "https://datastudio.google.com/embed/reporting/de590428-525e-4865-9d37-a955204b807a/page/psfZC"
-            );
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar>
-              <SsidChartIcon />
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText
-            primary={t("統計數據彙整")}
-            secondary={t("整理從 Google 收集的數據")}
-          />
-        </ListItemButton>
         {
           // @ts-expect-error harmonyBridger exists in Harmony OS only
           !iOSRNWebView() && typeof harmonyBridger === "undefined" && (
@@ -425,108 +425,25 @@ const Settings = () => {
             </ListItemButton>
           )
         }
-        <Divider />
+        <ListSubheader disableSticky sx={subheaderSx}>
+          {t("關於")}
+        </ListSubheader>
         <ListItemButton
           onClick={() => {
             vibrate(vibrateDuration);
-            openUrl(
-              import.meta.env.VITE_REPO_URL ||
-                `https://github.com/hkbus/hk-independent-bus-eta`
-            );
+            setIsAboutDialog(true);
           }}
         >
           <ListItemAvatar>
             <Avatar>
-              <GitHubIcon />
+              <InfoIcon />
             </Avatar>
           </ListItemAvatar>
           <ListItemText
-            primary={t("Source code")}
-            secondary={"GPL-3.0 License"}
+            primary={t("關於本應用程式")}
+            secondary={t("資料來源、私隱、條款等")}
           />
         </ListItemButton>
-        <ListItemButton
-          onClick={() => {
-            vibrate(vibrateDuration);
-            openUrl("/faq");
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar>
-              <FaqIcon />
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText
-            primary={t("FAQ")}
-            secondary="Eng Version is currently not available"
-          />
-        </ListItemButton>
-        <ListItemButton
-          onClick={() => {
-            vibrate(vibrateDuration);
-            openUrl(`https://instagram.com/chan_gua`);
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar sx={iconSx} src="/img/logo128.png" alt="App Logo"></Avatar>
-          </ListItemAvatar>
-          <ListItemText primary={t("圖標來源")} secondary={"陳瓜 Chan Gua"} />
-        </ListItemButton>
-        <ListItemButton
-          onClick={() => {
-            vibrate(vibrateDuration);
-            openUrl(`https://github.com/anscg/hk-pmtiles-generation`);
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar>
-              <MapIcon />
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText
-            primary={t("地圖資源")}
-            secondary={"HK pmtiles Generation by @anscg"}
-          />
-        </ListItemButton>
-        <ListItemButton
-          component={"a"}
-          href={`/${language}/privacy`}
-          onClick={() => {
-            vibrate(vibrateDuration);
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar>
-              <FingerprintIcon />
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText primary={t("隱私權聲明")} />
-        </ListItemButton>
-        <ListItemButton
-          component={"a"}
-          href={`/${language}/terms`}
-          onClick={() => {
-            vibrate(vibrateDuration);
-          }}
-        >
-          <ListItemAvatar>
-            <Avatar>
-              <GavelIcon />
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText primary={t("條款")} />
-        </ListItemButton>
-        <ListItem onClick={toggleDebug}>
-          <ListItemAvatar>
-            <Avatar>
-              <DataUsageIcon />
-            </Avatar>
-          </ListItemAvatar>
-          <ListItemText
-            primary={t("交通資料來源") + ` ${debug === true ? "DEBUG" : ""}`}
-            secondary={t("開放數據平台") + "  https://data.gov.hk"}
-          />
-        </ListItem>
       </List>
       <Snackbar
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
@@ -559,6 +476,10 @@ const Settings = () => {
         open={isPersonalizeDialog}
         onClose={() => setIsPersonalizeDialog(false)}
       />
+      <AboutDialog
+        open={isAboutDialog}
+        onClose={() => setIsAboutDialog(false)}
+      />
     </Paper>
   );
 };
@@ -567,7 +488,9 @@ export default Settings;
 
 const rootSx: SxProps<Theme> = {
   background: (theme) =>
-    theme.palette.mode === "dark" ? theme.palette.background.default : "white",
+    theme.palette.mode === "dark"
+      ? theme.palette.background.default
+      : theme.palette.background.paper,
   height: "calc(100vh - 120px)",
   overflowY: "scroll",
   "& .MuiAvatar-colorDefault": {
@@ -578,7 +501,7 @@ const rootSx: SxProps<Theme> = {
   },
 };
 
-const iconSx: SxProps<Theme> = {
-  filter: (theme) =>
-    theme.palette.mode === "dark" ? "grayscale(100%) brightness(0.5)" : "none",
+const subheaderSx: SxProps<Theme> = {
+  bgcolor: "inherit",
+  lineHeight: "36px",
 };

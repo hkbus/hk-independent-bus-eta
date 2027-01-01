@@ -72,10 +72,8 @@ export const locationEqual = (
 
 export const checkMobile = () => {
   let check = false;
-  //eslint-disable-next-line
   (function (a) {
     if (
-      //eslint-disable-next-line
       /(android|bb\d+|meego).+mobile|avantgo|bada\/|blackberry|blazer|compal|elaine|fennec|hiptop|iemobile|ip(hone|od)|iris|kindle|lge |maemo|midp|mmp|mobile.+firefox|netfront|opera m(ob|in)i|palm( os)?|phone|p(ixi|re)\/|plucker|pocket|psp|series(4|6)0|symbian|treo|up\.(browser|link)|vodafone|wap|windows ce|xda|xiino/i.test(
         a
       ) ||
@@ -565,11 +563,6 @@ export const iOSRNWebView = (): boolean => {
   return window.iOSRNWebView;
 };
 
-export const iOSTracking = (): boolean => {
-  // @ts-expect-error iOSRNWebView is for the react native mobile app
-  return window.iOSTracking;
-};
-
 export const isStrings = (input: unknown[]): input is string[] => {
   if (input.some((v) => typeof v !== "string")) {
     return false;
@@ -696,14 +689,16 @@ export const getLineColor = (
     if (forPlatform) {
       color = "#D3A809";
     } else {
-      switch (route) {
+      switch (route.replace(/\*$/, "")) {
         case "505":
           color = "#DA2127";
           break;
         case "507":
+        case "507P":
           color = "#00A652";
           break;
         case "610":
+        case "610P":
           color = "#551C15";
           break;
         case "614":
@@ -727,8 +722,14 @@ export const getLineColor = (
         case "751":
           color = "#F48221";
           break;
+        case "751P":
+          color = "#222222";
+          break;
         case "761P":
           color = "#6F2D91";
+          break;
+        default:
+          color = "#D3A809";
           break;
       }
     }

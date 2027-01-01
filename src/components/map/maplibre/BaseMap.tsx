@@ -87,6 +87,11 @@ export interface BaseMapProps extends ForwardedProps {
    * results list), which is what screen-reader users should use.
    */
   decorative?: boolean;
+  /**
+   * Height in px covered by a bottom overlay (e.g. draggable sheet) so the
+   * Lands Department badge stays visible above it. Default 0.
+   */
+  bottomInset?: number;
 }
 
 const BaseMap = ({
@@ -96,6 +101,7 @@ const BaseMap = ({
   showLandsDepartmentBadge = true,
   showZoomControl = true,
   decorative = true,
+  bottomInset = 0,
   onLoad,
   ...rest
 }: BaseMapProps) => {
@@ -151,8 +157,17 @@ const BaseMap = ({
       {showZoomControl && <NavigationControl position="top-left" />}
       {children}
       {showLandsDepartmentBadge && (
-        <Box sx={landsBadgeSx}>
-          <img src="/img/Lands_Department.svg" alt="Lands Department" />
+        <Box
+          sx={{
+            ...landsBadgeSx,
+            bottom: bottomInset > 0 ? bottomInset + 6 : 40,
+            transition: "bottom 200ms ease-out",
+          }}
+        >
+          <img
+            src={`${import.meta.env.BASE_URL}img/Lands_Department.svg`}
+            alt="Lands Department"
+          />
         </Box>
       )}
     </Map>

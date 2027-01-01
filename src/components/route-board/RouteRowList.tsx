@@ -12,6 +12,7 @@ interface RouteRowListProps {
     routeList: [string, RouteListEntry][];
     vibrateDuration: number;
     tab: "recent" | "all" | "bus" | "minibus" | "lightRail" | "mtr";
+    recentCount?: number;
   };
   index: number;
   style: React.CSSProperties | null;
@@ -19,7 +20,7 @@ interface RouteRowListProps {
 
 const RouteRowList = React.memo(
   ({
-    data: { routeList, vibrateDuration, tab },
+    data: { routeList, vibrateDuration, tab, recentCount = 0 },
     index,
     style,
   }: RouteRowListProps) => {
@@ -52,7 +53,9 @@ const RouteRowList = React.memo(
         onClick={handleClick}
         route={route}
         style={style ?? {}}
-        onRemove={tab === "recent" ? handleRemove : undefined}
+        onRemove={
+          tab === "recent" && index < recentCount ? handleRemove : undefined
+        }
       />
     );
   },

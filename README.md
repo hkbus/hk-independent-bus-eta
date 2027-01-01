@@ -2,6 +2,7 @@
 
 [![React](https://badges.aleen42.com/src/react.svg)](http://reactjs.org/) 
 [![Test](https://github.com/hkbus/hk-independent-bus-eta/actions/workflows/node.js.yml/badge.svg)](https://hkbus.app)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/hkbus/hk-independent-bus-eta)
 
 
 無廣告的巴士預報站整合了香港巴士（九巴、龍運、城巴、嶼巴、港鐵巴士）、綠色小巴、輕鐵及港鐵的到站預報，介面清晣直接，力求讓用戶快速獲得所需資訊。
@@ -19,7 +20,7 @@ ETA data is from [DATA.GOV.HK](https://data.gov.hk), [Common Data Spatial Infras
 
 ## Note
 
-The project is a [React](https://reactjs.org/) web app with [Material-UI](https://material-ui.com/). You can clone the project and host it by your own, for personal use. Please note that there are specific setups for `package.json` (i.e., ***homepage***) and Google Analytics Measure ID in `public/index.html`.
+The project is a [React](https://reactjs.org/) web app with [Material-UI](https://material-ui.com/). You can clone the project and host it by your own, for personal use. Please note that there are specific setups for `package.json` (i.e., ***homepage***).
 
 ## Docker
 

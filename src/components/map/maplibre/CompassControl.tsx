@@ -1,27 +1,75 @@
 import { useCallback, useContext } from "react";
 import { Box, type SxProps, type Theme } from "@mui/material";
 import { Explore as ExploreIcon } from "@mui/icons-material";
-import { isSafari, requestPermission } from "react-world-compass";
 import AppContext from "../../../context/AppContext";
+
+type PermissionRequester = {
+  requestPermission?: () => Promise<"granted" | "denied">;
+};
+
+/**
+ * True on iOS/iPadOS WebKit browsers (Safari, standalone PWA, CriOS, FxiOS)
+ * that gate Motion & Orientation access behind an explicit user gesture.
+ */
+export const supportsMotionPermissionRequest = (): boolean =>
+  typeof window !== "undefined" &&
+  typeof DeviceOrientationEvent !== "undefined" &&
+  typeof (DeviceOrientationEvent as unknown as PermissionRequester)
+    .requestPermission === "function";
+
+/**
+ * Requests Motion & Orientation access synchronously inside a user gesture
+ * so Safari shows the permission dialog instead of silently rejecting.
+ */
+export const requestMotionOrientationPermission = (): Promise<
+  "granted" | "denied"
+> => {
+  if (!supportsMotionPermissionRequest()) {
+    return Promise.resolve("granted");
+  }
+  const req = (DeviceOrientationEvent as unknown as PermissionRequester)
+    .requestPermission;
+  if (!req) return Promise.resolve("granted");
+  try {
+    return req().catch(() => "denied");
+  } catch {
+    return Promise.resolve("denied");
+  }
+};
 
 /**
  * Compass-permission prompt. Rendered as an absolutely-positioned
- * overlay inside `<BaseMap>`. Only visible on Safari while compass
- * permission has not been granted; clicking requests permission via
- * `react-world-compass`.
+ * overlay inside `<BaseMap>`. Visible on iOS/iPadOS browsers while
+ * Motion & Orientation permission has not been granted.
  */
-const CompassControl = () => {
+interface CompassControlProps {
+  sx?: Record<string, unknown>;
+}
+
+const CompassControl = ({ sx }: CompassControlProps = {}) => {
   const { compassPermission, setCompassPermission } = useContext(AppContext);
   const handleClick = useCallback(() => {
-    requestPermission().then((r) => {
+    requestMotionOrientationPermission().then((r) => {
       setCompassPermission(r);
     });
   }, [setCompassPermission]);
 
-  if (!isSafari || compassPermission === "granted") return null;
+  if (!supportsMotionPermissionRequest() || compassPermission === "granted") {
+    return null;
+  }
 
   return (
-    <Box sx={compassControlSx} onClick={handleClick}>
+    <Box
+      role="button"
+      tabIndex={0}
+      aria-label="Enable compass direction"
+      sx={
+        sx
+          ? ({ ...compassControlSx, ...sx } as SxProps<Theme>)
+          : compassControlSx
+      }
+      onClick={handleClick}
+    >
       <ExploreIcon sx={{ p: "3px", color: "black" }} />
     </Box>
   );

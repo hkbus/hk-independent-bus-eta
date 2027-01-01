@@ -12,7 +12,6 @@ import {
   ListItem,
 } from "@mui/material";
 import {
-  SwipeUpOutlined as SwipeUpIcon,
   Battery20 as Battery20Icon,
   BatteryStd as BatteryStdIcon,
   Delete as DeleteIcon,
@@ -20,6 +19,7 @@ import {
   DarkMode as DarkModeIcon,
   SettingsBrightness as SettingsBrightnessIcon,
   WbSunny as WbSunnyIcon,
+  WbTwilight as WbTwilightIcon,
   AllInclusive as AllInclusiveIcon,
   FilterAlt as FilterAltIcon,
   Vibration as VibrationIcon,
@@ -31,6 +31,8 @@ import {
   PushPin as PinIcon,
   Update as UpdateIcon,
   UpdateDisabled as UpdateDisabledIcon,
+  Animation as AnimationIcon,
+  MotionPhotosOff as MotionPhotosOffIcon,
   FormatSize as FormatSizeIcon,
   LooksOneRounded as LooksOneRoundedIcon,
 } from "@mui/icons-material";
@@ -39,12 +41,13 @@ import AppContext from "../../context/AppContext";
 import { vibrate } from "../../utils";
 import { useTranslation } from "react-i18next";
 import FontSizeSlider from "./FontSizeSlider";
+import { CUSTOM_THEME_ID, getPreset } from "../../theme";
 
 interface OptionsListProps {
-  goToManage: () => void;
+  goToAppearance: () => void;
 }
 
-const OptionsList = ({ goToManage }: OptionsListProps) => {
+const OptionsList = ({ goToAppearance }: OptionsListProps) => {
   const {
     resetUsageRecord,
     isRouteFilter,
@@ -56,7 +59,7 @@ const OptionsList = ({ goToManage }: OptionsListProps) => {
     etaFormat,
     toggleEtaFormat,
     _colorMode: colorMode,
-    toggleColorMode,
+    themeId,
     energyMode,
     toggleEnergyMode,
     platformMode,
@@ -69,24 +72,13 @@ const OptionsList = ({ goToManage }: OptionsListProps) => {
     toggleAnnotateScheduled,
     isRecentSearchShown,
     toggleIsRecentSearchShown,
+    reduceMotion,
+    toggleReduceMotion,
   } = useContext(AppContext);
   const { t } = useTranslation();
 
   return (
     <List sx={ListSx}>
-      <ListItemButton
-        onClick={() => {
-          vibrate(vibrateDuration);
-          goToManage();
-        }}
-      >
-        <ListItemAvatar>
-          <Avatar>
-            <SwipeUpIcon />
-          </Avatar>
-        </ListItemAvatar>
-        <ListItemText primary={t("管理收藏")} />
-      </ListItemButton>
       <ListItemButton
         onClick={() => {
           vibrate(vibrateDuration);
@@ -144,7 +136,7 @@ const OptionsList = ({ goToManage }: OptionsListProps) => {
       <ListItemButton
         onClick={() => {
           vibrate(vibrateDuration);
-          toggleColorMode();
+          goToAppearance();
         }}
       >
         <ListItemAvatar>
@@ -152,9 +144,15 @@ const OptionsList = ({ goToManage }: OptionsListProps) => {
             {colorMode === "system" && <SettingsBrightnessIcon />}
             {colorMode === "light" && <WbSunnyIcon />}
             {colorMode === "dark" && <DarkModeIcon />}
+            {colorMode === "sun" && <WbTwilightIcon />}
           </Avatar>
         </ListItemAvatar>
-        <ListItemText primary={t("外觀")} secondary={t(`color-${colorMode}`)} />
+        <ListItemText
+          primary={t("外觀")}
+          secondary={`${t(`color-${colorMode}`)} · ${t(
+            themeId === CUSTOM_THEME_ID ? "自訂" : getPreset(themeId).name
+          )}`}
+        />
       </ListItemButton>
       <ListItem>
         <ListItemAvatar>
@@ -253,6 +251,22 @@ const OptionsList = ({ goToManage }: OptionsListProps) => {
         <ListItemText
           primary={t("搜尋記錄")}
           secondary={t(isRecentSearchShown ? "開啟" : "關閉")}
+        />
+      </ListItemButton>
+      <ListItemButton
+        onClick={() => {
+          vibrate(vibrateDuration);
+          toggleReduceMotion();
+        }}
+      >
+        <ListItemAvatar>
+          <Avatar>
+            {reduceMotion ? <MotionPhotosOffIcon /> : <AnimationIcon />}
+          </Avatar>
+        </ListItemAvatar>
+        <ListItemText
+          primary={t("動畫效果")}
+          secondary={t(reduceMotion ? "關閉" : "開啟")}
         />
       </ListItemButton>
       <ListItemButton

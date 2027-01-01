@@ -1,5 +1,6 @@
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { useMap } from "react-map-gl/maplibre";
+import AppContext from "../../../context/AppContext";
 
 /**
  * Lat/lng coordinate input. Either an `[lat, lng]` tuple or an
@@ -42,6 +43,7 @@ export interface FitBoundsOpts {
  */
 export const useImperativeMap = (mapId?: string) => {
   const maps = useMap();
+  const { reduceMotion } = useContext(AppContext);
   const ref = mapId ? maps[mapId] : maps.current;
   // `.getMap()` returns the underlying maplibre-gl `Map`, which has
   // the richer API surface (flyTo/fitBounds/etc are also on the ref
@@ -51,18 +53,38 @@ export const useImperativeMap = (mapId?: string) => {
   return useMemo(
     () => ({
       flyTo: (center: LatLngLike, opts: FlyToOpts = {}) => {
-        map?.flyTo({ center: toLngLat(center), ...opts });
+        map?.flyTo({
+          center: toLngLat(center),
+          ...opts,
+          ...(reduceMotion && { animate: false }),
+        });
       },
       fitBounds: (bounds: LatLngBoundsLike, opts: FitBoundsOpts = {}) => {
-        const [sw, ne] = bounds;
-        map?.fitBounds([toLngLat(sw), toLngLat(ne)], opts);
+        const [a, b] = [toLngLat(bounds[0]), toLngLat(bounds[1])];
+        // MapLibre interprets fitBounds as [southWest, northEast] and wraps across
+        // the antimeridian (zooming out to the whole world) if sw.lng > ne.lng.
+        const sw: [number, number] = [
+          Math.min(a[0], b[0]),
+          Math.min(a[1], b[1]),
+        ];
+        const ne: [number, number] = [
+          Math.max(a[0], b[0]),
+          Math.max(a[1], b[1]),
+        ];
+        map?.fitBounds([sw, ne], {
+          ...opts,
+          ...(reduceMotion && { animate: false }),
+        });
       },
       /** Set center (and optionally zoom) without animation. */
       setView: (center: LatLngLike, zoom?: number) => {
         map?.jumpTo({ center: toLngLat(center), zoom });
       },
       panTo: (center: LatLngLike, opts?: { duration?: number }) => {
-        map?.panTo(toLngLat(center), opts);
+        map?.panTo(toLngLat(center), {
+          ...opts,
+          ...(reduceMotion && { animate: false }),
+        });
       },
       getCenter: (): { lat: number; lng: number } | null => {
         const c = map?.getCenter();
@@ -91,6 +113,6 @@ export const useImperativeMap = (mapId?: string) => {
       /** True iff the map is mounted and ready. */
       isReady: () => map !== undefined,
     }),
-    [map]
+    [map, reduceMotion]
   );
 };
