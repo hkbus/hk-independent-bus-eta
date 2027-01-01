@@ -344,7 +344,9 @@ const TransitStep = ({
                         <Box component="li" sx={stopItemSx}>
                           <Box
                             component="span"
-                            sx={isHere ? userStopDotSx : stopMiniDotSx(lineColor)}
+                            sx={
+                              isHere ? userStopDotSx : stopMiniDotSx(lineColor)
+                            }
                           />
                           <Box
                             component="span"
@@ -387,8 +389,8 @@ const TransitStep = ({
             >
               <Typography sx={metaSx}>
                 {t("乘搭")} {Math.max(1, offSeq - onSeq)} {t("個站")}（
-                {isGrouped ? leg.estRideMin : displayLeg.estRideMin}{" "}
-                {t("分鐘")}）
+                {isGrouped ? leg.estRideMin : displayLeg.estRideMin} {t("分鐘")}
+                ）
               </Typography>
               {showDotOnCollapsedSpine && userLocationBadge}
             </Box>

@@ -107,7 +107,14 @@ const SearchDetailSheet = ({
       return alt ?? leg;
     });
     return findUserOnItinerary(userLocation, displayLegs, routeList, stopList);
-  }, [hasLiveLocation, userLocation, itinerary.legs, legOptions, routeList, stopList]);
+  }, [
+    hasLiveLocation,
+    userLocation,
+    itinerary.legs,
+    legOptions,
+    routeList,
+    stopList,
+  ]);
 
   const fareText = useMemo(() => {
     void mtrFaresVersion;

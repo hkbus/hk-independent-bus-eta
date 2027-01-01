@@ -16,26 +16,32 @@ const S3: Location = { lat: 22.322, lng: 114.17 };
 
 describe("userLocationOnRoute", () => {
   it("snaps onto boarding, intermediate, and alighting stops within 120m", () => {
-    const atStart = locateUserOnStops(
-      { lat: S0.lat + 0.0003, lng: S0.lng },
-      [S0, S1, S2, S3]
-    );
+    const atStart = locateUserOnStops({ lat: S0.lat + 0.0003, lng: S0.lng }, [
+      S0,
+      S1,
+      S2,
+      S3,
+    ]);
     assert.ok(atStart);
     assert.equal(atStart.kind, "at");
     if (atStart.kind === "at") assert.equal(atStart.stopIdx, 0);
 
-    const atMid = locateUserOnStops(
-      { lat: S2.lat - 0.0004, lng: S2.lng },
-      [S0, S1, S2, S3]
-    );
+    const atMid = locateUserOnStops({ lat: S2.lat - 0.0004, lng: S2.lng }, [
+      S0,
+      S1,
+      S2,
+      S3,
+    ]);
     assert.ok(atMid);
     assert.equal(atMid.kind, "at");
     if (atMid.kind === "at") assert.equal(atMid.stopIdx, 2);
 
-    const atEnd = locateUserOnStops(
-      { lat: S3.lat + 0.0002, lng: S3.lng },
-      [S0, S1, S2, S3]
-    );
+    const atEnd = locateUserOnStops({ lat: S3.lat + 0.0002, lng: S3.lng }, [
+      S0,
+      S1,
+      S2,
+      S3,
+    ]);
     assert.ok(atEnd);
     assert.equal(atEnd.kind, "at");
     if (atEnd.kind === "at") assert.equal(atEnd.stopIdx, 3);

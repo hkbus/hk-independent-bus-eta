@@ -292,7 +292,10 @@ const AddressInput = ({
 
     const quickActions: AddressOption[] = [];
     let currentLocOption: AddressOption | null = null;
-    if (!hideCurrentLocation && ((hasGeoFix && userLocation) || onRequestCurrentLocation)) {
+    if (
+      !hideCurrentLocation &&
+      ((hasGeoFix && userLocation) || onRequestCurrentLocation)
+    ) {
       currentLocOption = {
         label: t("你的位置"),
         subtitle:

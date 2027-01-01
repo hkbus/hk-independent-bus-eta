@@ -36,10 +36,10 @@ export interface UserItineraryMatch {
 const isValidLocation = (loc: Location | null | undefined): loc is Location =>
   Boolean(
     loc &&
-      typeof loc.lat === "number" &&
-      Number.isFinite(loc.lat) &&
-      typeof loc.lng === "number" &&
-      Number.isFinite(loc.lng)
+    typeof loc.lat === "number" &&
+    Number.isFinite(loc.lat) &&
+    typeof loc.lng === "number" &&
+    Number.isFinite(loc.lng)
   );
 
 /**
@@ -120,10 +120,7 @@ export const locateUserOnStops = (
       return {
         kind: "at",
         stopIdx: bestSegFrom,
-        distanceMeters: getDistance(
-          userLocation,
-          stopLocations[bestSegFrom]!
-        ),
+        distanceMeters: getDistance(userLocation, stopLocations[bestSegFrom]!),
       };
     }
     if (bestSegT >= 1 - SEGMENT_SNAP_RATIO) {
