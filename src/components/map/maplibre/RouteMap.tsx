@@ -285,7 +285,7 @@ const RouteMap = ({
           );
         })}
 
-        <SelfCircle />
+        <SelfCircle variant="dot" />
         <CenterControl onClick={onClickJumpToMyLocation} />
         <CompassControl />
       </BaseMap>
