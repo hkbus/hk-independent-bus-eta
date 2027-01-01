@@ -1,3 +1,4 @@
+/* eslint-env node */
 import express from "express";
 import fs from "fs";
 import { resolve } from "path";
