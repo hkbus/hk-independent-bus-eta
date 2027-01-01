@@ -24,6 +24,7 @@ import {
 } from "./types";
 
 const TRANSFER_ETA_LEAD_MS = 10 * 60 * 1000;
+const RECENT_MISS_WINDOW_MS = 10 * 60 * 1000;
 
 const LegLiveEtas = ({
   legKey,
@@ -115,6 +116,11 @@ const LegLiveEtas = ({
       .sort((a, b) => a - b);
   }, [etas, nowMs]);
 
+  // In arrive-by mode (first leg), any non-departed bus >= nowMs can still get
+  // you there early; only strike out ETAs that have physically become unreachable.
+  const catchableRefMs =
+    leaveTimeMode === "arrive" && !isTransfer ? nowMs : departMs;
+
   const validMs = useMemo(() => {
     if (!etas) return [];
     const floorMs = isTransfer
@@ -127,21 +133,31 @@ const LegLiveEtas = ({
       .map((e) => ({ co: e.co, etaMs: new Date(e.eta).getTime() }))
       .filter(({ etaMs }) => Number.isFinite(etaMs) && etaMs >= floorMs)
       .sort((a, b) => a.etaMs - b.etaMs);
-    // Reserve space for catchable ETAs (>= departMs) so earlier uncatchable
-    // arrivals do not crowd out the earliest bus/train you can actually catch.
-    const before = filtered.filter((e) => isBeforeMinute(e.etaMs, departMs));
+    const recentBefore = filtered.filter(
+      (e) =>
+        isBeforeMinute(e.etaMs, catchableRefMs) &&
+        catchableRefMs - e.etaMs <= RECENT_MISS_WINDOW_MS
+    );
     const catchable = filtered.filter(
-      (e) => !isBeforeMinute(e.etaMs, departMs)
+      (e) => !isBeforeMinute(e.etaMs, catchableRefMs)
     );
     if (catchable.length === 0) {
-      return before.slice(-2);
+      return recentBefore.slice(-1);
     }
-    const maxBefore = Math.max(0, 3 - Math.min(2, catchable.length));
-    return before
-      .slice(maxBefore === 0 ? before.length : -maxBefore)
+    const maxBefore = catchable.length >= 3 ? 0 : Math.min(1, recentBefore.length);
+    return recentBefore
+      .slice(maxBefore === 0 ? recentBefore.length : -maxBefore)
       .concat(catchable)
       .slice(0, 3);
-  }, [etas, isTransfer, isNowMode, leaveTimeMode, nowMs, departMs]);
+  }, [
+    etas,
+    isTransfer,
+    isNowMode,
+    leaveTimeMode,
+    nowMs,
+    departMs,
+    catchableRefMs,
+  ]);
 
   useEffect(() => {
     if (disabled || etas === null) return;
@@ -171,7 +187,7 @@ const LegLiveEtas = ({
         serviceDayMap,
         stopOffsetMin
       );
-      if (continuationMs !== null) {
+      if (continuationMs !== null || scheduledTimes.length > 0) {
         return renderScheduledLine();
       }
       // Never infer "last bus/train" purely from the last returned live ETA
@@ -234,14 +250,14 @@ const LegLiveEtas = ({
         const useExact =
           isTransfer || shouldUseExactEtaFormat(leaveTimeMode, departMs, nowMs);
         const firstCatchableIdx = validMs.findIndex(
-          (e) => !isBeforeMinute(e.etaMs, departMs)
+          (e) => !isBeforeMinute(e.etaMs, catchableRefMs)
         );
         return validMs.map((e, idx) => {
           const clock = formatClockTime(new Date(e.etaMs));
           const text = useExact
             ? clock
             : `${formatEtaDisplay(e.etaMs, nowMs, t, false, language)} (${clock})`;
-          const beforeArrival = isBeforeMinute(e.etaMs, departMs);
+          const beforeArrival = isBeforeMinute(e.etaMs, catchableRefMs);
           const isPrimary = idx === firstCatchableIdx;
           return (
             <Box component="span" key={`${e.co}-${e.etaMs}-${idx}`}>

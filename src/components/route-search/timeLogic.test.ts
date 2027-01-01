@@ -1277,4 +1277,156 @@ describe("route-search time logic", () => {
     );
     assert.ok(!phase2Slice.includes("if (directRouteSet.has("));
   });
+
+  it("preserves walk-only itineraries in groupItineraries and emits walk-direct in worker", () => {
+    const walkIt: SearchItinerary = {
+      id: "walk-direct",
+      transfers: 0,
+      totalWalkMeters: 420,
+      estTotalMin: 6,
+      totalFare: 0,
+      legs: [
+        {
+          type: "walk",
+          from: { lat: 22.32, lng: 114.16 },
+          to: { lat: 22.323, lng: 114.162 },
+          distanceMeters: 420,
+          estMin: 6,
+          labelKey: "origin",
+        },
+      ],
+    };
+    const groups = groupItineraries([walkIt], {}, {});
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].primary.id, "walk-direct");
+    assert.equal(groups[0].legOptions.length, 0);
+
+    const workerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "public/search-worker.js"),
+      "utf8"
+    );
+    assert.match(workerSrc, /id:\s*"walk-direct"/);
+    assert.match(workerSrc, /directWalkMeters >= 20 && directWalkMeters <= 2500/);
+  });
+
+  it("returns no options when origin and destination are the same stop (<20m)", () => {
+    const workerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "public/search-worker.js"),
+      "utf8"
+    );
+    const messages: Array<Record<string, unknown>> = [];
+    const ctx = {
+      postMessage: (msg: Record<string, unknown>) => {
+        messages.push(msg);
+      },
+      self: {} as Record<string, unknown>,
+      onmessage: null as ((e: { data: Record<string, unknown> }) => void) | null,
+      Math,
+      Date,
+      Map,
+      Set,
+      Object,
+      Array,
+      Number,
+      String,
+      Boolean,
+      JSON,
+      Infinity,
+      NaN,
+      isFinite,
+      isNaN,
+      parseInt,
+      parseFloat,
+    };
+    vm.createContext(ctx);
+    vm.runInContext(workerSrc, ctx);
+
+    assert.equal(typeof ctx.onmessage, "function");
+    const stopA = { lat: 22.3193, lng: 114.1694 };
+    const stopB = { lat: 22.323, lng: 114.1694 };
+    ctx.onmessage!({
+      data: {
+        type: "init",
+        routeList: {
+          "1+1+A+B": {
+            route: "1",
+            co: ["kmb"],
+            stops: { kmb: ["A", "B"] },
+            orig: { zh: "A", en: "A" },
+            dest: { zh: "B", en: "B" },
+            freq: {},
+            fares: ["5.0"],
+            serviceType: "1",
+          },
+        },
+        stopList: {
+          A: { name: { zh: "A", en: "A" }, location: stopA },
+          B: { name: { zh: "B", en: "B" }, location: stopB },
+        },
+      },
+    });
+    messages.length = 0;
+
+    // Exact same stop (0 m)
+    ctx.onmessage!({
+      data: {
+        type: "search",
+        requestId: 1,
+        start: stopA,
+        end: { ...stopA },
+        walkCapMeters: 800,
+      },
+    });
+    assert.deepEqual(
+      messages.map((m) => ({ ...m })),
+      [{ type: "done", count: 0, requestId: 1 }]
+    );
+
+    // Almost identical location (~11 m)
+    messages.length = 0;
+    ctx.onmessage!({
+      data: {
+        type: "search",
+        requestId: 2,
+        start: stopA,
+        end: { lat: stopA.lat + 0.0001, lng: stopA.lng },
+        walkCapMeters: 800,
+      },
+    });
+    assert.deepEqual(
+      messages.map((m) => ({ ...m })),
+      [{ type: "done", count: 0, requestId: 2 }]
+    );
+  });
+
+  it("applies capped reverse walk penalty only to direct walk-only itineraries", () => {
+    const shortWalk = getBestRouteScore(8, 0, 600, 0, [
+      { type: "walk", distanceMeters: 600 },
+    ]);
+    assert.equal(shortWalk, 4); // 8 - min(4, 600/150)
+
+    const veryShortWalk = getBestRouteScore(4, 0, 300, 0, [
+      { type: "walk", distanceMeters: 300 },
+    ]);
+    assert.equal(veryShortWalk, 2); // 4 - min(4, 300/150)
+
+    const longWalk = getBestRouteScore(33, 0, 2500, 0, [
+      { type: "walk", distanceMeters: 2500 },
+    ]);
+    assert.equal(longWalk, 29); // capped at -4, not -2500/150
+
+    const shortBus = getBestRouteScore(8, 0, 150, 5, [
+      { type: "walk", distanceMeters: 150 },
+      { type: "transit", co: "kmb" },
+    ]);
+    // Transit keeps positive walk/150 penalty
+    assert.ok(Math.abs(shortBus - (8 + 1 + 0.75)) < 1e-9);
+    assert.ok(shortWalk < shortBus);
+
+    const fastBus = getBestRouteScore(20, 0, 300, 10, [
+      { type: "walk", distanceMeters: 300 },
+      { type: "transit", co: "kmb" },
+    ]);
+    assert.ok(fastBus < longWalk);
+  });
 });
