@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { Fragment, useContext, useState } from "react";
 import {
   Box,
   ButtonBase,
@@ -46,6 +46,10 @@ import {
   getRouteStopsForCompany,
 } from "./types";
 import { getSheetBg } from "./surfaceTheme";
+import {
+  type UserRoutePosition,
+  getUserDotProgress,
+} from "./userLocationOnRoute";
 
 interface TransitStepProps {
   leg: SearchTransitLeg;
@@ -57,6 +61,7 @@ interface TransitStepProps {
   isTransfer: boolean;
   leaveTimeMode: LeaveTimeMode;
   itineraryDepartMs?: number;
+  userPosition?: UserRoutePosition | null;
   onEtaList: (legKey: string, etaList: number[]) => void;
 }
 
@@ -71,6 +76,7 @@ const TransitStep = ({
   isTransfer,
   leaveTimeMode,
   itineraryDepartMs,
+  userPosition = null,
   onEtaList,
 }: TransitStepProps) => {
   const { t } = useTranslation();
@@ -105,6 +111,31 @@ const TransitStep = ({
     displayLeg.co === "mtr" ? walkLegExits.get(idx - 1)?.toExit : undefined;
   const alightExit =
     displayLeg.co === "mtr" ? walkLegExits.get(idx + 1)?.fromExit : undefined;
+
+  const totalLegStops = Math.max(1, offSeq - onSeq + 1);
+  const isUserAtBoarding =
+    userPosition?.kind === "at" && userPosition.stopIdx === 0;
+  const isUserAtAlighting =
+    userPosition?.kind === "at" && userPosition.stopIdx === totalLegStops - 1;
+  const isUserInMiddle = Boolean(
+    userPosition && !isUserAtBoarding && !isUserAtAlighting
+  );
+  const showDotOnCollapsedSpine =
+    isUserInMiddle && (!isOpen || intermediateIds.length === 0);
+  const spineDotPct = userPosition
+    ? Math.max(
+        18,
+        Math.min(82, getUserDotProgress(userPosition, totalLegStops) * 100)
+      )
+    : 50;
+
+  const userLocationBadge = (
+    <Box component="span" sx={userLocationBadgeSx}>
+      <Box component="span" sx={userInlineDotSx} />
+      {t("你的位置")}
+    </Box>
+  );
+
   return (
     <Box>
       <Box sx={stepRowSx}>
@@ -120,8 +151,19 @@ const TransitStep = ({
           {times.start}
         </Typography>
         <Box sx={spineColSx}>
-          <Box sx={transitDotSx(lineColor)} />
-          <Box sx={{ ...solidLineSx, backgroundColor: lineColor }} />
+          {isUserAtBoarding ? (
+            <Box sx={userSpineDotSx} aria-label={t("你的位置")} />
+          ) : (
+            <Box sx={transitDotSx(lineColor)} />
+          )}
+          <Box sx={{ ...solidLineSx, backgroundColor: lineColor }}>
+            {showDotOnCollapsedSpine && (
+              <Box
+                sx={userOnLineDotSx(spineDotPct)}
+                aria-label={t("你的位置")}
+              />
+            )}
+          </Box>
         </Box>
         <Box sx={{ pb: 1.5, minWidth: 0 }}>
           <Box sx={stopHeaderSx}>
@@ -136,6 +178,7 @@ const TransitStep = ({
             >
               <Typography sx={stopTitleSx}>{onName}</Typography>
               {boardExit && <MtrExitBadge exit={boardExit} />}
+              {isUserAtBoarding && userLocationBadge}
             </Box>
             {!isGrouped && (
               <Link
@@ -254,36 +297,101 @@ const TransitStep = ({
 
           {intermediateIds.length > 0 ? (
             <Box sx={{ mt: 0.75 }}>
-              <ButtonBase
-                onClick={() => setIsOpen((prev) => !prev)}
-                sx={stopsToggleSx}
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 0.75,
+                }}
               >
-                <span>
-                  {t("乘搭")} {offSeq - onSeq} {t("個站")}（
-                  {isGrouped ? leg.estRideMin : displayLeg.estRideMin}{" "}
-                  {t("分鐘")}）
-                </span>
-                {isOpen ? (
-                  <ArrowUpIcon sx={{ fontSize: 16 }} />
-                ) : (
-                  <ArrowDownIcon sx={{ fontSize: 16 }} />
-                )}
-              </ButtonBase>
+                <ButtonBase
+                  onClick={() => setIsOpen((prev) => !prev)}
+                  sx={stopsToggleSx}
+                >
+                  <span>
+                    {t("乘搭")} {offSeq - onSeq} {t("個站")}（
+                    {isGrouped ? leg.estRideMin : displayLeg.estRideMin}{" "}
+                    {t("分鐘")}）
+                  </span>
+                  {isOpen ? (
+                    <ArrowUpIcon sx={{ fontSize: 16 }} />
+                  ) : (
+                    <ArrowDownIcon sx={{ fontSize: 16 }} />
+                  )}
+                </ButtonBase>
+                {showDotOnCollapsedSpine && userLocationBadge}
+              </Box>
               {isOpen && (
-                <Box component="ul" sx={stopsListSx}>
-                  {intermediateIds.map((sid, sIdx) => (
-                    <Box component="li" key={`${sid}-${sIdx}`}>
-                      {formatDisplayName(stopList[sid]?.name[language] ?? sid)}
-                    </Box>
-                  ))}
+                <Box component="ul" sx={stopsListSx(lineColor)}>
+                  {userPosition?.kind === "between" &&
+                    userPosition.fromIdx === 0 && (
+                      <Box component="li" sx={stopItemSx}>
+                        <Box component="span" sx={userStopDotSx} />
+                        {userLocationBadge}
+                      </Box>
+                    )}
+                  {intermediateIds.map((sid, sIdx) => {
+                    const localIdx = sIdx + 1;
+                    const isHere =
+                      userPosition?.kind === "at" &&
+                      userPosition.stopIdx === localIdx;
+                    const isBetweenAfter =
+                      userPosition?.kind === "between" &&
+                      userPosition.fromIdx === localIdx;
+                    return (
+                      <Fragment key={`${sid}-${sIdx}`}>
+                        <Box component="li" sx={stopItemSx}>
+                          <Box
+                            component="span"
+                            sx={isHere ? userStopDotSx : stopMiniDotSx(lineColor)}
+                          />
+                          <Box
+                            component="span"
+                            sx={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 0.75,
+                              color: isHere ? "text.primary" : undefined,
+                              fontWeight: isHere ? 600 : undefined,
+                            }}
+                          >
+                            {formatDisplayName(
+                              stopList[sid]?.name[language] ?? sid
+                            )}
+                            {isHere && userLocationBadge}
+                          </Box>
+                        </Box>
+                        {isBetweenAfter && (
+                          <Box component="li" sx={stopItemSx}>
+                            <Box component="span" sx={userStopDotSx} />
+                            {userLocationBadge}
+                          </Box>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                 </Box>
               )}
             </Box>
           ) : (
-            <Typography sx={{ ...metaSx, mt: 0.75 }}>
-              {t("乘搭")} {Math.max(1, offSeq - onSeq)} {t("個站")}（
-              {isGrouped ? leg.estRideMin : displayLeg.estRideMin} {t("分鐘")}）
-            </Typography>
+            <Box
+              sx={{
+                mt: 0.75,
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 0.75,
+              }}
+            >
+              <Typography sx={metaSx}>
+                {t("乘搭")} {Math.max(1, offSeq - onSeq)} {t("個站")}（
+                {isGrouped ? leg.estRideMin : displayLeg.estRideMin}{" "}
+                {t("分鐘")}）
+              </Typography>
+              {showDotOnCollapsedSpine && userLocationBadge}
+            </Box>
           )}
         </Box>
       </Box>
@@ -295,7 +403,11 @@ const TransitStep = ({
           {times.end}
         </Typography>
         <Box sx={spineColSx}>
-          <Box sx={transitDotSx(lineColor)} />
+          {isUserAtAlighting ? (
+            <Box sx={userSpineDotSx} aria-label={t("你的位置")} />
+          ) : (
+            <Box sx={transitDotSx(lineColor)} />
+          )}
           <Box
             sx={(() => {
               const nextLeg = legs[idx + 1];
@@ -320,6 +432,7 @@ const TransitStep = ({
         >
           <Typography sx={stopTitleSx}>{offName}</Typography>
           {alightExit && <MtrExitBadge exit={alightExit} />}
+          {isUserAtAlighting && userLocationBadge}
         </Box>
       </Box>
     </Box>
@@ -327,6 +440,8 @@ const TransitStep = ({
 };
 
 export default TransitStep;
+
+const USER_LOCATION_BLUE = "#1a73e8";
 
 const transitDotSx = (color: string): SxProps<Theme> => ({
   width: 12,
@@ -339,6 +454,59 @@ const transitDotSx = (color: string): SxProps<Theme> => ({
   backgroundColor: getSheetBg,
   border: `3px solid ${color}`,
 });
+
+const userSpineDotSx: SxProps<Theme> = {
+  width: 14,
+  height: 14,
+  borderRadius: "50%",
+  mt: "3px",
+  flexShrink: 0,
+  position: "relative",
+  zIndex: 2,
+  backgroundColor: USER_LOCATION_BLUE,
+  border: "2.5px solid #ffffff",
+  boxShadow: "0 0 0 3px rgba(26, 115, 232, 0.25)",
+};
+
+const userOnLineDotSx = (topPct: number): SxProps<Theme> => ({
+  width: 13,
+  height: 13,
+  borderRadius: "50%",
+  position: "absolute",
+  top: `${topPct}%`,
+  left: "50%",
+  transform: "translate(-50%, -50%)",
+  zIndex: 2,
+  backgroundColor: USER_LOCATION_BLUE,
+  border: "2px solid #ffffff",
+  boxShadow: "0 0 0 3px rgba(26, 115, 232, 0.25)",
+});
+
+const userInlineDotSx: SxProps<Theme> = {
+  width: 7,
+  height: 7,
+  borderRadius: "50%",
+  backgroundColor: USER_LOCATION_BLUE,
+  flexShrink: 0,
+};
+
+const userLocationBadgeSx: SxProps<Theme> = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
+  px: "6px",
+  py: "1px",
+  borderRadius: "999px",
+  fontSize: "0.68rem",
+  fontWeight: 600,
+  lineHeight: 1.4,
+  whiteSpace: "nowrap",
+  color: (t) => (t.palette.mode === "dark" ? "#8ab4f8" : USER_LOCATION_BLUE),
+  backgroundColor: (t) =>
+    t.palette.mode === "dark"
+      ? "rgba(138, 180, 248, 0.16)"
+      : "rgba(26, 115, 232, 0.1)",
+};
 
 const solidLineSx: SxProps<Theme> = {
   width: "5px",
@@ -367,14 +535,61 @@ const stopsToggleSx: SxProps<Theme> = {
   py: "2px",
 };
 
-const stopsListSx: SxProps<Theme> = {
+const stopsListSx = (color: string): SxProps<Theme> => ({
   m: 0,
-  mt: 0.5,
-  pl: 1.5,
+  mt: 0.75,
+  pl: "18px",
+  position: "relative",
   display: "flex",
   flexDirection: "column",
-  gap: 0.5,
+  gap: 0.65,
   fontSize: "0.78rem",
   color: "text.secondary",
   listStyle: "none",
+  "&::before": {
+    content: '""',
+    position: "absolute",
+    left: "5px",
+    top: "6px",
+    bottom: "6px",
+    width: "2px",
+    borderRadius: "1px",
+    backgroundColor: color,
+    opacity: 0.45,
+  },
+});
+
+const stopItemSx: SxProps<Theme> = {
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  minHeight: 18,
+};
+
+const stopMiniDotSx = (color: string): SxProps<Theme> => ({
+  position: "absolute",
+  left: "-16px",
+  top: "50%",
+  transform: "translateY(-50%)",
+  boxSizing: "border-box",
+  width: 8,
+  height: 8,
+  borderRadius: "50%",
+  backgroundColor: getSheetBg,
+  border: `2px solid ${color}`,
+});
+
+const userStopDotSx: SxProps<Theme> = {
+  position: "absolute",
+  left: "-18px",
+  top: "50%",
+  transform: "translateY(-50%)",
+  boxSizing: "border-box",
+  width: 12,
+  height: 12,
+  borderRadius: "50%",
+  backgroundColor: USER_LOCATION_BLUE,
+  border: "2px solid #ffffff",
+  boxShadow: "0 0 0 2.5px rgba(26, 115, 232, 0.25)",
+  zIndex: 1,
 };
