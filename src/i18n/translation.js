@@ -219,7 +219,7 @@ const resources = {
       城巴: "Citybus",
       城巴機場快線: "Cityflyer",
       新巴: "NWFB",
-      雞蛋妹: "maviskuku",
+      仿雞蛋妹: "maviskuku-style",
       自訂顏色: "Custom Colours",
       背景顏色: "Background",
       主要顏色: "Primary (text & icons)",

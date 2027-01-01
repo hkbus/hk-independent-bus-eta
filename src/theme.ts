@@ -312,7 +312,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   },
   {
     id: "maviskuku",
-    name: "雞蛋妹",
+    name: "仿雞蛋妹",
     colors: {
       light: {
         background: "#c1d7db",
