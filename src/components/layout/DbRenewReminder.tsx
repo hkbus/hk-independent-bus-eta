@@ -7,13 +7,13 @@ const DbRenewReminder = () => {
   const { t } = useTranslation();
 
   const {
-    db: { updateTime },
+    db: { dbWriteTime },
     renewDb,
   } = useContext(DbContext);
 
   const isOutdated = useMemo(
-    () => Date.now() > updateTime + 28 * 24 * 3600 * 1000,
-    [updateTime]
+    () => Date.now() > dbWriteTime + 28 * 24 * 3600 * 1000,
+    [dbWriteTime]
   );
 
   if (navigator.userAgent !== "prerendering" && isOutdated) {

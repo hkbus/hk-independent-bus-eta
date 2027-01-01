@@ -11,16 +11,16 @@ interface RouteUpdateNoticeProps {
 const RouteUpdateNotice = ({ route }: RouteUpdateNoticeProps) => {
   const [show, setShow] = useState<boolean>(false);
   const {
-    db: { updateTime },
+    db: { dbWriteTime },
     renewDb,
   } = useContext(DbContext);
   const { t } = useTranslation();
 
   useEffect(() => {
     fetchRouteUpdatedAt(route).then((updatedAt) =>
-      setShow(updatedAt > updateTime)
+      setShow(updatedAt > dbWriteTime)
     );
-  }, [route, updateTime]);
+  }, [route, dbWriteTime]);
 
   if (!show) {
     return null;
