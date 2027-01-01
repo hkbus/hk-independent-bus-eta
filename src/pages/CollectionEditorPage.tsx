@@ -111,6 +111,8 @@ const CollectionEditorPage = () => {
             collections: prev.collections,
           },
         });
+      } else {
+        setUndo(null);
       }
       setSavedEtas(next[0].list);
       setCollections(next.slice(1));
@@ -521,6 +523,7 @@ const CollectionEditorPage = () => {
         <MenuItem
           onClick={() => {
             // existing dialog (mounted in Root) edits the day/time schedule; index excludes Starred
+            setUndo(null); // edits in that dialog bypass commit()
             toggleCollectionDialog(menu!.index - 1);
             setMenu(null);
           }}
