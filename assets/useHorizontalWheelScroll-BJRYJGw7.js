@@ -1,0 +1,1 @@
+import{f as s}from"./index-CJs_hVaj.js";function c(r=".MuiTabs-scroller",l=.3){s.useEffect(()=>{const e=document.querySelector(r);if(!e)return;const n=o=>{const t=o;t.deltaY!==0&&(t.preventDefault(),e.scrollLeft+=t.deltaY*l)};return e.addEventListener("wheel",n,{passive:!1}),()=>{e.removeEventListener("wheel",n)}},[r,l])}export{c as u};
